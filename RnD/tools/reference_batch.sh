@@ -35,7 +35,12 @@ for rec in "${recs[@]}"; do
   body="{\"recording\":\"$rec\",\"start\":0,\"end\":$end,\"model\":\"$MODEL\",\"profile\":\"736p\",\"fps\":6,\"depth\":\"da2-metric-outdoor-small\""
   [ $orient = portrait ] && body="$body,\"orientation\":\"portrait\""
   body="$body}"
-  id=$(curl -s -X POST "$LAB/api/runs" -H 'content-type: application/json' -d "$body" | json "d.get('id','')")
+  # 409 = another job (analysis, collision or reference) is active: wait for it instead of skipping
+  while :; do
+    resp=$(curl -s -w '\n%{http_code}' -X POST "$LAB/api/runs" -H 'content-type: application/json' -d "$body")
+    [ "${resp##*$'\n'}" = 409 ] || break; sleep 30
+  done
+  id=$(printf '%s' "${resp%$'\n'*}" | json "d.get('id','')" 2>/dev/null)
   if [ -z "$id" ]; then log "$rec FAILED to submit the run"; continue; fi
   log "$rec run $id ($orient ${w}x${h}, 0-$end s)"
   while :; do
@@ -43,8 +48,14 @@ for rec in "${recs[@]}"; do
     case $st in done|failed|cancelled) break;; esac; sleep 20
   done
   if [ "$st" != done ]; then log "$rec run $id $st"; continue; fi
-  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$LAB/api/runs/$id/reference")
-  if [ "$code" != 200 ]; then log "$rec reference start refused ($code)"; continue; fi
+  cur=$(curl -s "$LAB/api/runs/$id/reference" | json "d.get('status','missing')" 2>/dev/null || echo missing)
+  if [ "$cur" != running ] && [ "$cur" != done ]; then  # a reference already running / built in the Lab is reused
+    while :; do
+      code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$LAB/api/runs/$id/reference")
+      [ "$code" = 409 ] || break; sleep 30
+    done
+    case $code in 200|202) ;; *) log "$rec reference start refused ($code)"; continue;; esac
+  fi
   while :; do
     st=$(curl -s "$LAB/api/runs/$id/reference" | json "d['status']" 2>/dev/null || echo unknown)
     case $st in running|unknown) sleep 20;; *) break;; esac
