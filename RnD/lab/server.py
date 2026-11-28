@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from lab import analysis, recordings, versioning
 from lab._forward import install
-from lab.api import collisions, config, display, issues, notes, rundata, runs, sounds, system, worldmap
+from lab.api import collisions, config, display, issues, notes, reference, rundata, runs, sounds, system, worldmap
 from lab.api import recordings as recordings_api
 from lab.api import reviews as reviews_api
 
@@ -79,6 +79,7 @@ for _router in (
     runs.router,
     collisions.router,
     worldmap.router,
+    reference.router,
     rundata.router,
     sounds.router,
     display.router,

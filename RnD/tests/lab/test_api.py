@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lab import analysis, recordings, reviews, server
+from lab.store import constants
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -52,6 +53,10 @@ ROUTES: list[tuple[str, list[str]]] = [
     ("/api/runs/{run_id}/worldmap/pose.json", ["GET"]),
     ("/api/runs/{run_id}/worldmap/cell", ["GET"]),
     ("/api/runs/{run_id}/worldmap/{index}.png", ["GET"]),
+    ("/api/runs/{run_id}/reference", ["POST"]),  # v26.4.0
+    ("/api/runs/{run_id}/reference", ["GET"]),
+    ("/api/runs/{run_id}/reference/job", ["DELETE"]),
+    ("/api/runs/{run_id}/reference/png", ["GET"]),
     ("/api/runs/{run_id}/hazards", ["GET"]),
     ("/api/runs/{run_id}/frame", ["GET"]),
     ("/api/runs/{run_id}/{name}.json", ["GET"]),
@@ -96,6 +101,8 @@ def lab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[TestClient, Pa
     monkeypatch.setattr(recordings, "get_recording", lambda i: REC if i == "rec1" else None)
     # Opus (p5-06): no host recordings in the scan (the check container mounts the real ones at /media).
     monkeypatch.setattr(recordings, "MEDIA_DIR", tmp_path / "no-media")
+    # Opus (v26.4.0): no host model files either (the check container mounts ../models at /models).
+    monkeypatch.setattr(constants, "MODEL_DIRS", [(tmp_path / "no-models", "*.pt")])
     for mod in (analysis, recordings, reviews):
         monkeypatch.setattr(mod, "LAB_DIR", tmp_path)
     monkeypatch.setattr(analysis, "_active", {})

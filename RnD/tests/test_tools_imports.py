@@ -97,6 +97,9 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "worldmap": ("KIND_SURFACE", "UNKNOWN", "build", "class_kinds", "load_config"),
         "lab.analysis": ("run_dir",),
     },
+    "reference_report.py": {
+        "lab.stages.reference": ("build_reference",),
+    },
     "worldmap_render.py": {
         "lab.analysis": ("LAB_DIR", "run_dir"),
         "segmentation": ("_CONFIG_DIR", "_load_mapping"),

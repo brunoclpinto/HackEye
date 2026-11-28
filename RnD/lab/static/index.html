@@ -227,6 +227,17 @@
       </div>
     </details>
 
+    <details id="secReference" class="compare reference">
+      <summary>Reference (offline)</summary>
+      <div class="ref-bar">
+        <button type="button" id="refBuild" disabled>Build reference</button>
+        <button type="button" id="refCancel" hidden>Cancel</button>
+      </div>
+      <div id="refProgress" class="progress" hidden><div></div><span></span></div>
+      <p id="refMsg" class="hint" aria-live="polite"></p>
+      <div id="refOut"></div>
+    </details>
+
     <details id="secCompare" class="compare">
       <summary>Compare collision runs</summary>
       <div class="cmp-pick">

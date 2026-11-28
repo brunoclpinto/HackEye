@@ -27,6 +27,7 @@ engine = []            # core imports nothing from engine but itself
 [models.speech]
 [models.sounds]
 [models.output]
+[models.reference]
 
 [models.infer]
 # GPU model wrappers (segmentation.py / depth.py / models.py / egoflow.py / letterbox.py today).
@@ -54,7 +55,7 @@ engine = []
 
 [lab.packages."lab.stages"]
 may_import = ["lab.store"]
-engine = ["engine.pipeline", "engine.infer"]
+engine = ["engine.pipeline", "engine.infer", "engine.reference"]
 
 [lab.packages."lab.features"]
 may_import = ["lab.store"]

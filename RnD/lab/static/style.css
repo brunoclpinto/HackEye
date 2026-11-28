@@ -315,3 +315,10 @@ button.link[hidden] { display: none; }
 .coll-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .coll-ovtag { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(120,200,255,0.18); border: 1px solid rgba(120,200,255,0.4); }
 .coll-ovtag[data-tag="objDist"] { background: rgba(255,200,80,0.18); border-color: rgba(255,200,80,0.5); }
+
+/* v26.4.0 Reference section */
+.reference .ref-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.reference .ref-table th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+.reference .ref-table td { white-space: nowrap; }
+.reference #refMsg.err { color: #ff6b6b; }
+.reference .ref-png img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 5px; cursor: zoom-in; }

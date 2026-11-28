@@ -1445,3 +1445,52 @@ The output had to stay identical.
 ### Known / possible issues (unchanged by v26.3.0)
 1. O32, O35, O36 and O37 are as in v26.2.14 (the behaviour is identical).
 2. Lab globals that moved keep their legacy names through forwarding facades. Removing the facades is future work, once nothing patches the old names.
+
+## v26.4.0 — offline reference: metric camera path, reference depth, hindsight map and scores of the online pipeline (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 0; plan [`plans/v26.4.0.md`](plans/v26.4.0.md); user 2026-11-28 "go for it", GPU released "gpu is all yours. go for it"; no reviews or notes in the Lab to save before the bump; Lab wiped, runs `5fda5626e808` Chest-center-0004 0-454 s and `46a91612d7a4` Head-center-0001 0-532 s re-created; `collision.json` stays v26.2.14 and `worldmap.json` v26.2.11: speech, beeps and the map do not change)
+
+**Goal.** A Lab-only offline pipeline that gives each finished run a **reference**: a metric camera path, reference depth and a "hindsight" map (each cell judged from its nearest observation, past or future). It scores today's online pipeline against it: pose, map per distance band, and DA2 depth per band. The reference is the yardstick and the label source for every later v26.4 stage.
+
+**Pipeline** (`engine.reference` pure numpy, GPU only in `engine.infer.reference_da3`; Lab `lab/{stages,jobs,api}/reference.py`, front end `js/features/reference/`, CLI `tools/reference_report.py`):
+- Keyframes at 2 fps, undistorted from the equidistant fisheye to a rectilinear view **on the production geometry**: the run's input 1280x736 / 736x1280 (`outScale` 1.0), centred on the analysed window (C1).
+- DA3-BASE multi-view, windows of 24 keyframes, stride 16, `process_res` 1288 (DA3's size nearest 1280; ~7 s and 12.7 GiB per window; fallback 1008 / 728 / 504 on out-of-memory).
+- Metric scale per window from the camera height (the run's c1 `cameraHeightM`) over a RANSAC ground plane on surface-class pixels, back-projected with the **known lens** (C3).
+- Windows chained on their overlap, each **re-anchored to its own ground plane** (tilt + height, guard 10°) (C2), gravity-aligned.
+- Hindsight map 0.10 m cells within 6 m; scores; `reference.png`.
+- Job: one at a time, 409 against analysis / collision jobs both ways, Cancel, DA3 loaded per job and released.
+
+**Changes during execution** (details in the plan):
+- **C1, user rule (2026-11-28):** "footage will keep on coming with different resolutions, including portrait ... 1280x736 and 736x1280 ... should also be the base for dev and test". The first build hardcoded a 504x284 landscape view; the geometry now comes from the run (`rect_geometry`: source size, window, inputSpec), tested on 2.7K, 4K, portrait windows left/center/right and a native 1080x1920 source.
+- **C2, gravity anchoring:** the first Chest-0004 build climbed from 1.28 m to 47.9 m camera height (pitch drift through 57 windows) and mapped surface only near the start. Each window is now rotated/shifted onto its own plane before the next is chained: height p1-p99 1.14-1.57 m (camera 1.28 m) on Chest-0004, 1.63-2.08 m (1.83 m) on Head-0001.
+- **C3, known intrinsics:** Head-0001 first gave `gpsRatio` 1.27 (1.86 m/s walking). DA3 guesses the focal 1.19-1.51x too long on these views (p10-p90) and cannot be told the lens without poses; back-projecting with the known pinhole fixed it: **0.997**.
+
+**Results** (all windows at 1288; Chest 476 s, Head 595 s per build):
+
+| | Chest-center-0004 (GPS weak, DOP 3.4) | Head-center-0001 (GPS good) |
+|---|---|---|
+| reference path | 470.6 m in 453.5 s (1.04 m/s) | 780.3 m in 531.5 s (1.47 m/s) |
+| gpsRatio (accept 0.85-1.15 on Head) | 1.327 (not a criterion: weak GPS) | **0.997** ✓ |
+| refVsGyro (accept < 5°/10 s) | **3.85°** ✓ | **1.98°** ✓ |
+| Lab pose vs ref (10 s segments) | 2.70 m, 4.0°, speed ×0.81 | 1.31 m, 5.4°, speed ×1.05 |
+| windows anchored / tilt median, max | 50 of 57 / 0.8°, 89.3° (skipped) | 65 of 66 / 0.9°, 3.9° |
+| map 0-5 m: obj precision / recall / IoU, surface agree | 0.63 / 0.59 / 0.44, 0.94 | 0.79 / 0.38 / 0.34, 0.99 |
+| map 5-10 m | 0.31 / 0.50 / 0.23, 0.87 | 0.62 / 0.19 / 0.17, 0.99 |
+| map 10-15 m | 0.14 / 0.47 / 0.12, 0.79 | 0.41 / 0.10 / 0.08, 0.98 |
+| map 15-20 m | 0.09 / 0.65 / 0.09, 0.62 | 0.19 / 0.05 / 0.04, 0.98 |
+| DA2 depth abs-rel median (p90) 0-5 / 5-10 / 10-15 / 15-20 m | 0.21 (0.48) / 0.20 (0.36) / 0.26 (0.42) / 0.30 (0.49) | 0.22 (0.32) / 0.22 (0.36) / 0.23 (0.43) / 0.21 (0.46) |
+
+PNG review (Opus): both hindsight maps show a continuous walkway with straight wall lines along it (the Chest-0004 sea wall, the Head-0001 building line and its right-angle corner). **Accepted** on all three criteria.
+
+**What it says about today's pipeline:** the online map's object layer is right close up and weak beyond 5 m (object IoU 0.44/0.34 at 0-5 m, ≤ 0.23 beyond), and on Head-0001 it misses most objects the reference sees (recall 0.38 → 0.05). DA2's depth is ~20-30% off at every band. The Lab's own pose drifts in heading (4-5.4° per 10 s against the reference's 2-4° to the gyro): on the PNGs its path bends away within a minute. These are the stage-1/2/3 headrooms.
+
+**Tests.** Unit suite + `check.sh` (ruff, mypy --strict, JS) green; reference tests 80; GPU test `tests/test_reference_gpu.py` passes through `tools/check.gpu.compose.yaml`; E2E 103/103 (one new test fixed: it read a collapsed `<details>`). Unit suite 1889 passed, 6 skipped, 2 xfailed (O32 / O35).
+
+**Batch.** `tools/reference_batch.sh` builds the run + reference of every recording through the Lab and copies each reference to `~/media/hackeye/reference/<recording>/` (a VERSION bump wipes the Lab runs). The user (2026-11-28): "you can use the all the footage ... i'll review and correct them all".
+
+### Known / possible issues
+1. **Chest-0004 GPS ratio 1.33:** its GPS is the weakest (DOP 3.4) and the Lab's own GPS speed on it was already questioned (v26.2.11); unverified which is right. Head-0001 (good GPS) agrees within 0.3%.
+2. **Flat-ground assumption:** each window is anchored to its own plane, so real slopes and ramps are flattened, and a window whose plane is wrong but within 10° pulls its neighbours. 7 of 57 Chest windows had no usable plane (scale carried or tilt > 10°).
+3. **DA3's own intrinsics are wrong** (1.19-1.51x); its poses were estimated with them. Back-projection uses the known lens, but rotations/translations still carry DA3's error (the gyro agreement 2-4°/10 s bounds it). A pose-conditioned second pass is possible future work.
+4. **Map scores depend on the hindsight rules** (nearest observation within 6 m, object 0.3-2.0 m above the plane, surface within 0.15 m). Far-band object precision (0.09-0.19 at 15-20 m) mostly reflects the reference's own 6 m reach, not only Lab errors.
+5. **PNG orange path:** the Lab pose is aligned only at the start, so its heading drift shows as a large divergence (Head-0001 loops); read the 10 s segment numbers for the real error.
+6. **Memory:** the stage keeps every rectified keyframe until its window ran (~2.8 MB each at 1280x736; ~3 GB for a 9 min clip) and ~0.5 MB range+conf per keyframe; fine at 30 GiB, to be streamed if clips grow.
+7. **Portrait and 4K footage untested on real runs** (only synthetic tests); the batch covers 4K (Chest-0001/0007, Head-0002); no portrait footage exists yet.

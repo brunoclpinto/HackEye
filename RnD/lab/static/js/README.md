@@ -14,7 +14,7 @@
 
 state.js and bus.js sit at the js root (not under `app/`) because the boundary test names them `state` / `bus` by their first path segment.
 
-Features: `library`, `settings`, `collisions` (+ `summary.js`), `runs`, `transport` (wired from `app.js` pieces), and the panel classes
+Features: `library`, `settings`, `collisions` (+ `summary.js`), `reference` (+ `format.js`), `runs`, `transport` (wired from `app.js` pieces), and the panel classes
 `overlay`, `audio` (+ `speech.js`), `timeline`, `reviews`, `hazards`, `classes`, `sounds`, `notes`, `issues`, `worldmap`
 (constructed in `bootstrap.js`, driven through state and callbacks, not through the bus).
 
@@ -40,7 +40,7 @@ Name: handler (feature) <- emitters. Arguments in parentheses.
 | `set-busy` (run, label) | runs | library |
 | `unload-run` | runs | library |
 | `label-resolutions` | runs | library, settings |
-| `render-runs` | runs | collisions |
+| `render-runs` | runs, reference | collisions |
 | `load-run` (runId, {seek, t}) | runs `loadRun` | collisions, bootstrap (reviews `ensureRun`) |
 | `load-run-data` (run, cid) | runs (returns the run) | collisions |
 | `apply-run-meta` | runs | collisions |

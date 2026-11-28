@@ -13,6 +13,7 @@ collision job still calls the two passes as attributes of the flat `analysis` fa
 | `queue.py` | `_jobs`, `_worker`, `_cache`, `_cancel_flags`, `_busy`, `_maintenance`, `submit_run`, `cancel_run`, `_finish_cancelled`, `cancel_all`, `is_idle`, `analysis_active`, `wait_idle`, `release_model`, `begin_maintenance`, `end_maintenance` | `analysis.*` |
 | `worker.py` | `_ensure_worker`, `_worker_loop`, `_check_cancel`, `_finish`, `_is_cancelled` (new: the cancel test of the job's `JobContext`) | `analysis.*` (not `_is_cancelled`) |
 | `collision.py` | `Job`, `_job`, `job_active`, `cancel_job`, `start_job`, `_run_job` | `collisions.*` |
+| `reference.py` | `Job`, `_job`, `job_active`, `active_run`, `cancel_job`, `start_job`, `_run_job` (v26.4.0, new, no legacy facade) |
 | `proxy.py` | `PROXY_WIDTH`, `_log`, `proxies_dir`, `proxy_path`, `_proxy_lock`, `_building`, `proxy_status`, `_set_proxy`, `start_proxy`, `_build_proxy` | `recordings.*` |
 | `versioning.py` | `MARKER_NAME`, `WIPE_DIRS`, `read_version`, `marker_path`, `read_marker`, `write_marker`, `_wipe_contents`, `apply_version_policy`, `VersionWatcher` | `versioning.*` |
 
@@ -21,6 +22,13 @@ through `lab/_forward.py` (`install`): reading, assigning or deleting `analysis.
 `monkeypatch.setattr(analysis, "_jobs", q)` makes `submit_run` enqueue on `q`.
 
 ## Inputs / outputs
+
+- `reference.start_job(run_id, model_factory=None)` (v26.4.0): needs the run `done` with a collision run; writes `reference/reference.json`
+  as `running` (wiping the previous reference), starts the daemon thread `reference-<run>` which calls
+  `lab.stages.reference.build_reference` (attribute at call time) and leaves a `done` / `cancelled` / `error` document. One job at a
+  time; raises `RunConflict` while another reference job, an analysis (`runs._active`) or a collision job runs. `submit_run` and
+  `collisions.start_job` refuse (`RunConflict` / 409) while it runs; `is_idle` and `cancel_all` include it. Lock order: `collision_docs._lock`,
+  then `runs._state_lock`.
 
 - `submit_run(req)` validates through `lab.store.requests`, registers the run in `runs._active` and `_cancel_flags`, starts the worker
   (`worker._ensure_worker()`) and puts the run id on `_jobs`; raises `RunConflict` while a collision job, a run of the same recording

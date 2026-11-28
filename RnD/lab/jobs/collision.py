@@ -71,6 +71,10 @@ def start_job(run_id: str, overrides: Any, label: str) -> dict[str, Any]:
             raise errors.CollisionError(409, f"A collision re-run is already running ({_job.run_id} {_job.cid})")
         if jq.analysis_active():
             raise errors.CollisionError(409, "An analysis is running; wait for it to finish")
+        from lab.jobs import reference as jref  # v26.4.0: never together with an offline-reference build
+
+        if jref.job_active():
+            raise errors.CollisionError(409, "A reference build is running; wait for it or cancel it")
         cid = cdocs.allocate(run_id)
         cdocs.collision_dir(run_id, cid).mkdir(parents=True, exist_ok=True)
         doc = {

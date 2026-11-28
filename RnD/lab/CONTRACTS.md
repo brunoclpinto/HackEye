@@ -32,6 +32,7 @@ analyse a time range with the segmentation model, then play it back with overlay
 | `engine.memory` | [`src/engine/memory/README.md`](../src/engine/memory/README.md) | Dead-reckoned pose and object permanence. |
 | `engine.worldmap` | [`src/engine/worldmap/README.md`](../src/engine/worldmap/README.md) | Fused bird's-eye world map, face / edge test, static-map source, blocked-ahead. |
 | `engine.worldtracks` | [`src/engine/worldtracks/README.md`](../src/engine/worldtracks/README.md) | Kalman world tracks (shadow mode). |
+| `engine.reference` | [`src/engine/reference/README.md`](../src/engine/reference/README.md) | v26.4.0 offline reference (Lab only, no effect on speech): fisheye rectification, ground-plane scale, window chaining, hindsight map, pose / map / depth scores, top-down render. Job `lab/jobs/reference.py`, stage `lab/stages/reference.py`, API `/api/runs/{id}/reference`, files `runs/<id>/reference/`, config `common/config/reference.json`. |
 | `engine.roles` | [`src/engine/roles/README.md`](../src/engine/roles/README.md) | Role, urgency, collision and proximity flags of an item. |
 | `engine.speech` | [`src/engine/speech/README.md`](../src/engine/speech/README.md) | Phrases and when they are said (policy, text, context, walls, movers). |
 | `engine.sounds` | [`src/engine/sounds/README.md`](../src/engine/sounds/README.md) | Sound kinds / profile, collision beeps, proximity chirp, crosswalk tones. |
@@ -203,6 +204,8 @@ Chapters play back-to-back as one continuous timeline. Unreadable files are skip
 instead; an identical request for a done run returns the cached run with the response-only marker `"reused": true` (not stored in `run.json`). `"force": true` in the body re-runs a done / cancelled / failed run from scratch under the same id (partial outputs removed as on cancel, the recording's reviews untouched, the requested `device` used); a queued/running run is returned as is (no double run). Other recordings queue as usual (FIFO, one GPU job at a
 time). A run.json left `queued/running` by a crashed process (no live entry) is redone. While a version cleanup is in progress
 (§11) every submission is refused with 409.
+
+**Reference job (v26.4.0).** One GPU reference job at a time (`POST /api/runs/{id}/reference`, run `done` with `c1`). While it runs, `POST /api/runs` and `POST /api/runs/{id}/collision` return **409**; it is itself refused with 409 while an analysis run or a collision job is active. Details: `src/engine/reference/README.md`.
 
 **Per sampled frame** (times `start + k/fps`, `k = 0 … ceil((end − start)·fps) − 1`, i.e. `< end`; decoded sequentially,
 crossing chapter boundaries; the stored `t` is the exact time of the source frame used):
