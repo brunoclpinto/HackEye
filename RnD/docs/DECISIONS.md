@@ -1486,6 +1486,30 @@ PNG review (Opus): both hindsight maps show a continuous walkway with straight w
 
 **Batch.** `tools/reference_batch.sh` builds the run + reference of every recording through the Lab and copies each reference to `~/media/hackeye/reference/<recording>/` (a VERSION bump wipes the Lab runs). The user (2026-11-28): "you can use the all the footage ... i'll review and correct them all".
 
+**Batch result** (2026-11-28 13:35-18:58 UTC, ~5.4 h, 19/19 done, 4.8 GB): every recording built at 1288 with all windows but the first anchored to the ground (Chest-0004 50/57, see issue 2). GPS ratio = reference path / GPS path; heading = reference vs gyro per 10 s; Lab speed = Lab / reference.
+
+| Recording | Source | Path m | GPS ratio | Heading ° | Lab speed |
+|---|---|---|---|---|---|
+| Chest-0001 | 3840x2160 | 908 | no GPS | 2.14 | 0.90 |
+| Chest-0002 | 1920x1080 | 1568 | 0.903 | 2.27 | 1.13 |
+| Chest-0003 | 2704x1520 | 452 | 1.054 | 2.26 | 1.01 |
+| Chest-0004 | 2704x1520 | 471 | 1.327 | 3.85 | 0.81 |
+| Chest-0005 | 2704x1520 | 90 | 1.283 | 4.15 | 1.11 |
+| Chest-0006 | 1920x1080 | 1552 | 0.880 | 3.01 | 1.09 |
+| Chest-0007 | 3840x2160 | 917 | no GPS | 1.48 | 0.90 |
+| Chest-0008 | 1920x1080 | 1516 | 0.895 | 3.10 | 1.07 |
+| Head-0001 | 2704x1520 | 780 | 0.997 | 1.98 | 1.05 |
+| Head-0002 | 3840x2160 | 1277 | no GPS | 1.33 | 0.66 |
+| Head-0003 | 2704x1520 | 853 | 1.005 | 1.31 | 1.02 |
+| Head-0004 | 2704x1520 | 811 | 0.956 | 1.30 | 1.05 |
+| Head-0005 | 2704x1520 | 860 | 0.991 | 1.57 | 1.00 |
+| Head-0006 | 2704x1520 | 902 | 1.024 | 1.40 | 0.99 |
+| Head-0007 | 2704x1520 | 930 | 1.024 | 1.12 | 0.99 |
+| Head-0008 | 2704x1520 | 680 | 1.058 | 1.87 | 0.96 |
+| Head-0009 | 2704x1520 | 638 | 1.030 | 1.74 | 1.01 |
+| Head-0010 | 2704x1520 | 296 | 1.103 | 5.09 | 0.98 |
+| Head-0011 | 2704x1520 | 400 | 1.103 | 4.14 | 0.95 |
+
 ### Known / possible issues
 1. **Chest-0004 GPS ratio 1.33:** its GPS is the weakest (DOP 3.4) and the Lab's own GPS speed on it was already questioned (v26.2.11); unverified which is right. Head-0001 (good GPS) agrees within 0.3%.
 2. **Flat-ground assumption:** each window is anchored to its own plane, so real slopes and ramps are flattened, and a window whose plane is wrong but within 10° pulls its neighbours. 7 of 57 Chest windows had no usable plane (scale carried or tilt > 10°).
@@ -1493,4 +1517,7 @@ PNG review (Opus): both hindsight maps show a continuous walkway with straight w
 4. **Map scores depend on the hindsight rules** (nearest observation within 6 m, object 0.3-2.0 m above the plane, surface within 0.15 m). Far-band object precision (0.09-0.19 at 15-20 m) mostly reflects the reference's own 6 m reach, not only Lab errors.
 5. **PNG orange path:** the Lab pose is aligned only at the start, so its heading drift shows as a large divergence (Head-0001 loops); read the 10 s segment numbers for the real error.
 6. **Memory:** the stage keeps every rectified keyframe until its window ran (~2.8 MB each at 1280x736; ~3 GB for a 9 min clip) and ~0.5 MB range+conf per keyframe; fine at 30 GiB, to be streamed if clips grow.
-7. **Portrait and 4K footage untested on real runs** (only synthetic tests); the batch covers 4K (Chest-0001/0007, Head-0002); no portrait footage exists yet.
+7. **Portrait and 4K footage untested on real runs** (only synthetic tests); the batch covers 4K (Chest-0001/0007, Head-0002); no portrait footage exists yet. The batch ran 4K (Chest-0001/0007 agree with each other within 1%), 2.7K and 1080p fine; portrait remains untested on real footage.
+8. **1080p reads ~10% short:** the three 1920x1080 walks give GPS ratio 0.88-0.90 while 2.7K is 0.96-1.06. Possibly a different lens crop at 1080p (hfov 118° assumed for every mode); unverified.
+9. **Head-0002 (4K, no GPS) is suspect:** 1277 m in 532 s (2.4 m/s), Lab speed only 0.66 of it, while its twin-length head clips read 780-930 m. The map is coherent (straight out-and-back), so the scale is the doubt; to check in the review.
+10. **Short clips** (Chest-0005 87 s, Head-0010/0011 < 5 min) have noisier GPS ratios (1.10-1.28) and higher heading error (4-5°/10 s).
