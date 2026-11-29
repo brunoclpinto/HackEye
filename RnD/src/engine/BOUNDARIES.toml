@@ -34,6 +34,12 @@ engine = []            # core imports nothing from engine but itself
 third_party = ["numpy", "scipy", "torch", "cv2", "ultralytics", "huggingface_hub", "safetensors", "omegaconf", "einops",
                "timm", "transformers", "onnxruntime", "depth_anything_3", "unidepth", "PIL"]
 
+[models.student]
+# v26.4.2: perception student (seg + depth heads on the Ultralytics semantic backbone). Training / export code; torch allowed
+# like engine.infer. Only the lens geometry of engine.reference is shared.
+third_party = ["numpy", "scipy", "torch", "cv2", "ultralytics", "PIL"]
+engine = ["engine.core", "engine.reference"]
+
 [models.pipeline]
 engine = ["*"]         # the only model that may import other models
 

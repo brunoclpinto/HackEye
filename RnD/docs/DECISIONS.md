@@ -1557,3 +1557,55 @@ All 19 references now pass the gait check. Flags left: `gps` on Chest-0004 (weak
 2. **104° is fitted on one clip against GPS.** The gait check agrees, and the other two 1080p clips land at 0.93 / 1.00; the GPS ratio of Chest-0006 (0.93) is the weakest.
 3. **The gait check is coarse.** Step length varies with speed (slow walks read 0.78–0.80), so it catches a wrong camera height (about 1.5×) but not a 10% error.
 4. **v26.4.0 issues 2–6 still apply** (flat-ground anchoring, DA3 pose error, hindsight rules, PNG orange path, keyframe memory). Portrait footage is still untested on real runs.
+
+## v26.4.2 — perception student: one network for seg + metric depth (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 1; plan [`plans/v26.4.2.md`](plans/v26.4.2.md); user 2026-11-28 "keep advancing through the phases while you don't need me ... go go for it", 2026-11-29 "go with INT8, one package for both orientations"; no Lab change, no reviews or notes to save before the bump; collision v26.2.14 / worldmap v26.2.11 unchanged, so 0 drift)
+
+**Goal.** Replace the phone's seg model + DA2-small with one network: the app's `Yolo26m-sem-HackEye26.1-48-1280` backbone and seg head, plus a light FPN depth head that outputs metric ray range. The depth teacher is the v26.4 reference (stage 0), not DA2.
+
+**What was built:**
+- `engine.student` (model, losses, label mapping, dataset) and `tools/student/` (`build_dataset.py`, `train.py`, `evaluate.py`, `export_coreml.py`, `run.sh`: a one-off `docker run` of the `hackeye-rnd` image).
+- **Dataset `ds-v1`** (`~/media/hackeye/student/ds-v1`, 12 GB): 36,418 items. 29,805 train from 16 recordings; 6,613 test from Chest-0002, Chest-0004 and Head-0001, which are never trained on. Reference keyframes, with the range mapped from the rectified view onto the fisheye input, plus the curated HackEye26.1-124 masks merged to 48 classes.
+- **Training run `s1`:**
+  - 8 epochs, 29,800 steps at batch 8 (2.9 h at 0.35 s/step, peak 8.5 GiB), 30% portrait windows.
+  - Seg loss = distillation from the frozen teacher + curated GT, at LR 1e-5. Depth loss = SILog + L1 on log range with 5 m band weights, at LR 1e-3.
+  - Checkpoints in `~/media/hackeye/student/runs/s1/`.
+- **Core ML:** `HackEye/models/Student-HackEye26.4-48-736-int8.mlpackage`, 13 MB, committed (plan E1).
+  - One mlprogram with an enumerated input: 1280x736 (default) and 736x1280.
+  - INT8 weights (linear symmetric, per channel), fp16 activations, iOS 16.
+  - Input `image` RGB 0..255. Outputs `seg` (1, 48, H/8, W/8) logits and `depth` (1, 1, H/4, W/4) metres.
+  - The `.pt` (`models/Student-HackEye26.4-48-736.pt`, 58 MB, sha256 `51b010fb…`) stays local.
+
+**Results** (held-out recordings, landscape 1280x736; "INT8" = the checkpoint whose 79 conv weights went through the same per-channel INT8 round trip as the package):
+
+| Gate | Student fp | Student INT8 | Baseline |
+|---|---|---|---|
+| 1. seg mIoU, 48 classes (2,517 curated val frames: Chest-0002 1,817 + Chest-0004 700) | **0.460** | **0.459** | teacher M-1280 0.422 (pixel agreement with teacher 0.94) |
+| 2. depth abs-rel median 10–15 / 15–20 m (4,096 reference keyframes) | **0.150 / 0.116** | **0.152 / 0.116** | Lab DA2 (production: DA2 × the collision pass's per-frame ground-plane `depthScale`, from the v26.4.0/v26.4.1 references) Chest-0002 0.218 / 0.360, Chest-0004 0.260 / 0.300, Head-0001 0.234 / 0.212 |
+| 3. proxy, 1280x736 on the 5060 Ti (AMP, batch 1) | 14.5 M params, 147 GFLOPs, 9.0 ms | same | teacher 14.3 M / 137 GFLOPs / 8.1 ms; teacher + DA2-small 39.1 M / 380 GFLOPs / 20.4 ms |
+
+Depth per band, all bands (student fp; INT8 within 0.002):
+
+| Band m | Student median (p90) | Student mean | Lab DA2 median (p90), three recordings | DA2 aligned to the reference per frame (oracle) median (p90) |
+|---|---|---|---|---|
+| 0–5 | 0.174 (0.648) | 0.305 | 0.18–0.22 (0.28–0.48) | 0.082 (0.398) |
+| 5–10 | 0.140 (0.424) | 0.196 | 0.20–0.22 (0.33–0.36) | 0.074 (0.232) |
+| 10–15 | 0.150 (0.434) | 0.197 | 0.22–0.26 (0.39–0.43) | 0.108 (0.322) |
+| 15–20 | 0.116 (0.298) | 0.144 | 0.21–0.36 (0.46–0.50) | 0.146 (0.392) |
+
+- **Portrait** (centre 9:16 window of the same frames, 736x1280; student only): median 0.168 / 0.274 / 0.294 / 0.276 per band, p90 0.32–0.45. There is no portrait DA2 baseline (no portrait footage exists), so it is reported, not gated. See issue 2.
+- **Gates 1 and 2 pass; gate 3 passes on the proxy** (147 vs 380 GFLOPs, 9.0 vs 20.4 ms). A14 timing is with the user, so the package was mailed with a Claude Code prompt for Xcode. So `Student-HackEye26.4-48-736` is the release.
+
+**Decisions:**
+- **Gate 2 is judged against the Lab's DA2, not raw DA2.** `evaluate.py` runs DA2-small on the same frames, but without the collision pass's ground-plane scale it reads 2.6–3.4× too far (mean abs-rel 1.7–2.4). Production never uses it unscaled. So the baseline is the Lab's own DA2 score in each test recording's reference (same reference, same statistic). `evaluate.py` now reports the median and p90 per band (histogram, 0.002 resolution) next to the mean (plan E2).
+- **"DA2 aligned" is an oracle** (per-frame median scale taken from the reference itself). It shows that DA2's shape is better close up than the student's, and that the student wins only beyond 15 m. The student's advantage is its metric scale without a ground-plane fit.
+- **The INT8 package is committed** (13 MB, `git add -f`; `models/` stays ignored for `.pt` files). `models/README.md`, `manifest.json` and `export.py` were never actually tracked; they are now.
+
+**Tests.** Unit suite 1965 passed, 6 skipped, 2 xfailed (student tests 32). `check.sh --full` passes on the v26.4.2 files (ruff, mypy --strict). E2E 109/109.
+
+### Known / possible issues
+1. **Near band tail:** at 0–5 m the student's median beats the Lab's DA2, but its p90 (0.65) and mean (0.31) are worse. That suggests a few large misses close up: ground at the frame bottom, or near objects the reference keeps but whose range is noisy. It matters, because 0–5 m is where collision warnings live, so stage 2 / v26.4.3 checks it in the collision A/B before the student's depth drives anything.
+2. **Portrait depth is weaker** (median 0.27–0.29 at 5–20 m vs 0.12–0.15 in landscape), and the training portrait is a 9:16 crop of a landscape frame, upscaled. Real portrait footage (rotated camera, full sensor) is different and does not exist yet. Possible fixes: a higher portrait share, conditioning on the window's field of view, or real portrait clips.
+3. **The depth labels are the reference itself.** Its known errors (v26.4.0 issues 2–4: flat-ground anchoring, DA3 pose, hindsight rules) are learned and also used to score. Chest-0004, one of the three test recordings, carries the `gps` and `anchor` flags. No user review has come in yet. A review that marks recordings or ranges bad goes into the next dataset build.
+4. **Gate 3 is a proxy.** GFLOPs and 5060 Ti ms are not A14 ms. The enumerated-shape package might run slower on the Neural Engine than a fixed-shape one. If it does, export one package per orientation (`--shapes 1280x736`).
+5. **One user and two mounts.** All training footage is the same 1.78 m user, with the camera at chest or head, HERO5. Metric depth learned from the image alone may not transfer to another height or lens without the body calibration.
+6. **The seg val frames come only from Chest-0002 and Chest-0004** (no curated masks for Head-0001); the +0.038 mIoU over the teacher is on those two walks.

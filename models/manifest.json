@@ -1,0 +1,30 @@
+{
+  "_note": "Weights themselves are gitignored (see .gitignore) — this manifest documents what's expected to live in models/ and where it comes from. Fill in real filenames/sources as you place them.",
+  "detector": {
+    "expectedFile": "detector.pt",
+    "role": "Stage1 bus detection (mirrors Apple/Models/YOLO/yolo26sINT8512x896.mlpackage)",
+    "source": "https://github.com/brunoclpinto/YOLO-HackEye",
+    "expectedClasses": null,
+    "busClassId": 5
+  },
+  "segmentation": {
+    "expectedFile": "segmentation.pt",
+    "role": "Mapillary Vistas v2.0, 48-class HackEye merge, semantic segmentation (Yolo26m-sem-HackEye20261011-1280)",
+    "source": "/home/megabeast/repos/HackEye-Models (models/Yolo26m-sem-HackEye20261011-1280.pt)",
+    "expectedOutputShape": "[1, 48, gridH, gridW]",
+    "note": "Supersedes the earlier 19-class Cityscapes checkpoint (see common/config/safety_mapping.json). Loaded via Ultralytics' task='semantic' predict() path, not a raw-logit forward pass — verify with models/export.py before trusting it in the pipeline."
+  },
+  "student": {
+    "expectedFile": "Student-HackEye26.4-48-736.pt",
+    "coreml": "Student-HackEye26.4-48-736-int8.mlpackage (tracked in git, 13 MB: one mlprogram, enumerated input 1280x736 default / 736x1280, INT8 weights, fp16 activations, iOS 16)",
+    "role": "v26.4.2 perception student: 48-class seg (same taxonomy as the app model) + metric ray range, replacing seg + DA2-small on the phone",
+    "source": "RnD/tools/student (train.py run s1, 2026-11-29); training outputs in ~/media/hackeye/student/runs/s1",
+    "sha256": "51b010fbbedd7e8fb2dd7df8de396e1495dbaf36ea2e7332dfc4791e2b36e4ca",
+    "inputs": "image: RGB 0..255 (Core ML ImageType, scale 1/255)",
+    "outputs": {
+      "seg": "[1, 48, H/8, W/8] logits",
+      "depth": "[1, 1, H/4, W/4] ray range in metres"
+    },
+    "results": "RnD/docs/DECISIONS.md v26.4.2"
+  }
+}

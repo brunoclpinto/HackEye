@@ -110,6 +110,24 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.analysis": ("LAB_DIR", "run_dir"),
         "segmentation": ("_CONFIG_DIR", "_load_mapping"),
     },
+    "student/build_dataset.py": {
+        "engine": ("reference",),
+        "engine.student": ("labels",),
+        "lab.recordings": ("scan_recordings",),
+        "lab.stages": ("frames",),
+        "letterbox": ("letterbox_with_meta",),
+    },
+    "student/evaluate.py": {
+        "engine.infer.depth.model": ("DepthModel",),
+        "engine.reference": ("BANDS_M",),
+        "engine.student": ("data", "labels", "model"),
+    },
+    "student/export_coreml.py": {
+        "engine.student": ("model",),
+    },
+    "student/train.py": {
+        "engine.student": ("data", "labels", "losses", "model"),
+    },
     "worldtracks_metrics.py": {
         "collision": ("LAST_WORLD_TRACKS_MS", "load_config"),
         "lab.analysis": ("run_dir",),
@@ -117,7 +135,8 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
-TOOL_FILES = sorted(p.name for p in TOOLS.glob("*.py"))
+# v26.4.2: tools/student/ holds the perception-student tools (run through tools/student/run.sh); listed as "student/<file>".
+TOOL_FILES = sorted([p.name for p in TOOLS.glob("*.py")] + [f"student/{p.name}" for p in (TOOLS / "student").glob("*.py")])
 IMPORTABLE_TOOLS = [t for t in TOOL_FILES if t not in SCRIPTS_WITHOUT_MAIN]
 TRIPLES = [(tool, mod, name) for tool, reads in sorted(FACADE_READS.items()) for mod, names in reads.items() for name in names]
 
