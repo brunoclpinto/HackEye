@@ -1,4 +1,4 @@
-// Zero domain knowledge — no bus types, no CoreML, no Vision imports.
+// Zero domain knowledge — no domain types, no CoreML, no Vision imports.
 
 // MARK: - AnyFlow
 

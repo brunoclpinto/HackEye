@@ -11,33 +11,24 @@
 		B304ED562F4DB727002E01E7 /* Camera.controller.meta.swift in Sources */ = {isa = PBXBuildFile; fileRef = B304ED532F4DA941002E01E7 /* Camera.controller.meta.swift */; };
 		B304ED572F4DB727002E01E7 /* Camera.controller.swift in Sources */ = {isa = PBXBuildFile; fileRef = B304ED542F4DB517002E01E7 /* Camera.controller.swift */; };
 		B304ED582F4DB727002E01E7 /* Camera.manager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B304ED4E2F4DA8A0002E01E7 /* Camera.manager.swift */; };
-		B30E1C922F56F908006F2FA1 /* yolo26sINT8512x896.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = B30E1C912F56F908006F2FA1 /* yolo26sINT8512x896.mlpackage */; };
-		B30E1C982F56F932006F2FA1 /* SaveMov.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30E1C962F56F932006F2FA1 /* SaveMov.swift */; };
 		B30E1C992F56F932006F2FA1 /* Speaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30E1C972F56F932006F2FA1 /* Speaker.swift */; };
 		B32C5FA92F4CF1AE00DC01E1 /* MWDATCamera in Frameworks */ = {isa = PBXBuildFile; productRef = B32C5FA82F4CF1AE00DC01E1 /* MWDATCamera */; };
 		B32C5FAB2F4CF1AE00DC01E1 /* MWDATCore in Frameworks */ = {isa = PBXBuildFile; productRef = B32C5FAA2F4CF1AE00DC01E1 /* MWDATCore */; };
 		B32C5FAD2F4CF1AE00DC01E1 /* MWDATMockDevice in Frameworks */ = {isa = PBXBuildFile; productRef = B32C5FAC2F4CF1AE00DC01E1 /* MWDATMockDevice */; };
 		B33EDDF12F51FEB600891D36 /* Camera.view.swift in Sources */ = {isa = PBXBuildFile; fileRef = B33EDDF02F51FEB100891D36 /* Camera.view.swift */; };
 		B33EDDF52F51FEF500891D36 /* Camera.view.model.swift in Sources */ = {isa = PBXBuildFile; fileRef = B33EDDF42F51FEEE00891D36 /* Camera.view.model.swift */; };
-		B34265022FCAD2C90008AE8B /* yolo26s-semINT8512x896.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = B34265012FCAD2C90008AE8B /* yolo26s-semINT8512x896.mlpackage */; };
-		B34265042FCAE4D80008AE8B /* SafetySegmentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B34265032FCAE4D80008AE8B /* SafetySegmentation.swift */; };
 		B3AE000100000001AE000001 /* Flow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3AE000200000001AE000001 /* Flow.swift */; };
 		B3AE000100000002AE000002 /* WorkflowOutput.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3AE000200000002AE000002 /* WorkflowOutput.swift */; };
 		B3AE000100000003AE000003 /* WorkflowGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3AE000200000003AE000003 /* WorkflowGraph.swift */; };
 		B3AE000100000004AE000004 /* WorkflowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3AE000200000004AE000004 /* WorkflowManager.swift */; };
-		B3AF000100000001AF000001 /* BusDetectionFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3AF000200000001AF000001 /* BusDetectionFlow.swift */; };
-		B3AF000100000002AF000002 /* BusTrackingFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3AF000200000002AF000002 /* BusTrackingFlow.swift */; };
 		B3B416CD2F4DEB2300767DE1 /* Main.view.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B416CA2F4DEB2300767DE1 /* Main.view.swift */; };
 		B3B416D82F4EFB0F00767DE1 /* Camera.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B416D72F4EFB0B00767DE1 /* Camera.swift */; };
 		B3B416DA2F4EFFD100767DE1 /* Camera.meta.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B416D92F4EFFCD00767DE1 /* Camera.meta.swift */; };
 		B3B416DC2F4EFFDC00767DE1 /* Camera.iphone.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B416DB2F4EFFD700767DE1 /* Camera.iphone.swift */; };
 		B3B416E02F4F037D00767DE1 /* Main.view.model.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B416DF2F4F037600767DE1 /* Main.view.model.swift */; };
-		B3BA000100000001BA000001 /* BusApproachTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3BA000200000001BA000001 /* BusApproachTracker.swift */; };
 		B3BCCC042F51B3C10085FC33 /* AVCaptureDevice.extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3BCCC032F51B3830085FC33 /* AVCaptureDevice.extensions.swift */; };
 		B3D0000100000001A0000001 /* YOLOModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D0000200000001A0000001 /* YOLOModel.swift */; };
 		B3D0000100000002A0000002 /* ImageLetterboxer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D0000200000002A0000002 /* ImageLetterboxer.swift */; };
-		B3D0000100000004A0000004 /* BusDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D0000200000004A0000004 /* BusDetector.swift */; };
-		B3D0000100000005A0000005 /* BusTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3D0000200000005A0000005 /* BusTracker.swift */; };
 		B3F599332F59C7A80013A0A8 /* Camera.registration.meta.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F599322F59C7A80013A0A8 /* Camera.registration.meta.swift */; };
 		B3F599412F5B6AD10013A0A8 /* UIImage.extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F599402F5B6AC60013A0A8 /* UIImage.extension.swift */; };
 /* End PBXBuildFile section */
@@ -66,25 +57,11 @@
 		};
 /* End PBXContainerItemProxy section */
 
-/* Begin PBXCopyFilesBuildPhase section */
-		B38C391F2F5ECD5D006F2291 /* CopyFiles */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = /usr/share/man/man1/;
-			dstSubfolderSpec = 0;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 1;
-		};
-/* End PBXCopyFilesBuildPhase section */
-
 /* Begin PBXFileReference section */
 		B304ED4E2F4DA8A0002E01E7 /* Camera.manager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.manager.swift; sourceTree = "<group>"; };
 		B304ED522F4DA934002E01E7 /* Camera.controller.iphone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.controller.iphone.swift; sourceTree = "<group>"; };
 		B304ED532F4DA941002E01E7 /* Camera.controller.meta.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.controller.meta.swift; sourceTree = "<group>"; };
 		B304ED542F4DB517002E01E7 /* Camera.controller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.controller.swift; sourceTree = "<group>"; };
-		B30E1C912F56F908006F2FA1 /* yolo26sINT8512x896.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = yolo26sINT8512x896.mlpackage; sourceTree = "<group>"; };
-		B30E1C962F56F932006F2FA1 /* SaveMov.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveMov.swift; sourceTree = "<group>"; };
 		B30E1C972F56F932006F2FA1 /* Speaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Speaker.swift; sourceTree = "<group>"; };
 		B32C5F742F4CE5B800DC01E1 /* HackEye.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HackEye.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B32C5F812F4CE5BB00DC01E1 /* HackEyeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HackEyeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -92,26 +69,18 @@
 		B33EDDF02F51FEB100891D36 /* Camera.view.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.view.swift; sourceTree = "<group>"; };
 		B33EDDF42F51FEEE00891D36 /* Camera.view.model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.view.model.swift; sourceTree = "<group>"; };
 		B33EE2B830BC6A5E0049C83B /* HackEyeBenchmarks.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HackEyeBenchmarks.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		B34265012FCAD2C90008AE8B /* yolo26s-semINT8512x896.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = "yolo26s-semINT8512x896.mlpackage"; sourceTree = "<group>"; };
-		B34265032FCAE4D80008AE8B /* SafetySegmentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafetySegmentation.swift; sourceTree = "<group>"; };
-		B38C39212F5ECD5D006F2291 /* HackEye-cli */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "HackEye-cli"; sourceTree = BUILT_PRODUCTS_DIR; };
 		B3AE000200000001AE000001 /* Flow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Flow.swift; sourceTree = "<group>"; };
 		B3AE000200000002AE000002 /* WorkflowOutput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowOutput.swift; sourceTree = "<group>"; };
 		B3AE000200000003AE000003 /* WorkflowGraph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowGraph.swift; sourceTree = "<group>"; };
 		B3AE000200000004AE000004 /* WorkflowManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowManager.swift; sourceTree = "<group>"; };
-		B3AF000200000001AF000001 /* BusDetectionFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusDetectionFlow.swift; sourceTree = "<group>"; };
-		B3AF000200000002AF000002 /* BusTrackingFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusTrackingFlow.swift; sourceTree = "<group>"; };
 		B3B416CA2F4DEB2300767DE1 /* Main.view.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.view.swift; sourceTree = "<group>"; };
 		B3B416D72F4EFB0B00767DE1 /* Camera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.swift; sourceTree = "<group>"; };
 		B3B416D92F4EFFCD00767DE1 /* Camera.meta.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.meta.swift; sourceTree = "<group>"; };
 		B3B416DB2F4EFFD700767DE1 /* Camera.iphone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.iphone.swift; sourceTree = "<group>"; };
 		B3B416DF2F4F037600767DE1 /* Main.view.model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Main.view.model.swift; sourceTree = "<group>"; };
-		B3BA000200000001BA000001 /* BusApproachTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusApproachTracker.swift; sourceTree = "<group>"; };
 		B3BCCC032F51B3830085FC33 /* AVCaptureDevice.extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AVCaptureDevice.extensions.swift; sourceTree = "<group>"; };
 		B3D0000200000001A0000001 /* YOLOModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YOLOModel.swift; sourceTree = "<group>"; };
 		B3D0000200000002A0000002 /* ImageLetterboxer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLetterboxer.swift; sourceTree = "<group>"; };
-		B3D0000200000004A0000004 /* BusDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusDetector.swift; sourceTree = "<group>"; };
-		B3D0000200000005A0000005 /* BusTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusTracker.swift; sourceTree = "<group>"; };
 		B3F599322F59C7A80013A0A8 /* Camera.registration.meta.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Camera.registration.meta.swift; sourceTree = "<group>"; };
 		B3F599402F5B6AC60013A0A8 /* UIImage.extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIImage.extension.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -150,11 +119,6 @@
 			path = HackEyeBenchmarks;
 			sourceTree = "<group>";
 		};
-		B38C39222F5ECD5D006F2291 /* HackEye-cli */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = "HackEye-cli";
-			sourceTree = "<group>";
-		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -183,13 +147,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B33EE2B530BC6A5E0049C83B /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B38C391E2F5ECD5D006F2291 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -235,38 +192,17 @@
 			children = (
 				B3D0000300000001A0000001 /* Domain */,
 				B3AE000300000001AE000001 /* WorkflowEngine */,
-				B3AF000300000001AF000001 /* Flows */,
-				B30E1C952F56F91E006F2FA1 /* Workflows */,
 				B30E1C942F56F913006F2FA1 /* Helpers */,
-				B30E1C8F2F56F8EE006F2FA1 /* YOLO */,
 			);
 			path = Models;
-			sourceTree = "<group>";
-		};
-		B30E1C8F2F56F8EE006F2FA1 /* YOLO */ = {
-			isa = PBXGroup;
-			children = (
-				B34265012FCAD2C90008AE8B /* yolo26s-semINT8512x896.mlpackage */,
-				B30E1C912F56F908006F2FA1 /* yolo26sINT8512x896.mlpackage */,
-			);
-			path = YOLO;
 			sourceTree = "<group>";
 		};
 		B30E1C942F56F913006F2FA1 /* Helpers */ = {
 			isa = PBXGroup;
 			children = (
-				B30E1C962F56F932006F2FA1 /* SaveMov.swift */,
 				B30E1C972F56F932006F2FA1 /* Speaker.swift */,
 			);
 			path = Helpers;
-			sourceTree = "<group>";
-		};
-		B30E1C952F56F91E006F2FA1 /* Workflows */ = {
-			isa = PBXGroup;
-			children = (
-				B3BA000200000001BA000001 /* BusApproachTracker.swift */,
-			);
-			path = Workflows;
 			sourceTree = "<group>";
 		};
 		B32C5F6B2F4CE5B800DC01E1 = {
@@ -279,7 +215,6 @@
 				B32C5F762F4CE5B800DC01E1 /* HackEye */,
 				B32C5F842F4CE5BB00DC01E1 /* HackEyeTests */,
 				B32C5F8E2F4CE5BB00DC01E1 /* HackEyeUITests */,
-				B38C39222F5ECD5D006F2291 /* HackEye-cli */,
 				B33EE2B930BC6A5E0049C83B /* HackEyeBenchmarks */,
 				B32C5F752F4CE5B800DC01E1 /* Products */,
 			);
@@ -291,7 +226,6 @@
 				B32C5F742F4CE5B800DC01E1 /* HackEye.app */,
 				B32C5F812F4CE5BB00DC01E1 /* HackEyeTests.xctest */,
 				B32C5F8B2F4CE5BB00DC01E1 /* HackEyeUITests.xctest */,
-				B38C39212F5ECD5D006F2291 /* HackEye-cli */,
 				B33EE2B830BC6A5E0049C83B /* HackEyeBenchmarks.xctest */,
 			);
 			name = Products;
@@ -326,15 +260,6 @@
 			path = WorkflowEngine;
 			sourceTree = "<group>";
 		};
-		B3AF000300000001AF000001 /* Flows */ = {
-			isa = PBXGroup;
-			children = (
-				B3AF000200000001AF000001 /* BusDetectionFlow.swift */,
-				B3AF000200000002AF000002 /* BusTrackingFlow.swift */,
-			);
-			path = Flows;
-			sourceTree = "<group>";
-		};
 		B3B416DE2F4F035A00767DE1 /* Views */ = {
 			isa = PBXGroup;
 			children = (
@@ -358,9 +283,6 @@
 			children = (
 				B3D0000200000001A0000001 /* YOLOModel.swift */,
 				B3D0000200000002A0000002 /* ImageLetterboxer.swift */,
-				B3D0000200000004A0000004 /* BusDetector.swift */,
-				B3D0000200000005A0000005 /* BusTracker.swift */,
-				B34265032FCAE4D80008AE8B /* SafetySegmentation.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -462,28 +384,6 @@
 			productReference = B33EE2B830BC6A5E0049C83B /* HackEyeBenchmarks.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
-		B38C39202F5ECD5D006F2291 /* HackEye-cli */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = B38C39272F5ECD5D006F2291 /* Build configuration list for PBXNativeTarget "HackEye-cli" */;
-			buildPhases = (
-				B38C391D2F5ECD5D006F2291 /* Sources */,
-				B38C391E2F5ECD5D006F2291 /* Frameworks */,
-				B38C391F2F5ECD5D006F2291 /* CopyFiles */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			fileSystemSynchronizedGroups = (
-				B38C39222F5ECD5D006F2291 /* HackEye-cli */,
-			);
-			name = "HackEye-cli";
-			packageProductDependencies = (
-			);
-			productName = "HackEye-cli";
-			productReference = B38C39212F5ECD5D006F2291 /* HackEye-cli */;
-			productType = "com.apple.product-type.tool";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -509,9 +409,6 @@
 						CreatedOnToolsVersion = 27.2;
 						TestTargetID = B32C5F732F4CE5B800DC01E1;
 					};
-					B38C39202F5ECD5D006F2291 = {
-						CreatedOnToolsVersion = 26.3;
-					};
 				};
 			};
 			buildConfigurationList = B32C5F6F2F4CE5B800DC01E1 /* Build configuration list for PBXProject "HackEye" */;
@@ -534,7 +431,6 @@
 				B32C5F732F4CE5B800DC01E1 /* HackEye */,
 				B32C5F802F4CE5BB00DC01E1 /* HackEyeTests */,
 				B32C5F8A2F4CE5BB00DC01E1 /* HackEyeUITests */,
-				B38C39202F5ECD5D006F2291 /* HackEye-cli */,
 				B33EE2B730BC6A5E0049C83B /* HackEyeBenchmarks */,
 			);
 		};
@@ -589,20 +485,11 @@
 				B304ED582F4DB727002E01E7 /* Camera.manager.swift in Sources */,
 				B3D0000100000001A0000001 /* YOLOModel.swift in Sources */,
 				B3D0000100000002A0000002 /* ImageLetterboxer.swift in Sources */,
-				B3D0000100000004A0000004 /* BusDetector.swift in Sources */,
-				B3D0000100000005A0000005 /* BusTracker.swift in Sources */,
 				B3AE000100000001AE000001 /* Flow.swift in Sources */,
 				B3AE000100000002AE000002 /* WorkflowOutput.swift in Sources */,
 				B3AE000100000003AE000003 /* WorkflowGraph.swift in Sources */,
 				B3AE000100000004AE000004 /* WorkflowManager.swift in Sources */,
-				B34265042FCAE4D80008AE8B /* SafetySegmentation.swift in Sources */,
-				B3AF000100000001AF000001 /* BusDetectionFlow.swift in Sources */,
-				B3AF000100000002AF000002 /* BusTrackingFlow.swift in Sources */,
 				B3F599412F5B6AD10013A0A8 /* UIImage.extension.swift in Sources */,
-				B3BA000100000001BA000001 /* BusApproachTracker.swift in Sources */,
-				B34265022FCAD2C90008AE8B /* yolo26s-semINT8512x896.mlpackage in Sources */,
-				B30E1C922F56F908006F2FA1 /* yolo26sINT8512x896.mlpackage in Sources */,
-				B30E1C982F56F932006F2FA1 /* SaveMov.swift in Sources */,
 				B30E1C992F56F932006F2FA1 /* Speaker.swift in Sources */,
 				B33EDDF52F51FEF500891D36 /* Camera.view.model.swift in Sources */,
 				B3B416DC2F4EFFDC00767DE1 /* Camera.iphone.swift in Sources */,
@@ -624,13 +511,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B33EE2B430BC6A5E0049C83B /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		B38C391D2F5ECD5D006F2291 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -803,7 +683,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 26.1;
 				PRODUCT_BUNDLE_IDENTIFIER = pt.brulai.HackEye;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -811,7 +691,7 @@
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG DevDebug $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -843,7 +723,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 26.1;
 				PRODUCT_BUNDLE_IDENTIFIER = pt.brulai.HackEye;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -996,36 +876,6 @@
 			};
 			name = Release;
 		};
-		B38C39252F5ECD5D006F2291 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = Z2C57S2YDD;
-				ENABLE_HARDENED_RUNTIME = YES;
-				MACOSX_DEPLOYMENT_TARGET = 26.2;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Debug;
-		};
-		B38C39262F5ECD5D006F2291 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = Z2C57S2YDD;
-				ENABLE_HARDENED_RUNTIME = YES;
-				MACOSX_DEPLOYMENT_TARGET = 26.2;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = macosx;
-				SWIFT_APPROACHABLE_CONCURRENCY = YES;
-				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1070,15 +920,6 @@
 			buildConfigurations = (
 				B33EE2BC30BC6A5E0049C83B /* Debug */,
 				B33EE2BD30BC6A5E0049C83B /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		B38C39272F5ECD5D006F2291 /* Build configuration list for PBXNativeTarget "HackEye-cli" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				B38C39252F5ECD5D006F2291 /* Debug */,
-				B38C39262F5ECD5D006F2291 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
