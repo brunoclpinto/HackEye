@@ -52,6 +52,17 @@
                ReferencedContainer = "container:HackEye.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "B33EE2B730BC6A5E0049C83B"
+               BuildableName = "HackEyeBenchmarks.xctest"
+               BlueprintName = "HackEyeBenchmarks"
+               ReferencedContainer = "container:HackEye.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction
