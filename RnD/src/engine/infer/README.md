@@ -15,10 +15,19 @@ packages (`BOUNDARIES.toml [models.infer]`) plus `engine.core`. The flat modules
 | `segmentation/grid.py` | `SegmentationGrid`, `_mask_padding_and_finish`, `parse_grid` (dead, kept verbatim), `grid_from_semantic_mask`, `extract_objects`, `_convex_hull`, `_4_CONNECTIVITY` | `segmentation.*` |
 | `segmentation/model.py` | `SegmentationModel`, `load_detector`, `to_ultralytics` (torch / ultralytics at module level) | `models.*` |
 | `depth/model.py` | `DepthModel`, `VARIANTS`, `VARIANT_DIRS`, `PROCESS_RES`, `DEFAULT_MODEL_ROOT` (torch at module level, variant packages lazy) | `depth.*` |
+| `student.py` | `StudentRunner`, `is_student_checkpoint` (torch at module level; imports `engine.student`) | v26.4.3, none |
 | `egoflow/flow.py` | `residual_flow`, `ResidualFlowTrack`, `LAG_FRAMES`, `GRAD_MIN`, `MIN_TEXTURED` | `egoflow.*` |
 
 `segmentation/__init__.py` re-exports letterbox, mapping and grid names; `model` and `depth.model` are not re-exported
 (they import torch): import them by module path.
+
+## The student runner (v26.4.3)
+`StudentRunner(weights, base_path, device)` wraps `engine.student.model.Student` behind the `SegmentationModel` interface:
+`predict_class_grid(letterboxed_rgb, dst_w, dst_h)` (uint8 RGB -> /255, NCHW, bf16 autocast on CUDA; seg logits upsampled bilinearly,
+argmax; class names and the 48-class safety mapping come from the base checkpoint) and `predict_range(letterboxed_rgb)` (ray range
+in metres, `(H/4, W/4)`). The last forward is kept per input array object, so seg and depth on the same letterboxed frame cost one pass.
+`lab.stages.models._ModelCache` builds it for a `Student-*.pt` checkpoint (`HACKEYE_STUDENT_BASE`) and for the `student` /
+`student-plane` depth variants (`HACKEYE_STUDENT_WEIGHTS`), reusing the seg network when both are the student.
 
 ## Invariants
 

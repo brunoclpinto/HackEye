@@ -106,6 +106,9 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.recordings": ("sensors_for",),
         "lab.stages": ("reference",),
     },
+    "reference_score.py": {
+        "lab.stages": ("reference",),
+    },
     "worldmap_render.py": {
         "lab.analysis": ("LAB_DIR", "run_dir"),
         "segmentation": ("_CONFIG_DIR", "_load_mapping"),

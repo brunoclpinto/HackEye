@@ -34,7 +34,7 @@ def test_depth_field_validation_and_storage(fake):
     assert "depth" not in plain
     assert analysis._normalise_request(_req(depth="none")) == plain
     assert analysis._normalise_request(_req(depth=None)) == plain
-    for v in ("da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s"):
+    for v in ("da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s", "student", "student-plane"):
         assert analysis._normalise_request(_req(depth=v))["depth"] == v
     with pytest.raises(analysis.RunError, match="depth must be one of"):
         analysis._normalise_request(_req(depth="da3-metric-large"))   # removed from the Lab
@@ -58,7 +58,8 @@ def test_post_runs_422_on_bad_depth(fake):
 
 def test_models_endpoint_lists_depth_models(fake):
     r = TestClient(server.app).get("/api/models").json()
-    assert r["depthModels"] == ["none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s"]
+    assert r["depthModels"] == ["none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s",
+                               "student", "student-plane"]
 
 
 # --- pinned default model --------------------------------------------------------------------------
@@ -256,7 +257,8 @@ def test_run_job_writes_aligned_depth_npz(fake, tmp_path, monkeypatch, use_depth
 
 def test_variant_anchor_table():
     assert analysis.DEPTH_ANCHOR == {"da3-small": "per-frame", "da3-base": "per-frame",
-                                     "da2-metric-outdoor-small": "plane", "unidepth-v2-s": "none"}
+                                     "da2-metric-outdoor-small": "plane", "unidepth-v2-s": "none",
+                                     "student": "none", "student-plane": "plane"}
 
 
 @pytest.mark.parametrize("variant,units,npz_anchor,expect", [

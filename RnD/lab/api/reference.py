@@ -24,7 +24,8 @@ def start_reference(run_id: str) -> dict[str, Any]:
     if run["status"] != "done":
         raise HTTPException(409, f"Run is {run['status']}, not done")
     try:
-        return jobs_reference.start_job(run_id)
+        started: dict[str, Any] = jobs_reference.start_job(run_id)
+        return started
     except errors.RunConflict as exc:
         raise HTTPException(409, str(exc)) from None
     except errors.RunError as exc:
@@ -44,6 +45,23 @@ def get_reference(run_id: str) -> Any:
     if doc.get("status") == "running" and jobs_reference.active_run() != run_id:
         doc = {**doc, "status": "error", "error": "The build was interrupted (the Lab restarted)"}
     return doc
+
+
+@router.get("/api/runs/{run_id}/reference/score")
+def get_reference_score(run_id: str, cid: str | None = None) -> dict[str, Any]:
+    """The run scored against the library reference of its recording (v26.4.3; CPU, seconds, read-only apart from
+    ``runs/<id>/reference-score.json``): ``{recording, runId, cid, referenceRunId, depthKind, metrics}``. ``cid``
+    defaults to the latest collision run. 404 without a library reference or for an unknown ``cid``; 422 when the
+    run has no usable collision run."""
+    run = _run(run_id)
+    if cid is not None and cid not in (run.get("collisions") or []):
+        raise HTTPException(404, f"Unknown collision run: {cid}")
+    try:
+        return stage.score_against_library(run_id, cid)
+    except stage.NoLibraryReference as exc:
+        raise HTTPException(404, str(exc)) from None
+    except (RuntimeError, errors.RunError) as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 @router.delete("/api/runs/{run_id}/reference/job")

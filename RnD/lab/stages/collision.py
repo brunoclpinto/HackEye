@@ -86,7 +86,7 @@ def collision_pass(
     if (out / "depth.npz").exists():
         with np.load(out / "depth.npz") as z:
             units = str(z["units"]) if "units" in z.files else "metric"  # pre-v26.2.x runs are metric
-            anchor = str(z["anchor"]) if "anchor" in z.files else ""
+            anchor: str | None = str(z["anchor"]) if "anchor" in z.files else ""
             variant = doc["request"].get("depth") or doc.get("depth") or ""
             if anchor in constants.SUPERSEDED_ANCHORS.get(variant, ()):
                 anchor = ""
@@ -94,7 +94,12 @@ def collision_pass(
                 anchor = constants.DEPTH_ANCHOR.get(variant)
             if anchor is None:
                 anchor = "per-frame" if units == "relative" else "none"
-            depth = {"t": z["t"], "depth": z["depth"], "units": units, "anchor": anchor}
+            depth_arr = z["depth"]
+            if "kind" in z.files and str(z["kind"]) == "range":  # v26.4.3 student: ray range -> planar z
+                from engine.student.labels import range_to_z
+
+                depth_arr = range_to_z(depth_arr, doc["srcW"], doc["srcH"], settings.hfov_deg).astype(depth_arr.dtype)
+            depth = {"t": z["t"], "depth": depth_arr, "units": units, "anchor": anchor}
     cid = job.cid if job is not None else collisions.allocate(run_id)
     cdir = collisions.collision_dir(run_id, cid)
     try:

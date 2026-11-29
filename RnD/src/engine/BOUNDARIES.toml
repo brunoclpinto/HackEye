@@ -33,6 +33,7 @@ engine = []            # core imports nothing from engine but itself
 # GPU model wrappers (segmentation.py / depth.py / models.py / egoflow.py / letterbox.py today).
 third_party = ["numpy", "scipy", "torch", "cv2", "ultralytics", "huggingface_hub", "safetensors", "omegaconf", "einops",
                "timm", "transformers", "onnxruntime", "depth_anything_3", "unidepth", "PIL"]
+engine = ["engine.core", "engine.student"]   # infer/student.py runs the v26.4.2 perception student
 
 [models.student]
 # v26.4.2: perception student (seg + depth heads on the Ultralytics semantic backbone). Training / export code; torch allowed
@@ -61,7 +62,7 @@ engine = []
 
 [lab.packages."lab.stages"]
 may_import = ["lab.store"]
-engine = ["engine.pipeline", "engine.infer", "engine.reference"]
+engine = ["engine.pipeline", "engine.infer", "engine.reference", "engine.student"]
 
 [lab.packages."lab.features"]
 may_import = ["lab.store"]

@@ -36,7 +36,13 @@ def worldmap_pass(run_id: str, cid: str | None = None, job: Any = None) -> dict[
     depth = None
     if (out / "depth.npz").exists():
         with np.load(out / "depth.npz") as z:
-            depth = {"t": z["t"], "depth": z["depth"]}
+            depth_arr = z["depth"]
+            if "kind" in z.files and str(z["kind"]) == "range":  # v26.4.3 student: ray range -> planar z, as the pass
+                from engine.student.labels import range_to_z
+
+                hfov = float(hazards["settings"]["hfovDeg"])  # the collision run's resolved field of view
+                depth_arr = range_to_z(depth_arr, doc["srcW"], doc["srcH"], hfov).astype(depth_arr.dtype)
+            depth = {"t": z["t"], "depth": depth_arr}
     cfg = collisions.apply_overrides(worldmap.load_config(), overrides, "worldmap")
     ccfg = collisions.apply_overrides(collision.load_config(), overrides, "collision")
     t0 = time.perf_counter()

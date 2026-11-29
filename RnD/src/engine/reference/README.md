@@ -31,6 +31,16 @@ direction, y to its left, heading counter-clockwise from +x.
   kind is surface and `|z| <= surf_tol_m`, and skips the rest; it flushes the running best-per-cell table every 16 frames.
 - `render_png` crops to the reference path's bounding box plus the margin and widens it only to contain the Lab path.
 
+- **Scoring against the library (v26.4.3):** `lab.stages.reference.score_against_library(run_id, cid=None)` scores any run of a
+  recording against that recording's stored reference (`<library>/<rec>/reference/{reference.json, track.npz, depth.npz,
+  hindsight.npz}`), CPU only. It shares `_lab_vs_ref`, `_map_scores`, `_depth_scores`, `_class_kinds` with the build, so a run
+  scored against its own reference gives the build's numbers. Geometry (`srcW/srcH/hfovDeg`, the work `RectGeom`) comes from the
+  stored files, `bands` / `segmentS` / `stepS` from the stored `settings`; the kinds (movers masked out of the depth score) from
+  the scored run's own class grids; keyframes outside the run's `[start, end]` are skipped. The depth score compares the run's
+  stored map times its `depthScale` to the reference ray range as it is: a z-depth map exactly as the build does, a `kind`
+  `range` map (student depth variants) exactly, with no secant applied. `depthRange` (z-depth runs only: the map times the secant of each depth cell's source ray, `engine.student.labels.source_plane`, then compared; a range-kind run repeats `depth`) and `biasMedian` per band (signed median of (est - ref) / ref) are score-only: the build's `reference.json` keeps its keys. Output `reference-score.json` in the run folder; tool
+  `tools/reference_score.py`; endpoint `GET /api/runs/{id}/reference/score?cid=`.
+
 ### Config keys read
 `gravityAnchor` / `maxTiltCorrDeg` switch and limit the chain's gravity anchoring (C2 in the plan).
 

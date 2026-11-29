@@ -22,7 +22,7 @@ import os
 import pathlib
 import shutil
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ModelLike",
+    "NoLibraryReference",
     "build_reference",
     "copy_to_library",
     "doc_path",
@@ -48,6 +49,7 @@ __all__ = [
     "gait_metrics",
     "library_dir",
     "reference_dir",
+    "score_against_library",
     "window_starts",
 ]
 
@@ -164,9 +166,6 @@ def build_reference(
     """Build the reference of ``run_id`` and write its files; returns the ``reference.json`` document (``done``).
     ``report(fraction)`` is called between windows (it raises ``errors._Cancelled`` when the job was cancelled). The
     model (``model_factory()``, default DA3-BASE on the GPU) is created here and released before the CPU steps."""
-    import worldmap
-    from lab import collisions
-
     t_start = time.perf_counter()
     timings: dict[str, float] = {}
     rep: Report = report or (lambda _f: None)
@@ -209,10 +208,7 @@ def build_reference(
     if (out / "depth.npz").exists():
         with np.load(out / "depth.npz") as z:
             depth_npz = {"t": np.asarray(z["t"], dtype=np.float64), "depth": z["depth"], "units": str(z["units"])}
-    wcfg = collisions.apply_overrides(worldmap.load_config(), cdoc.get("overrides") or {}, "worldmap")
-    kind_lut = np.asarray(worldmap.class_kinds(wcfg, list(run["classNames"])), dtype=np.uint8)
-    kind_lut = np.concatenate([kind_lut, np.zeros(max(0, 256 - len(kind_lut)), dtype=np.uint8)])
-    kind_lut[255] = 0  # NO_DATA / unknown cells
+    wcfg, kind_lut = _kind_lut(run, cdoc)
 
     # ---- 1-2 keyframes, undistort, classes ------------------------------------------------------------------------
     t0 = time.perf_counter()
@@ -233,9 +229,7 @@ def build_reference(
     work_w, work_h = wgeom.out_w, wgeom.out_h
     mx, my = ref.rectify_map_geom(src_w, src_h, hfov, geom, clamp=False)
     wmx, wmy = ref.rectify_map_geom(src_w, src_h, hfov, wgeom, clamp=False)
-    valid_work = (wmx >= 0) & (wmx <= src_w - 1) & (wmy >= 0) & (wmy <= src_h - 1)
-    gx_map = np.clip(np.floor((wmx + 0.5) * gw / src_w).astype(np.int64), 0, gw - 1)
-    gy_map = np.clip(np.floor((wmy + 0.5) * gh / src_h).astype(np.int64), 0, gh - 1)
+    valid_work, gx_map, gy_map = _work_maps(wmx, wmy, src_w, src_h, gw, gh)
 
     fps = float(cfg["fps"])
     start, end = float(req["start"]), float(req["end"])
@@ -251,10 +245,7 @@ def build_reference(
             bgr = got[1]
             img = cv2.remap(bgr, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
             rects.append(np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)))
-            j = int(_nearest(grid_t, np.array([start + k / fps]))[0])
-            kind = kind_lut[grids[j][gy_map, gx_map]]
-            kind[~valid_work] = 0
-            kinds.append(kind)
+            kinds.append(_class_kinds(grids, grid_t, start + k / fps, kind_lut, gy_map, gx_map, valid_work))
             rep(P_READ * (k + 1) / max(n_nominal, 1))
     finally:
         reader.close()
@@ -455,27 +446,18 @@ def build_reference(
     map_doc: dict[str, Any] = {"bands": []}
     lab_xy_aligned: Arr | None = None
     if wm is not None and len(wm["t"]):
-        lab_pose = np.stack(
-            [
-                np.interp(t_kf, wm["t"], wm["pose"][:, 0]),
-                np.interp(t_kf, wm["t"], wm["pose"][:, 1]),
-                np.degrees(np.interp(t_kf, wm["t"], np.unwrap(np.radians(wm["pose"][:, 2])))),
-            ],
-            axis=1,
-        )
-        lab_xy, lab_h = ref.lab_pose_to_reference(lab_pose)
-        pe = ref.relative_pose_errors(t_rel, xy, heading, lab_xy, lab_h, seg, step)
-        pose_doc["labVsRef"] = {
-            "transErrM": _r(pe["transM"], 3),
-            "headingErrDeg": _r(pe["headingDeg"], 2),
-            "speedRatio": _r(pe["speedRatio"], 3),
-            "segments": pe["segments"],
-        }
-        rot = math.radians(float(heading[0] - lab_h[0]))
-        rm = np.array([[math.cos(rot), -math.sin(rot)], [math.sin(rot), math.cos(rot)]])
-        lab_xy_aligned = (lab_xy - lab_xy[0]) @ rm.T + xy[0]
+        pose_doc["labVsRef"], lab_xy_aligned = _lab_vs_ref(wm, t_kf, t_rel, xy, heading, seg, step)
         map_doc = _map_scores(wm, wcfg, kind_lut, hind, t_kf, xy, heading, bands)
-    depth_doc = _depth_scores(depth_npz, hazards, frames, kinds, valid_work, (src_w, src_h, hfov, wgeom), t_kf, bands)
+    depth_doc = _depth_scores(
+        depth_npz,
+        hazards,
+        [frames[i].rng for i in range(n)],
+        kinds,
+        valid_work,
+        (src_w, src_h, hfov, wgeom),
+        t_kf,
+        bands,
+    )
     metrics = {"pose": pose_doc, "map": map_doc, "depth": depth_doc, "chain": chain_doc}
     timings["scoresS"] = round(time.perf_counter() - ts, 2)
     rep(P_HINDSIGHT)
@@ -702,15 +684,23 @@ def _map_scores(
 def _depth_scores(
     depth_npz: dict[str, Any] | None,
     hazards: dict[str, Any] | None,
-    frames: dict[int, _Frame],
-    kinds: list[Arr],
+    rngs: Sequence[Arr],
+    kinds: Sequence[Arr],
     valid_work: Arr,
     geo: tuple[int, int, float, ref.RectGeom],
     t_kf: Arr,
     bands: list[float],
+    *,
+    to_range: bool = False,
+    bias: bool = False,
 ) -> dict[str, Any]:
     """The Lab's metric depth (the stored depth map times the frame's depth scale) against the reference ray range, on
-    the Lab's depth grid. Relative-depth runs (no metric units) have no score."""
+    the Lab's depth grid. Relative-depth runs (no metric units) have no score. ``rngs[i]`` / ``kinds[i]`` belong to
+    keyframe ``t_kf[i]``. The stored map is compared to the reference range as it is, whatever its ``kind`` (a z-depth
+    map as the build always did, a ``range`` map from the student exactly). ``to_range`` multiplies the map by the
+    secant of each cell's source ray first (z-depth -> ray range, the same equidistant lens
+    the reference uses); ``bias`` adds ``biasMedian`` (signed median of ``(est - ref) / ref``) to every band. Both are
+    off in the build, whose numbers and document stay as they were."""
     if depth_npz is None or depth_npz["units"] != "metric":
         return {"bands": []}
     src_w, src_h, hfov, wgeom = geo
@@ -718,6 +708,16 @@ def _depth_scores(
     dh, dw = d_maps.shape[1:]
     rows, cols, inside = ref.grid_to_rect_geom(src_w, src_h, hfov, wgeom, dw, dh)
     scales = _depth_scales(hazards, len(d_t))
+    secant: Arr = np.ones((dh, dw), np.float32)
+    if to_range:
+        from engine.student.labels import source_plane
+
+        sx = (np.arange(dw, dtype=np.float64) + 0.5) * src_w / dw - 0.5
+        sy = (np.arange(dh, dtype=np.float64) + 0.5) * src_h / dh - 0.5
+        px, py, front = source_plane(
+            np.broadcast_to(sx[None, :], (dh, dw)), np.broadcast_to(sy[:, None], (dh, dw)), src_w, src_h, hfov
+        )
+        secant = np.where(front, np.sqrt(1.0 + px * px + py * py), np.nan).astype(np.float32)
     near = _nearest(d_t, t_kf)
     ok_t = np.abs(d_t[near] - t_kf) <= 1.0
     idx = np.flatnonzero(ok_t)
@@ -727,22 +727,28 @@ def _depth_scores(
     lab_g = np.empty_like(ref_g)
     for r, i in enumerate(idx):
         j = int(near[i])
-        rng = frames[int(i)].rng[rows, cols].astype(np.float32)
+        rng = rngs[int(i)][rows, cols].astype(np.float32)
         good = inside & valid_work[rows, cols] & (kinds[int(i)][rows, cols] != MOVER)
         ref_g[r] = np.where(good, rng, np.nan)
-        lab_g[r] = d_maps[j].astype(np.float32) * np.float32(scales[j])
+        lab_g[r] = d_maps[j].astype(np.float32) * np.float32(scales[j]) * secant
     out = ref.depth_band_abs_rel(ref_g, lab_g, bands)
-    return {
-        "bands": [
-            {
-                "band": _label(*b["bandM"]),
-                "absRelMedian": _r(b["median"], 4),
-                "absRelP90": _r(b["p90"], 4),
-                "count": b["count"],
-            }
-            for b in out
-        ]
-    }
+    docs = [
+        {
+            "band": _label(*b["bandM"]),
+            "absRelMedian": _r(b["median"], 4),
+            "absRelP90": _r(b["p90"], 4),
+            "count": b["count"],
+        }
+        for b in out
+    ]
+    if bias:
+        ok = np.isfinite(ref_g) & np.isfinite(lab_g) & (ref_g > 0.0)
+        signed = (lab_g.astype(np.float64) - ref_g) / np.where(ref_g > 0.0, ref_g, 1.0)
+        for d, b in zip(docs, out, strict=True):
+            lo, hi = b["bandM"]
+            vals = signed[ok & (ref_g >= lo) & (ref_g < hi)]
+            d["biasMedian"] = _r(float(np.median(vals)), 4) if vals.size else None
+    return {"bands": docs}
 
 
 def _depth_scales(hazards: dict[str, Any] | None, n: int) -> Arr:
@@ -758,3 +764,168 @@ def _depth_scales(hazards: dict[str, Any] | None, n: int) -> Arr:
             last = float(v)
         out[i] = last
     return out
+
+
+def _kind_lut(run: dict[str, Any], cdoc: dict[str, Any]) -> tuple[dict[str, Any], Arr]:
+    """``(worldmap config with the collision run's overrides, class id -> kind LUT)`` of a run; 255 (no data) is 0."""
+    import worldmap
+    from lab import collisions
+
+    wcfg = collisions.apply_overrides(worldmap.load_config(), cdoc.get("overrides") or {}, "worldmap")
+    lut = np.asarray(worldmap.class_kinds(wcfg, list(run["classNames"])), dtype=np.uint8)
+    lut = np.concatenate([lut, np.zeros(max(0, 256 - len(lut)), dtype=np.uint8)])
+    lut[255] = 0  # NO_DATA / unknown cells
+    return wcfg, lut
+
+
+def _work_maps(wmx: Arr, wmy: Arr, src_w: int, src_h: int, gw: int, gh: int) -> tuple[Arr, Arr, Arr]:
+    """``(valid, gx, gy)`` of the work grid: its pixels whose source ray falls inside the fisheye frame, and the cell of
+    the run's class grid under each."""
+    valid = (wmx >= 0) & (wmx <= src_w - 1) & (wmy >= 0) & (wmy <= src_h - 1)
+    gx = np.clip(np.floor((wmx + 0.5) * gw / src_w).astype(np.int64), 0, gw - 1)
+    gy = np.clip(np.floor((wmy + 0.5) * gh / src_h).astype(np.int64), 0, gh - 1)
+    return valid, gx, gy
+
+
+def _class_kinds(grids: Arr, grid_t: Arr, t: float, kind_lut: Arr, gy_map: Arr, gx_map: Arr, valid_work: Arr) -> Arr:
+    """The class kinds (0 none / 1 surface / 2 object / 3 mover) on the work grid at time ``t`` (nearest class grid)."""
+    j = int(_nearest(grid_t, np.array([t]))[0])
+    kind = kind_lut[grids[j][gy_map, gx_map]]
+    kind[~valid_work] = 0
+    return kind  # type: ignore[no-any-return]
+
+
+def _lab_vs_ref(
+    wm: dict[str, Arr], t_kf: Arr, t_rel: Arr, xy: Arr, heading: Arr, seg: float, step: float
+) -> tuple[dict[str, Any], Arr]:
+    """``metrics.pose.labVsRef`` of the Lab's world-map pose against the reference path, and the Lab path rotated and
+    shifted onto the reference's start (for the picture)."""
+    lab_pose = np.stack(
+        [
+            np.interp(t_kf, wm["t"], wm["pose"][:, 0]),
+            np.interp(t_kf, wm["t"], wm["pose"][:, 1]),
+            np.degrees(np.interp(t_kf, wm["t"], np.unwrap(np.radians(wm["pose"][:, 2])))),
+        ],
+        axis=1,
+    )
+    lab_xy, lab_h = ref.lab_pose_to_reference(lab_pose)
+    pe = ref.relative_pose_errors(t_rel, xy, heading, lab_xy, lab_h, seg, step)
+    doc = {
+        "transErrM": _r(pe["transM"], 3),
+        "headingErrDeg": _r(pe["headingDeg"], 2),
+        "speedRatio": _r(pe["speedRatio"], 3),
+        "segments": pe["segments"],
+    }
+    rot = math.radians(float(heading[0] - lab_h[0]))
+    rm = np.array([[math.cos(rot), -math.sin(rot)], [math.sin(rot), math.cos(rot)]])
+    return doc, (lab_xy - lab_xy[0]) @ rm.T + xy[0]
+
+
+class NoLibraryReference(FileNotFoundError):
+    """The recording has no (complete) reference in the library."""
+
+
+def score_against_library(run_id: str, cid: str | None = None) -> dict[str, Any]:
+    """Score a run against the reference its recording has in the library (v26.4.3; CPU only, no model).
+
+    Reads ``<library>/<recording>/reference/{reference.json, track.npz, depth.npz, hindsight.npz}`` and, for the run's
+    collision run ``cid`` (default the latest usable), its world map, hazards and class grids, plus the run's own
+    ``depth.npz``. Same rules and score code as the build: movers are masked out of the depth score, the run's class
+    grids give the kinds, only keyframes inside the run's range count (a 0-454 s run scores against the full-length
+    reference). Returns ``{recording, runId, cid, referenceRunId, depthKind, metrics: {pose: {labVsRef}, map, depth,
+    depthRange}}`` and writes it to ``runs/<id>/reference-score.json``. Raises `NoLibraryReference` without a library
+    copy, ``RuntimeError`` for a run without a usable collision run."""
+    run = runs.get_run(run_id)
+    if run is None:
+        raise FileNotFoundError(f"unknown run {run_id}")
+    req = run["request"]
+    recording = str(req["recording"])
+    rdir = library_dir() / recording / "reference"
+    try:
+        doc = json.loads((rdir / "reference.json").read_text())
+        with np.load(rdir / "track.npz") as z:
+            t_all, xy_all, head_all = (np.asarray(z[k], dtype=np.float64) for k in ("t", "xy", "headingDeg"))
+        with np.load(rdir / "hindsight.npz") as z:
+            hind = {k: z[k] for k in ("kind", "x0", "y0", "cellM")}
+        with np.load(rdir / "depth.npz") as z:
+            ref_rng = z["range"]
+            wgeom = ref.RectGeom(
+                int(z["outW"]),
+                int(z["outH"]),
+                float(z["f"]),
+                float(z["cx"]),
+                float(z["cy"]),
+                float(z["rectLongFovDeg"]),
+            )
+    except (OSError, ValueError, KeyError) as exc:
+        raise NoLibraryReference(f"{recording}: no usable reference in the library ({exc!r})") from None
+    if doc.get("status") != "done":
+        raise NoLibraryReference(f"{recording}: the library reference is not done")
+    s = doc["settings"]
+    cfg = {**ref.load_config(), **{k: s[k] for k in ("bands", "segmentS", "stepS") if k in s}}
+    ids = cdocs.ids(run)
+    cid = cid or cdocs.latest(run)
+    if not cid or cid not in ids:
+        raise RuntimeError(f"collision run {cid or '(none)'} not found; the run needs a collision run to be scored")
+    cdoc = cdocs.read_doc(run_id, cid) or {}
+    if cdoc.get("status", "done") != "done":
+        raise RuntimeError(f"collision {cid} is {cdoc.get('status')}, not done")
+    cdir = cdocs.collision_dir(run_id, cid)
+    out = runs.run_dir(run_id)
+    src_w, src_h, hfov = int(s["srcW"]), int(s["srcH"]), float(s["hfovDeg"])
+
+    # the run's keyframes: the reference's, inside the run's range
+    start, end = float(req["start"]), float(req["end"])
+    sel = np.flatnonzero((t_all >= start - 1e-6) & (t_all <= end + 1e-6))
+    if not len(sel):
+        raise RuntimeError("the library reference has no keyframe inside the run's range")
+    t_kf, xy, heading = t_all[sel], xy_all[sel], head_all[sel]
+    t_rel = t_kf - t_all[0]  # segments begin at multiples of ``stepS`` from the reference's start
+
+    with np.load(out / "grids.npz") as z:
+        grids, grid_t = z["grids"], np.asarray(z["t"], dtype=np.float64)
+    gh, gw = grids.shape[1:]
+    hazards: dict[str, Any] | None = None
+    if (cdir / "hazards.json").exists():
+        hazards = json.loads((cdir / "hazards.json").read_text())
+    wm: dict[str, Arr] | None = None
+    if (cdir / "worldmap.npz").exists():
+        with np.load(cdir / "worldmap.npz") as z:
+            wm = {k: z[k] for k in ("classes", "t", "pose", "cellM", "origin")}
+    depth_npz: dict[str, Any] | None = None
+    depth_kind: str | None = None
+    if (out / "depth.npz").exists():
+        with np.load(out / "depth.npz") as z:
+            depth_npz = {"t": np.asarray(z["t"], dtype=np.float64), "depth": z["depth"], "units": str(z["units"])}
+            depth_kind = str(z["kind"]) if "kind" in z.files else "z"
+    wcfg, kind_lut = _kind_lut(run, cdoc)
+    wmx, wmy = ref.rectify_map_geom(src_w, src_h, hfov, wgeom, clamp=False)
+    valid_work, gx_map, gy_map = _work_maps(wmx, wmy, src_w, src_h, gw, gh)
+    kinds = [_class_kinds(grids, grid_t, float(t), kind_lut, gy_map, gx_map, valid_work) for t in t_kf]
+
+    bands = [float(v) for v in cfg["bands"]]
+    seg, step = float(cfg["segmentS"]), float(cfg["stepS"])
+    lab_vs_ref: dict[str, Any] | None = None
+    map_doc: dict[str, Any] = {"bands": []}
+    if wm is not None and len(wm["t"]):
+        lab_vs_ref, _ = _lab_vs_ref(wm, t_kf, t_rel, xy, heading, seg, step)
+        map_doc = _map_scores(wm, wcfg, kind_lut, hind, t_kf, xy, heading, bands)
+    rngs, geo = list(ref_rng[sel]), (src_w, src_h, hfov, wgeom)
+    depth_doc = _depth_scores(depth_npz, hazards, rngs, kinds, valid_work, geo, t_kf, bands, bias=True)
+    # z-depth is compared as the build does (``depth``) and as a ray range
+    # (``depthRange``); a range map is the same twice
+    depth_range = (
+        _depth_scores(depth_npz, hazards, rngs, kinds, valid_work, geo, t_kf, bands, to_range=True, bias=True)
+        if depth_kind == "z"
+        else depth_doc
+    )
+    result: dict[str, Any] = {
+        "recording": recording,
+        "runId": run_id,
+        "cid": cid,
+        "referenceRunId": doc.get("runId"),
+        "depthKind": depth_kind,
+        "metrics": {"pose": {"labVsRef": lab_vs_ref}, "map": map_doc, "depth": depth_doc, "depthRange": depth_range},
+    }
+    util._write_json(out / "reference-score.json", result)
+    return result

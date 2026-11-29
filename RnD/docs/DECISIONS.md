@@ -1626,3 +1626,64 @@ Depth per band, all bands (student fp; INT8 within 0.002):
 - **Fps:** 33.6 ms per frame leaves room for the 6 fps the Lab logic is tuned at, and is far above the 2 fps floor.
 - **Still pending:** the real-frame sanity check. The first live capture was black (camera covered). It will be rerun on recorded street footage (portrait + landscape), on the user's go.
 - **Issue 4 is now answered:** the enumerated-shape package runs fine on the ANE, so one package per orientation is not needed.
+
+## v26.4.3 — the perception student inside Lab runs, A/B against seg + DA2 (milestone [`plans/v26.4.md`](plans/v26.4.md); plan [`plans/v26.4.3.md`](plans/v26.4.3.md); user 2026-11-29 "go ahead with v26.4.3 in parallel" (a first attempt was stopped and dropped by the user); runs in parallel with the user's iOS work, `RnD/` only; no Lab reviews or notes to save before the bump; collision v26.2.14 / worldmap v26.2.11 unchanged, 0 drift)
+
+**What changed:**
+- **The student is selectable in Lab runs.**
+  - As the seg model: `/models/Student-HackEye26.4-48-736.pt`, behind the `SegmentationModel` interface (`engine.infer.student.StudentRunner`).
+  - As depth: `student` (its metres as they are, anchor `none`) or `student-plane` (rescaled on the ground plane like DA2, anchor `plane`).
+  - One forward per frame gives both.
+  - `depth.npz` stores its ray range with `kind: "range"`. The collision pass and the worldmap stage convert it to planar z with the run's resolved field of view. Older runs and the other depth models are unchanged.
+- **A run can be scored against the library reference without a DA3 rebuild.**
+  - Entry points: `reference.score_against_library`, `GET /api/runs/{id}/reference/score`, `tools/reference_score.py`.
+  - The build's own scores are unchanged. The scorer adds `depthRange`: z-depth × the lens secant, so DA2 is compared as a ray range like the reference and the student. It also adds a signed `biasMedian` per band.
+
+**Drift:** a collision re-run of each A run under the new code gives byte-identical `events.json` / `hazards.json`, and worldmap arrays equal except the timing. **0 drift.**
+
+**A/B** (736p, 6 fps; Chest-center-0004 0–454 s, Head-center-0001 0–532 s; scored against the library references of the same recordings).
+- A = M-1280 + DA2 (production), B = student + `student`, C = student + `student-plane`.
+- Depth = median abs-rel (`depthRange`) and bias; map = hindsight object IoU.
+
+| Clip | Arm | Depth 0–5 / 5–10 / 10–15 / 15–20 m (bias 5–10) | Map object IoU 0–5 / 5–10 / 10–15 / 15–20 | Events (speech) | Lab ms/frame |
+|---|---|---|---|---|---|
+| Head-0001 | A | 0.100 / 0.130 / 0.167 / 0.187 (−0.10) | 0.342 / 0.171 / 0.085 / 0.044 | 186 (67) | 177 |
+| Head-0001 | B | **0.078 / 0.072 / 0.075 / 0.115** (+0.04) | 0.324 / 0.163 / 0.079 / 0.053 | 168 (58) | 97 |
+| Head-0001 | C | **0.072 / 0.068 / 0.084 / 0.132** (−0.03) | 0.329 / 0.165 / 0.084 / 0.056 | 173 (66) | 93 |
+| Chest-0004 | A | 0.180 / 0.139 / 0.175 / 0.210 (−0.08) | 0.435 / 0.233 / 0.121 / 0.085 | 661 (83) | 183 |
+| Chest-0004 | B | 0.366 / 0.384 / 0.344 / 0.172 (+0.38) | 0.325 / 0.199 / 0.150 / 0.132 | 485 (69) | 113 |
+| Chest-0004 | C | **0.166 / 0.133 / 0.125 / 0.155** (+0.05) | 0.417 / 0.269 / 0.180 / 0.071 | 588 (76) | 93 |
+| Head-0001 portrait | A | 0.094 / 0.175 / 0.233 / 0.245 (−0.17) | 0.118 / 0.109 / 0.074 / 0.037 | 239 (71) | 178 |
+| Head-0001 portrait | B | 0.197 / 0.313 / 0.358 / 0.415 (−0.31) | 0.109 / 0.096 / 0.068 / 0.037 | 207 (73) | 92 |
+
+- The build's own DA2 score (z against range, as stored in the references) for comparison: Head-0001 0.220 / 0.223 / 0.234 / 0.212, Chest-0004 0.205 / 0.199 / 0.260 / 0.300. These are about 0.03–0.1 worse than `depthRange`, because of the secant.
+- Heading error against the reference: 3.6–5.6°/10 s in every arm; speed ratio 0.81 (A) → 0.92–0.96 (B, C) on Chest-0004, and 1.04–1.05 everywhere on Head-0001.
+
+**Decision (the plan's rule, set before the A/B): the Lab default stays M-1280 + DA2.**
+- The rule was: the student becomes the default only if B or C is no worse than A on map object IoU at 0–5 / 5–10 m and on depth at every band.
+- C beats A on depth at every band on both clips, and B does so on Head-0001. But map object IoU at 0–5 m is lower in every student arm: C −0.018 (Chest-0004) and −0.013 (Head-0001); B −0.018 and −0.110.
+- The student stays selectable: model `Student-HackEye26.4-48-736.pt` with depth `student-plane` is the best student setup. The user's reviews of student runs can overrule the rule.
+
+**Findings:**
+- **On a clip with good GPS (Head-0001) the student's metric depth is the best depth in the Lab:**
+  - median 0.07–0.13 with bias under ±0.04 out to 15 m;
+  - DA2 reads 10–21% short here, even after the lens correction.
+  - It needs no ground-plane fit (B), and the plane fit adds little (C).
+- **The map does not follow the better depth at 0–5 m yet.** A similar or lower object IoU with better depth points at the seg side (the student's seg differs from M-1280's on objects close up) or at the map rules tuned on DA2. To be looked at with the user's reviews.
+- **Chest-0004's scale is in doubt, not only the student's.**
+  - B reads 1.33× the reference there (+0.38 bias), while it agrees on Head-0001 and reads the Lab frames exactly as the dataset does (Lab vs dataset input: depth ratio 1.003).
+  - The reference's own gait check on Chest-0004 gives step ratio 0.80 and an implied camera height of 1.61 m, against 1.28 m for the chest preset: the reference about 1.25× short, which agrees with the student.
+  - Its GPS ratio (1.33, reference longer than GPS) says the opposite, but GPS is weakest there (DOP 3.4).
+  - C (plane-scaled) lands on the reference's scale by construction.
+  - The mount height of Chest-0004 is the open question, for the user.
+- **Portrait is the student's weak spot on real Lab windows:** it reads 20–41% short, worse than DA2 (whose plane fit absorbs the scale). This is the v26.4.2 issue 2, now measured on the Lab's own portrait window.
+- **Cost in the Lab:** 92–113 ms/frame for the whole loop vs 177–183 ms (5060 Ti).
+
+**Tests.** Unit suite 1990 passed, 6 skipped, 2 xfailed. New: `test_student_runs.py` 9 (one forward per frame, YOLO + student depth, `kind` field, range → z at the collision and worldmap load), `test_range_to_z.py` 4, `test_reference_score.py` 9. `check.sh --full` passes on the v26.4.3 files (ruff, mypy --strict, eslint + node). E2E 109/109.
+
+### Known / possible issues
+1. **The rule kept the default on a 0.013–0.018 object-IoU gap at 0–5 m**, two clips, one run each. That may be within run-to-run noise; it was not measured. More clips (the iPhone recordings) would settle it.
+2. **Portrait depth** (issue 2 of v26.4.2) blocks the student as a default for portrait users. Fix candidates: real portrait footage (the iPhone recordings), a higher portrait share in training, conditioning on the window's field of view.
+3. **Chest-0004's mount height is uncertain** (above). The references, DA2-plane and C all inherit the chest preset's 1.28 m. If the real height was about 1.6 m, every metre of that clip is about 25% short.
+4. **The depth score compares at the reference keyframes only** (2 fps), on the Lab's 120x68 depth grid, without movers. The map score inherits the hindsight rules (v26.4.0 issue 4).
+5. **`depthMsPerFrame` is 0 for a shared forward;** the student's cost is in `msPerFrame`.

@@ -55,6 +55,7 @@ ROUTES: list[tuple[str, list[str]]] = [
     ("/api/runs/{run_id}/worldmap/{index}.png", ["GET"]),
     ("/api/runs/{run_id}/reference", ["POST"]),  # v26.4.0
     ("/api/runs/{run_id}/reference", ["GET"]),
+    ("/api/runs/{run_id}/reference/score", ["GET"]),  # v26.4.3
     ("/api/runs/{run_id}/reference/job", ["DELETE"]),
     ("/api/runs/{run_id}/reference/png", ["GET"]),
     ("/api/references", ["GET"]),  # v26.4.1
@@ -177,7 +178,7 @@ def test_config_router(lab: tuple[TestClient, Path]) -> None:
     models = c.get("/api/models").json()
     assert models["models"] == []
     assert models["profiles"] == ["544p", "576p", "608p", "640p", "672p", "704p", "736p"]
-    assert models["depthModels"] == ["none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s"]
+    assert models["depthModels"] == ["none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s", "student", "student-plane"]
 
 
 def test_runs_router(lab: tuple[TestClient, Path]) -> None:

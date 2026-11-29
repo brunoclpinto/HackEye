@@ -47,6 +47,7 @@ __all__ = [
     "portrait_view",
     "portrait_x0s",
     "range_to_cm",
+    "range_to_z",
     "render_view",
     "sample_grid",
     "source_plane",
@@ -76,6 +77,22 @@ def letterbox_geometry(src_w: int, src_h: int, in_w: int, in_h: int) -> tuple[fl
     scale = min(in_w / src_w, in_h / src_h)
     rw, rh = max(1, round(src_w * scale)), max(1, round(src_h * scale))
     return rw / src_w, rh / src_h, (in_w - rw) / 2.0, (in_h - rh) / 2.0, float(rh)
+
+
+def range_to_z(range_map: npt.NDArray[Any], src_w: int, src_h: int, hfov_deg: float) -> npt.NDArray[Any]:
+    """Planar z-depth of a ray-range map. ``range_map`` ``(..., H, W)`` has one cell per ``src_w / W`` x ``src_h / H``
+    block of the source frame; each cell is read at its source-pixel centre, whose ray is ``(x, y, 1)`` of the
+    equidistant lens (``source_plane``), so ``z = range / sqrt(1 + x^2 + y^2)``. The centre keeps its value; NaN stays
+    NaN; cells whose ray is not in front of the lens (over 89 degrees off axis) become NaN. Floats keep their dtype."""
+    h, w = range_map.shape[-2:]
+    sx = (np.arange(w, dtype=np.float64) + 0.5) * (src_w / w) - 0.5
+    sy = (np.arange(h, dtype=np.float64) + 0.5) * (src_h / h) - 0.5
+    x, y, front = source_plane(sx[None, :], sy[:, None], src_w, src_h, hfov_deg)
+    secant = np.sqrt(1.0 + x * x + y * y)
+    z = range_map.astype(np.float64) / secant
+    z[..., ~front] = np.nan
+    out: npt.NDArray[Any] = z.astype(range_map.dtype if range_map.dtype.kind == "f" else np.float64)
+    return out
 
 
 def _f_eq(src_w: int, hfov_deg: float) -> float:
