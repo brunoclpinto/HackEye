@@ -1609,3 +1609,20 @@ Depth per band, all bands (student fp; INT8 within 0.002):
 4. **Gate 3 is a proxy.** GFLOPs and 5060 Ti ms are not A14 ms. The enumerated-shape package might run slower on the Neural Engine than a fixed-shape one. If it does, export one package per orientation (`--shapes 1280x736`).
 5. **One user and two mounts.** All training footage is the same 1.78 m user, with the camera at chest or head, HERO5. Metric depth learned from the image alone may not transfer to another height or lens without the body calibration.
 6. **The seg val frames come only from Chest-0002 and Chest-0004** (no curated masks for Head-0001); the +0.038 mIoU over the teacher is on those two walks.
+
+### Gate 3 on the A14 (user 2026-11-29, branch `26.4.mltest` → `e3e5fc9`, merged into `v26.4`)
+- **Setup:** iPhone 12 Pro Max (A14), iOS 27.2.1, `computeUnits = .all`, 10 warm-up + 50 timed predictions. This is the benchmark-only XCTest target `Apple/HackEyeBenchmarks`. The full report and how to resume are in `Apple/memory/a14_student_benchmark.md`.
+
+| Model | Shape | Median ms (p90) | Compute plan |
+|---|---|---|---|
+| Student INT8 (seg + depth) | 1280x736 | **33.6** (34.0) | ANE 96% / GPU 4% |
+| Student INT8 (seg + depth) | 736x1280 | **35.7** (36.1) | ANE 96% / GPU 4% |
+| App seg `yolo26s-sem` INT8 | 512x896 | 4.7 (5.0) | ANE 88% / CPU 12% |
+| DA2 Small F16 (Apple's Core ML) | 518x392 | 29.6 (29.8) | ANE 98% |
+
+- **Gate 3 passes, narrowly:** 33.6 ms against 4.7 + 29.6 = 34.2 ms for what it replaces. The student also gives the seg at 1280x736, where the app's seg runs at 512x896 with the small `s` model and 19 classes. So the like-for-like saving is larger than the 0.6 ms shown.
+- The 5060 Ti proxy (9.0 vs 20.4 ms) over-stated the gain. On the ANE, DA2-small at 518x392 is cheap and the student's cost is its 1280x736 input.
+- **No load or compile errors.** The first load takes 2.5 s (on-device ANE compile). The first prediction after a shape switch takes 64–170 ms.
+- **Fps:** 33.6 ms per frame leaves room for the 6 fps the Lab logic is tuned at, and is far above the 2 fps floor.
+- **Still pending:** the real-frame sanity check. The first live capture was black (camera covered). It will be rerun on recorded street footage (portrait + landscape), on the user's go.
+- **Issue 4 is now answered:** the enumerated-shape package runs fine on the ANE, so one package per orientation is not needed.
