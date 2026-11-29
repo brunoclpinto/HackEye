@@ -100,6 +100,12 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
     "reference_report.py": {
         "lab.stages.reference": ("build_reference",),
     },
+    "reference_library.py": {
+        "engine": ("reference",),
+        "engine.egosignals": ("gpmf",),
+        "lab.recordings": ("sensors_for",),
+        "lab.stages": ("reference",),
+    },
     "worldmap_render.py": {
         "lab.analysis": ("LAB_DIR", "run_dir"),
         "segmentation": ("_CONFIG_DIR", "_load_mapping"),

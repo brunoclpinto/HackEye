@@ -19,6 +19,8 @@ from __future__ import annotations
 import json
 import math
 import os
+import pathlib
+import shutil
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -37,7 +39,17 @@ from lab.store import runs, util
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["ModelLike", "build_reference", "doc_path", "reference_dir", "window_starts"]
+__all__ = [
+    "ModelLike",
+    "build_reference",
+    "copy_to_library",
+    "doc_path",
+    "gait_from_sensors",
+    "gait_metrics",
+    "library_dir",
+    "reference_dir",
+    "window_starts",
+]
 
 Arr = npt.NDArray[Any]
 Report = Callable[[float], None]
@@ -425,6 +437,9 @@ def build_reference(
         "labVsRef": None,
         "refVsGyro": None,
     }
+    pose_doc["gait"] = gait_metrics(
+        req["recording"], start, end, path_m, float(t_rel[-1]), resolved.get("userHeightM"), cam_h, cfg
+    )
     seg, step = float(cfg["segmentS"]), float(cfg["stepS"])
     frames_hz = (hazards or {}).get("frames") or []
     hz_t = np.array([float(f["t"]) for f in frames_hz])
@@ -535,6 +550,7 @@ def build_reference(
         "metrics": metrics,
     }
     util._write_json(doc_path(run_id), doc)
+    copy_to_library(run_id, req["recording"])
     util._log(f"run {run_id}: reference built, {n} keyframes, {len(wins)} windows, {timings['totalS']:.1f}s")
     return doc
 
@@ -542,6 +558,75 @@ def build_reference(
 # --------------------------------------------------------------------------------------------------------------------
 # Scores
 # --------------------------------------------------------------------------------------------------------------------
+
+
+def gait_metrics(
+    rec_id: str,
+    start: float,
+    end: float,
+    path_m: float,
+    duration_s: float,
+    user_height_m: float | None,
+    camera_height_m: float,
+    cfg: dict[str, Any],
+) -> dict[str, Any]:
+    """``metrics.pose.gait`` of a reference path (v26.4.1): the accelerometer cadence of the recording over
+    ``[start, end]`` against the step the path implies. ``{"ok": None, "reason": ...}`` without telemetry / walking."""
+    try:
+        sensors = recordings.sensors_for(rec_id)
+    except Exception as exc:  # a recording without readable telemetry only loses the check
+        return {"ok": None, "reason": f"telemetry unreadable: {exc!r}"}
+    return gait_from_sensors(sensors, start, end, path_m, duration_s, user_height_m, camera_height_m, cfg)
+
+
+def gait_from_sensors(
+    sensors: dict[str, Any] | None,
+    start: float,
+    end: float,
+    path_m: float,
+    duration_s: float,
+    user_height_m: float | None,
+    camera_height_m: float,
+    cfg: dict[str, Any],
+) -> dict[str, Any]:
+    """`gait_metrics` on telemetry already in hand (``accl`` / ``accl_t`` on the recording's time line)."""
+    g = cfg["gait"]
+    if not sensors or sensors.get("accl") is None or len(sensors.get("accl_t", [])) < 16:
+        return {"ok": None, "reason": "no accelerometer"}
+    t = np.asarray(sensors["accl_t"], dtype=np.float64)
+    sel = (t >= start) & (t <= end)
+    accl = np.asarray(sensors["accl"], dtype=np.float64)[sel]
+    hz, share = ref.cadence(accl, t[sel], float(g["segmentS"]), g["bandHz"], float(g["peakRatio"]))
+    if user_height_m is None:
+        import collision  # flat module, imported lazily like the stage's other flat modules
+
+        user_height_m = float(collision.load_config()["body"]["defaultUserHeightM"])
+    return ref.gait_check(
+        path_m, duration_s, hz, share, float(user_height_m), float(g["stepPerHeight"]), g["okRatio"], camera_height_m
+    )
+
+
+def library_dir() -> Path:
+    """The reference library (``HACKEYE_REFERENCE_DIR``, default ``/media/reference``): one folder per recording."""
+    return pathlib.Path(os.environ.get("HACKEYE_REFERENCE_DIR", "/media/reference"))
+
+
+def copy_to_library(run_id: str, recording: str) -> None:
+    """Copy ``reference/`` + ``run.json`` + the c1 ``collision.json`` of a finished build into
+    ``<library>/<recording>/``, replacing the earlier copy but keeping its ``review.json``. A failure is logged, never
+    raised."""
+    try:
+        src = runs.run_dir(run_id)
+        dst = library_dir() / recording
+        dst.mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(dst / "reference", ignore_errors=True)
+        shutil.copytree(src / "reference", dst / "reference")
+        files = {"run.json": src / "run.json", "collision.json": src / "collisions" / "c1" / "collision.json"}
+        for name, path in files.items():
+            if path.exists():
+                shutil.copy2(path, dst / name)
+    except Exception as exc:
+        util._log(f"run {run_id}: library copy failed: {exc!r}")
 
 
 def _r(v: float | None, digits: int) -> float | None:

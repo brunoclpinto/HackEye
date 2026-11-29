@@ -57,6 +57,10 @@ ROUTES: list[tuple[str, list[str]]] = [
     ("/api/runs/{run_id}/reference", ["GET"]),
     ("/api/runs/{run_id}/reference/job", ["DELETE"]),
     ("/api/runs/{run_id}/reference/png", ["GET"]),
+    ("/api/references", ["GET"]),  # v26.4.1
+    ("/api/references/{rec}/png", ["GET"]),
+    ("/api/references/{rec}/review", ["GET"]),
+    ("/api/references/{rec}/review", ["PUT"]),
     ("/api/runs/{run_id}/hazards", ["GET"]),
     ("/api/runs/{run_id}/frame", ["GET"]),
     ("/api/runs/{run_id}/{name}.json", ["GET"]),

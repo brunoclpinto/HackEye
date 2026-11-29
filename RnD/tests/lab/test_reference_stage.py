@@ -125,6 +125,7 @@ def _names() -> list[str]:
 @pytest.fixture
 def run_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(analysis, "LAB_DIR", tmp_path)
+    monkeypatch.setenv("HACKEYE_REFERENCE_DIR", str(tmp_path / "library"))
     monkeypatch.setattr(recordings, "get_recording", lambda rec_id: REC)
     d = tmp_path / "runs" / RUN
     (d / "collisions" / "c1").mkdir(parents=True)
@@ -177,7 +178,9 @@ def test_recovers_metric_path_height_and_ground(run_dir: Path) -> None:
     assert model.released
     assert doc["status"] == "done"
     assert doc["keyframes"] == N_KF
-    assert doc["version"] == "v26.4.0"
+    assert doc["version"] == ref_cfg.load_config()["version"]
+    assert doc["metrics"]["pose"]["gait"]["ok"] is None  # the fake recording has no telemetry
+    assert (run_dir.parents[1] / "library" / "rec1" / "reference" / "reference.json").exists()
     assert doc["timings"]["windows"] == 2
     ref = run_dir / "reference"
     for name in ("reference.json", "track.npz", "depth.npz", "hindsight.npz", "reference.png"):

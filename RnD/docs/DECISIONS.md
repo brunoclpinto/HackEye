@@ -1521,3 +1521,39 @@ PNG review (Opus): both hindsight maps show a continuous walkway with straight w
 8. **1080p reads ~10% short:** the three 1920x1080 walks give GPS ratio 0.88-0.90 while 2.7K is 0.96-1.06. Possibly a different lens crop at 1080p (hfov 118° assumed for every mode); unverified.
 9. **Head-0002 (4K, no GPS) is suspect:** 1277 m in 532 s (2.4 m/s), Lab speed only 0.66 of it, while its twin-length head clips read 780-930 m. The map is coherent (straight out-and-back), so the scale is the doubt; to check in the review.
 10. **Short clips** (Chest-0005 87 s, Head-0010/0011 < 5 min) have noisier GPS ratios (1.10-1.28) and higher heading error (4-5°/10 s).
+
+## v26.4.1 — reference library, gait self-check and reference review (milestone [`plans/v26.4.md`](plans/v26.4.md); plan [`plans/v26.4.1.md`](plans/v26.4.1.md); user 2026-11-28 "keep advancing through the phases while you don't need me, stop only if you do. mail me per phase completed or when you need me. go go for it"; no Lab reviews or notes to save before the bump; collision v26.2.14 / worldmap v26.2.11 unchanged, so 0 drift for speech, beeps and the map)
+
+**Why.** The all-footage batch (v26.4.0) left three gaps:
+- no check where there is no GPS (Head-center-0002 walked 1277 m in 532 s);
+- references that only live in a Lab run, which a VERSION bump wipes;
+- no way for the user to review them. The user's review must not block progress.
+
+**What changed:**
+- **Gait check** `metrics.pose.gait` (`engine.reference.gait`): the accelerometer cadence and the step the reference path implies, against 0.46 × user height. It returns `ok` and `impliedCameraHeightM`.
+- **Reference library:** `~/media/hackeye/reference/<rec>/`, written by the Lab on every finished build and surviving wipes. The `/api/references` list carries flags (`gps`, `gait`, `anchor`), and the per-recording review (`good`/`usable`/`bad`, bad time ranges, note) is saved as `review.json`.
+- **References section in the Lab**, plus `tools/reference_library.py --gait` to recompute the check without a rebuild.
+
+**Findings:**
+- **HERO5 1080p is about 104°, not 118°.** Chest-0002 GPS ratio was 0.903 at 118°, 0.961 at 110° and 0.989 at 104°, and the gait check agrees. Set per recording.
+- **Head-center-0002 was filmed at chest height.** Gait ratio 1.47 and implied height 1.25 m; set to `cameraLocation: chest`.
+- Two probes that read the field of view straight from the footage (gyro vs image shift, plumb lines) failed and were not kept (plan D1).
+
+**Results** (rebuilt references; the other 15 are unchanged from v26.4.0):
+
+| Recording | Change | Path m | GPS ratio | Gait step m (ratio) | Heading °/10 s |
+|---|---|---|---|---|---|
+| Head-0002 | chest height | 1277 → 894 | no GPS | 1.20 (1.47) → 0.84 (1.03) | 1.33 |
+| Chest-0002 | 104° | 1568 → 1728 | 0.903 → 0.989 | 0.74 → 0.81 (0.99) | 2.56 |
+| Chest-0006 | 104° | 1552 → 1637 | 0.880 → 0.929 | 0.71 → 0.75 (0.92) | 3.29 |
+| Chest-0008 | 104° | 1516 → 1685 | 0.895 → 0.995 | 0.75 → 0.83 (1.01) | 3.20 |
+
+All 19 references now pass the gait check. Flags left: `gps` on Chest-0004 (weak GPS, 1.33), Chest-0005, Head-0010 and Head-0011 (short clips, 1.10–1.28), and `anchor` on Chest-0004.
+
+**Tests.** Unit suite 1906 passed, 6 skipped, 2 xfailed (the two tool-table failures fixed by listing `reference_library.py`; tool tests 119/119). E2E 109/109. `check.sh` passes on the v26.4.1 files (ruff, mypy --strict, eslint, node 79/79).
+
+### Known / possible issues
+1. **Field of view per mode is per recording, not automatic.** A new 1080p HERO5 recording still defaults to 118° until its settings say 104°. Making it automatic means changing the collision mount presets (a collision version bump).
+2. **104° is fitted on one clip against GPS.** The gait check agrees, and the other two 1080p clips land at 0.93 / 1.00; the GPS ratio of Chest-0006 (0.93) is the weakest.
+3. **The gait check is coarse.** Step length varies with speed (slow walks read 0.78–0.80), so it catches a wrong camera height (about 1.5×) but not a 10% error.
+4. **v26.4.0 issues 2–6 still apply** (flat-ground anchoring, DA3 pose error, hindsight rules, PNG orange path, keyframe memory). Portrait footage is still untested on real runs.

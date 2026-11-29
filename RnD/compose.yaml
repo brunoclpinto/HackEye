@@ -52,6 +52,8 @@ services:
     volumes:
       - .:/rnd
       - ${HACKEYE_MEDIA_HOST_DIR:-../../../media/hackeye}:/media:ro
+      # v26.4.1: the reference library (reviews + copies of finished references) is writable; the rest of /media stays read-only.
+      - ${HACKEYE_REFERENCE_HOST_DIR:-../../../media/hackeye/reference}:/media/reference
       - ../models:/models
       - ../debug:/debug
       - ../common:/common

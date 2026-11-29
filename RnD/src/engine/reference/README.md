@@ -22,6 +22,7 @@ direction, y to its left, heading counter-clockwise from +x.
 | `snapshot.py` | `ego_grid`, `lab_pose_to_reference`, `ego_to_ground`, `sample_hindsight`, `hindsight_in_snapshot` | the Lab map's ego snapshot geometry (`Observer.fwd` / `.right`, `Fusion.snapshot`) and the pose conversion x_ref = y_lab, y_ref = -x_lab, heading_ref = -heading_lab; proven against the real `Fusion` in `tests/engine/reference/test_snapshot.py` |
 | `render.py` | `render_png` | RGB top-down image: surface grey, objects dark red, reference path green, Lab path orange |
 | `config.py` | `load_config` | `common/config/reference.json` |
+| `gait.py` | `cadence`, `gait_check` | v26.4.1: accelerometer cadence (FFT of detrended \|accel\| per `gait.segmentS`, peak in `bandHz` above `peakRatio` × median) and the step the reference path implies against `stepPerHeight` × user height; `impliedCameraHeightM` = the camera height that makes the step expected. Needs no GPS |
 
 ### Notes
 - `track_2d` / `to_ground` share `ground_frame`: hindsight points are expressed in the same frame as the track (`xy` relative to
@@ -35,3 +36,5 @@ direction, y to its left, heading counter-clockwise from +x.
 
 Passed in by the caller from `reference.json` (see the file; `pointStride` is the one key beyond the plan: the pixel stride of the
 points used for the plane fit and the hindsight map, on the half-resolution working grid).
+
+`gait` (v26.4.1): `segmentS` 20, `bandHz` [1.2, 2.6], `peakRatio` 3.0, `stepPerHeight` 0.46 (good-GPS corpus 0.44–0.47), `okRatio` [0.75, 1.25] (0.8–1.2 flagged the slow walks Chest-0004/0005).

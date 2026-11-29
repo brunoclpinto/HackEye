@@ -1,5 +1,5 @@
 {
-  "version": "v26.4.0",
+  "version": "v26.4.1",
   "fps": 2.0,
   "outScale": 1.0,
   "rectLongFovDeg": 100,
@@ -20,5 +20,6 @@
   "surfTolM": 0.15,
   "bands": [0, 5, 10, 15, 20],
   "segmentS": 10,
-  "stepS": 5
+  "stepS": 5,
+  "gait": {"segmentS": 20, "bandHz": [1.2, 2.6], "peakRatio": 3.0, "stepPerHeight": 0.46, "okRatio": [0.75, 1.25]}
 }

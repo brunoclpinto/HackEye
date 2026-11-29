@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from engine.reference.chain import chain_windows, chain_windows_anchored, ground_frame, kabsch, to_ground, track_2d
 from engine.reference.config import load_config
+from engine.reference.gait import cadence, gait_check
 from engine.reference.hindsight import hindsight_map
 from engine.reference.metrics import BANDS_M, depth_band_abs_rel, map_band_scores, relative_pose_errors, wrap_deg
 from engine.reference.plane import fit_plane_ransac, window_scale
@@ -32,12 +33,14 @@ from engine.reference.snapshot import (
 __all__ = [
     "BANDS_M",
     "RectGeom",
+    "cadence",
     "chain_windows",
     "chain_windows_anchored",
     "depth_band_abs_rel",
     "ego_grid",
     "ego_to_ground",
     "fit_plane_ransac",
+    "gait_check",
     "grid_to_rect",
     "grid_to_rect_geom",
     "ground_frame",

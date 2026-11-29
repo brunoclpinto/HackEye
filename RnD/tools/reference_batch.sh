@@ -5,13 +5,12 @@
 #
 # For each recording: a full-length analysis run at the production base (736p, 6 fps, da2-metric-outdoor-small,
 # Yolo26m-sem-HackEye26.1-48-1280; orientation from the recording: portrait sources get the portrait request), then
-# its reference. The finished reference/ folder, run.json and c1 collision.json are copied to
-# ~/media/hackeye/reference/<recording>/ (HACKEYE_REFERENCE_DIR overrides), because a VERSION bump wipes the Lab runs.
-# A recording whose copy already holds reference.json with status done is skipped. One line per step goes to stdout;
+# its reference. The Lab itself copies a finished reference/ folder, run.json and c1 collision.json to the library
+# <recording>/ (v26.4.1, HACKEYE_REFERENCE_DIR; the batch only reads it for its skip test), because a VERSION bump wipes
+# the Lab runs. A recording whose copy already holds reference.json with status done is skipped. One line per step goes to stdout;
 # failures are logged and the batch moves on. Needs the GPU free (the Lab refuses overlapping jobs with 409).
 set -u
 LAB=${HACKEYE_LAB:-http://127.0.0.1:8765}
-RUNS=${HACKEYE_RUNS_DIR:-$HOME/repos/HackEye/debug/lab/runs}
 OUT=${HACKEYE_REFERENCE_DIR:-$HOME/media/hackeye/reference}
 MODEL=/hackeye-models/Yolo26m-sem-HackEye26.1-48-1280.pt
 mkdir -p "$OUT"
@@ -60,9 +59,6 @@ for rec in "${recs[@]}"; do
     st=$(curl -s "$LAB/api/runs/$id/reference" | json "d['status']" 2>/dev/null || echo unknown)
     case $st in running|unknown) sleep 20;; *) break;; esac
   done
-  mkdir -p "$OUT/$rec"
-  cp -r "$RUNS/$id/reference" "$OUT/$rec/" && cp "$RUNS/$id/run.json" "$OUT/$rec/" \
-    && cp "$RUNS/$id/collisions/c1/collision.json" "$OUT/$rec/" 2>/dev/null
   log "$rec reference $st: $(curl -s "$LAB/api/runs/$id/reference" | json "(d.get('error') or '') + ' ' + json.dumps({k: (d.get('metrics') or {}).get('pose',{}).get(k) for k in ('pathM','gpsRatio')})")"
 done
 log "batch finished"
