@@ -21,11 +21,23 @@ import pytest
 from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("LAB_URL", "http://127.0.0.1:8765")
+# HACKEYE_E2E_TIMEOUT_SCALE: multiplies every analysis-run wait (CPU-only staging Lab is slower than the GPU live Lab); default 1.0.
+_SCALE = float(os.environ.get("HACKEYE_E2E_TIMEOUT_SCALE", "1.0"))
+
+
+def scaled(timeout):
+    """A run-completion wait (ms for Playwright, s for collision_job) multiplied by HACKEYE_E2E_TIMEOUT_SCALE."""
+    return timeout * _SCALE
+
+
 LONG_REC = os.environ.get("HACKEYE_E2E_RECORDING", "Chest-center-0002")
 SHORT_REC = os.environ.get("HACKEYE_E2E_SHORT_RECORDING", "Chest-center-0005")
 DEFAULT_LONG_REC = "Chest-center-0002"
 
-HOOKS = """
+# HACKEYE_E2E_DEVICE=cpu: the Lab's device select defaults to GPU (and sends it explicitly), so a CPU-only staging Lab needs it preselected.
+_DEVICE = os.environ.get("HACKEYE_E2E_DEVICE", "")
+_DEVICE_HOOK = f"try {{ localStorage.setItem('hackeye.lab.device', '{_DEVICE}'); }} catch (e) {{}}\n" if _DEVICE in ("cpu", "gpu") else ""
+HOOKS = _DEVICE_HOOK + """
 window.__spoken = [];
 window.__acs = [];
 (() => {
@@ -67,7 +79,7 @@ def collision_job(run, body=None, timeout=300):
     import time
     doc = api(f"/api/runs/{run}/collision", "POST", body if body is not None else {})
     t0 = time.time()
-    while time.time() - t0 < timeout:
+    while time.time() - t0 < scaled(timeout):
         doc = next(c for c in api(f"/api/runs/{run}/collisions") if c["id"] == doc["id"])
         if doc["status"] != "running":
             return doc
@@ -96,7 +108,7 @@ def _recordings():
         if known[rec]["proxy"]["status"] != "ready":
             api(f"/api/recordings/{rec}/proxy", "POST")
     t0 = time.time()
-    while time.time() - t0 < 600:
+    while time.time() - t0 < scaled(600):
         status = {r["id"]: r["proxy"] for r in api("/api/recordings") if r["id"] in (LONG_REC, SHORT_REC)}
         if all(v["status"] == "ready" for v in status.values()):
             break

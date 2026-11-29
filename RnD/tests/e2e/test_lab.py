@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from conftest import BASE, DEFAULT_LONG_REC, HOOKS, LONG_REC, SHORT_REC, annotations, api, audio_log, clock, collision_job, open_lab, seek
+from conftest import BASE, DEFAULT_LONG_REC, HOOKS, LONG_REC, SHORT_REC, annotations, api, audio_log, clock, collision_job, open_lab, seek, scaled
 
 
 import os
@@ -29,7 +29,7 @@ def _session_run():
     run = api("/api/runs", "POST", {"recording": LONG_REC, "start": LONG_RANGE[0], "end": LONG_RANGE[1], "fps": 6, "model": model})
     created = run["id"] not in known
     t0 = time.time()
-    while run["status"] not in ("done", "error", "cancelled") and time.time() - t0 < 400:
+    while run["status"] not in ("done", "error", "cancelled") and time.time() - t0 < scaled(400):
         time.sleep(1)
         run = api(f"/api/runs/{run['id']}")
     assert run["status"] == "done", run
@@ -155,7 +155,7 @@ def test_slow_run_load_does_not_move_the_add_form_time(page, created_reviews):
     page.click("#rvAddBtn")
     assert page.input_value("#rvAddT") == "0:06.6"
     in_flight = page.evaluate("document.querySelector('#runBadge').textContent === ''")
-    page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('run ')", timeout=120_000)
+    page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('run ')", timeout=scaled(120_000))
     page.wait_for_timeout(1500)
     cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1})
     assert page.input_value("#rvAddT") == "0:06.6", f"form time jumped (run was still loading when form opened: {in_flight})"
@@ -921,7 +921,7 @@ def test_resolution_select_and_run_badge(page):
     page.select_option("#profileSel", "576p")
     page.fill("#rangeEnd", "6")          # a few seconds: the short recording is minutes long now
     page.click("#analyseBtn")
-    page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('1024×576')", timeout=120_000)
+    page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('1024×576')", timeout=scaled(120_000))
     run_id = next(r["id"] for r in api("/api/runs") if r["id"] not in known)
     try:
         run = api(f"/api/runs/{run_id}")
@@ -981,7 +981,7 @@ def test_quarter_clock_labels(page):
     h = next(h for h in fr["hazards"] if h.get("role") in ("danger", "final", "feature"))
     open_lab(page, LONG_REC, t=fr["t"] + 0.01, run=FULL_RUN)
     page.wait_for_timeout(1500)
-    got = page.evaluate("""async (t) => { const m = await import('/static/js/autofill.js');
+    got = page.evaluate("""async (t) => { const m = await import('/static/js/util/autofill.js');
         const f = await (await fetch('/api/runs/%s/frame?t=' + t)).json();
         return f.frame.hazards.map((h) => m.fillFor(h, null).text); }""" % FULL_RUN, fr["t"])
     assert got and not any("o'clock" in x or " at ? " in x for x in got)
@@ -1014,7 +1014,7 @@ def test_depth_run_toggle_and_image(page):
     page.fill("#rangeEnd", "6")
     page.select_option("#depthSel", "da3-small")
     page.click("#analyseBtn")
-    page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('depth')", timeout=300_000)
+    page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('depth')", timeout=scaled(300_000))
     run_id = next(r["id"] for r in api("/api/runs") if r["id"] not in known)
     try:
         run = api(f"/api/runs/{run_id}")
@@ -1215,7 +1215,7 @@ def test_queued_phrase_does_not_trigger_watchdog_or_cancel(browser):
 def test_voice_ranking(page):
     open_lab(page, SHORT_REC)
     res = page.evaluate("""async () => {
-      const m = await import('/static/js/audio.js');
+      const m = await import('/static/js/features/audio/speech.js');
       const v = (name, lang, localService = true, def = false) => ({name, lang, localService, default: def});
       const mac = [v('Albert', 'en-US'), v('Alice', 'it-IT'), v('Bahh', 'en-US'), v('Bad News', 'en-US'), v('Bells', 'en-US'),
         v('Daniel', 'en-GB', true, true), v('Eddy (English (US))', 'en-US'), v('Fred', 'en-US'), v('Samantha', 'en-US'), v('Zarvox', 'en-US')];
@@ -1235,7 +1235,7 @@ def test_speech_plan(page):
     """System voice rule: an English platform default voice -> no lang/voice set; otherwise lang en-US + ranked English voice."""
     open_lab(page, SHORT_REC)
     res = page.evaluate("""async () => {
-      const m = await import('/static/js/audio.js');
+      const m = await import('/static/js/features/audio/speech.js');
       const v = (name, lang, localService = true, def = false) => ({name, lang, localService, default: def});
       const mac = [v('Albert', 'en-US'), v('Alice', 'it-IT'), v('Daniel', 'en-GB', true, true), v('Samantha', 'en-US')];
       const ios = [v('Joana', 'pt-PT', true, true), v('Aaron', 'en-US'), v('Fred', 'en-US'), v('Samantha', 'en-US'), v('Daniel', 'en-GB')];
@@ -1253,7 +1253,7 @@ def test_pronunciation_map_changes_the_spoken_text_only(page):
     got = _client_log_collector(page)
     open_lab(page, SHORT_REC)
     res = page.evaluate("""async () => {
-      const m = await import('/static/js/audio.js');
+      const m = await import('/static/js/features/audio/speech.js');
       return [m.pronounce('curb at 12 in 3'), m.pronounce('Curb ahead, curb at 1'), m.pronounce('curbside'), m.pronounce('pole at 12 in 8')];
     }""")
     assert res == ["kerb at 12 in 3", "kerb ahead, kerb at 1", "curbside", "pole at 12 in 8"], res
@@ -1267,7 +1267,7 @@ def test_pronunciation_map_changes_the_spoken_text_only(page):
 
 
 def test_static_no_cache(page):
-    for path in ("/static/js/audio.js", "/"):
+    for path in ("/static/js/features/audio/audio.js", "/"):
         req = urllib.request.Request(BASE + path)
         with urllib.request.urlopen(req) as r:
             assert r.headers.get("Cache-Control") == "no-cache", (path, dict(r.headers))
@@ -1329,7 +1329,7 @@ def test_stuck_speech_engine_shows_notice_and_clears_on_start(browser):
 def test_stuck_hint_per_platform(page):
     open_lab(page, SHORT_REC)
     hints = page.evaluate("""async () => {
-      const m = await import('/static/js/audio.js');
+      const m = await import('/static/js/features/audio/speech.js');
       return [m.stuckHint('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel', 0),
               m.stuckHint('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit CriOS/141', 'iPhone', 5),
               m.stuckHint('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)', 'iPad', 5),
@@ -1375,7 +1375,7 @@ def _queue_page(browser):
 
 
 NEW_ENGINE = """async () => {
-  const m = await import('/static/js/audio.js');
+  const m = await import('/static/js/features/audio/audio.js');
   window.__eng = new m.AudioEngine(document.querySelector('#video'));
   window.__say = (text, role, extra = {}) => window.__eng.speak(text, 1, false, {t: document.querySelector('#video').currentTime, role, ...extra});
   return true;
@@ -1539,7 +1539,7 @@ def test_portrait_left_run_window_overlay_and_label(page):
         assert texts[-1] == "736p · 736×1280 (default)" and texts[0] == "544p · 544×960"
         page.fill("#rangeEnd", "6")
         page.click("#analyseBtn")
-        page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('736×1280')", timeout=180_000)
+        page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('736×1280')", timeout=scaled(180_000))
         run_id = next(r["id"] for r in api("/api/runs") if r["id"] not in known)
         run = api(f"/api/runs/{run_id}")
         assert run["request"]["orientation"] == "portrait" and run["request"]["side"] == "left"
@@ -1740,7 +1740,7 @@ def test_apply_timing_rescores_the_open_run_with_the_new_intervals(page, sounds_
     assert page.is_enabled("#sndApply") and page.is_visible("#sndApplyNote")
     n_before = len([r for r in page.requests if r[1] == "POST" and r[0].endswith(f"/api/runs/{FULL_RUN}/collision")])
     page.click("#sndApply")
-    page.wait_for_function("() => document.querySelector('#sndStatus').textContent.includes('applied')", timeout=120_000)
+    page.wait_for_function("() => document.querySelector('#sndStatus').textContent.includes('applied')", timeout=scaled(120_000))
     assert len([r for r in page.requests if r[1] == "POST" and r[0].endswith(f"/api/runs/{FULL_RUN}/collision")]) == n_before + 1
     assert next(k for k in api("/api/sounds")["kinds"] if k["kind"] == "collision-center")["intervalS"] == 1.0
     assert page.is_hidden("#sndApply")
