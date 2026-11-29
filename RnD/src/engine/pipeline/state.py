@@ -109,6 +109,9 @@ class RunState:
     wtracks: Any = None
     _op: Any = None
     one_pose: Any = None
+    fused: Any = None  # v26.4.4: engine.position.fuse output per frame (poseSource fused) or None
+    pose_info: Any = None
+    pose_source: Any = None
     smap: Any = None
     map_ms: Any = None
     jump_cfg: Any = None
@@ -191,6 +194,7 @@ class FrameState:
     flow_heading: Any = None
     stationary: Any = None
     ego_sens: Any = None
+    ego_pose: Any = None
     mt: Any = None
     cad: Any = None
     hcum: Any = None

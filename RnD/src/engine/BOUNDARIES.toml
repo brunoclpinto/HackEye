@@ -29,6 +29,9 @@ engine = []            # core imports nothing from engine but itself
 [models.output]
 [models.reference]
 
+[models.position]
+engine = ["engine.core", "engine.egosignals"]   # v26.4.4: the fused pose filter reads the IMU / GPS helpers
+
 [models.infer]
 # GPU model wrappers (segmentation.py / depth.py / models.py / egoflow.py / letterbox.py today).
 third_party = ["numpy", "scipy", "torch", "cv2", "ultralytics", "huggingface_hub", "safetensors", "omegaconf", "einops",

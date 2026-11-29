@@ -34,6 +34,7 @@ analyse a time range with the segmentation model, then play it back with overlay
 | `engine.worldtracks` | [`src/engine/worldtracks/README.md`](../src/engine/worldtracks/README.md) | Kalman world tracks (shadow mode). |
 | `engine.reference` | [`src/engine/reference/README.md`](../src/engine/reference/README.md) | v26.4.0 offline reference (Lab only, no effect on speech): fisheye rectification, ground-plane scale, window chaining, hindsight map, pose / map / depth scores, top-down render. Job `lab/jobs/reference.py`, stage `lab/stages/reference.py`, API `/api/runs/{id}/reference`, files `runs/<id>/reference/`, config `common/config/reference.json`. v26.4.1: gait check (`gait.py`, `metrics.pose.gait`), reference library `HACKEYE_REFERENCE_DIR` (`/media/reference`, rw mount; a finished build is copied there, `review.json` kept) and `/api/references` (list with flags `gps`/`gait`/`anchor`, `{rec}/png`, `{rec}/review` GET/PUT); reviews export adds `referenceReviews` when any exist. |
 | `engine.student` | [`src/engine/student/README.md`](../src/engine/student/README.md) | v26.4.2 perception student; v26.4.3: selectable in Lab runs (seg model `Student-*.pt`, depth `student` / `student-plane`, `engine.infer.student`; the Lab default stays M-1280 + DA2): one network, the app's seg backbone + head and a metric depth head; dataset / train / evaluate / Core ML export in `tools/student/` (one-off `docker run`, data in `~/media/hackeye/student/`); release `HackEye/models/Student-HackEye26.4-48-736-int8.mlpackage` (tracked) + `.pt` (local). Boundary `[models.student]`. |
+| `engine.position` | [`src/engine/position/README.md`](../src/engine/position/README.md) | v26.4.4: the causal fused pose filter (gyro, walking speed, standstill, GPS) and the learned walking speed; `ego.poseSource`. |
 | `engine.roles` | [`src/engine/roles/README.md`](../src/engine/roles/README.md) | Role, urgency, collision and proximity flags of an item. |
 | `engine.speech` | [`src/engine/speech/README.md`](../src/engine/speech/README.md) | Phrases and when they are said (policy, text, context, walls, movers). |
 | `engine.sounds` | [`src/engine/sounds/README.md`](../src/engine/sounds/README.md) | Sound kinds / profile, collision beeps, proximity chirp, crosswalk tones. |
@@ -417,6 +418,10 @@ Spoken labels: pole→pole, sign→sign, traffic-light→traffic light, traffic-
 | `scaleRange` | `[0.5, 4.0]` | Clamp of the scale. |
 | `calibrationMinRawSpeed` | `0.2` | No scale from a raw speed below this (m/s). |
 | `stationary` | `{medianSeconds 1.0, enterPx 0.8, leavePx 1.0, enterSeconds 1.5, leaveSeconds 1.0}` | The stationary-user state machine on `motion.resid` (§7.6). |
+| `poseSource` | `"legacy"` | v26.4.4: `legacy` = today's pose (gyro heading with the slow GPS course pull, cadence x step length speed); `fused` = the causal EKF of `engine.position.fuse` (gyro, walking speed, standstill, GPS) run once over the clip's frame times; its heading and speed replace the legacy ones in the ego block, the world memory, the online map and the world tracks. Without sensors `fused` falls back to `legacy`. |
+| `speedModel` | `"rule"` | v26.4.4: the walking-speed input of the filter: `rule` = cadence x step length, `learned` = `common/config/steps.json` (`engine.position.steps`); falls back to `rule` when the file is unreadable. Only read when `poseSource` is `fused`. |
+| `onePoseAlign` | `true` | v26.4.4: `false` skips the online map's `poseAlign` (alignment against its own map), in the pass and in the offline map rebuild; `worldmap.json` `poseAlign` stays as is. |
+| `position` | the filter's config | v26.4.4: `engine.position.config.default_cfg()` (process noise, `speed`, `stationary`, `walk`, `gps`, `align` blocks); see `src/engine/position/README.md`. |
 
 **`contextMemory`:** `forgetAfterSeconds 30.0` — a spoken context label is forgotten after this long unseen.
 
@@ -469,6 +474,7 @@ Spoken labels: pole→pole, sign→sign, traffic-light→traffic light, traffic-
 | `distance.*` (anchors, depth level, `objectDistance`, `useHorizon`, `itemLens`) | `engine.depthscale`, `engine.groundfuse` |
 | `tracking`, `coast`, `distance.jump` | `engine.tracking` |
 | `ego.*` (cadence, stationary, sensors, GPS) | `engine.egosignals`, `engine.gait`, `engine.egostate` |
+| `ego.poseSource`, `ego.speedModel`, `ego.onePoseAlign`, `ego.position` | `engine.position` (v26.4.4); `onePoseAlign` is read by `engine.worldmap` |
 | `pathChange` | `engine.egostate` |
 | `motion`, `roles.standing*` / `approaching*` / `fast*` | `engine.motion` |
 | `roles.*` | `engine.roles`; the map-related keys (`staticSource`, `mapJudgedClasses`, `faceEdge`, `insideSolid`, `map*`) `engine.worldmap` |
@@ -570,7 +576,9 @@ Adopted-surface rules (majority, persistence, crossing evidence). Moved to [`src
 {"version": "v26.1.13",
  "settings": {"mount": "chest", "hfovDeg": 118, "cameraHeightM": 1.3, "stepLengthM": null,
               "laneHalfWidthM": 0.6, "priorStepLengthM": 0.7,   // priorStepLengthM = the step length actually used
-              "objectDistance": "depth", "useHorizon": true},   // v26.2.3 (§7.3b); the world map reads both
+              "objectDistance": "depth", "useHorizon": true,   // v26.2.3 (§7.3b); the world map reads both
+              "ego": {"poseSource": "fused", "poseSourceEffective": "fused", "speedModel": "rule", "speedModelEffective": "rule",
+                      "fuse": {"counts": {"gps": {"used": 150, "rejected": 2}, "...": {}}, "gpsOriginDeg": -178.0}}},   // v26.4.4: only when ego.poseSource != "legacy"; poseSourceEffective "legacy" + "fallback" when there are no sensors
  "gridW": 240, "gridH": 135, "egoAvailable": true,                // egoAvailable = a motion track was used
  // portrait runs only: "window": {"c0": 82, "cols": 76, "x0": 1312, "y0": 0, "w": 1215, "h": 2160, "srcW": 3840, "srcH": 2160}
  "frames": [{
@@ -582,7 +590,8 @@ Adopted-surface rules (majority, persistence, crossing evidence). Moved to [`src
    "ego": {"speedMps": 1.32, "cadenceHz": 1.85, "stepLengthM": 0.7, "headingDeg": -3.2, "stationary": false,    // stationary: v26.1.11, speedMps is 0 while true
            "scale": 1.62, "scaleSource": "gait",                       // gait | prior | none
            "depthAnchor": 6.1, "depthScale": 7.3, "depthScaleSource": "gait",   // depthScale = c × anchor, metres per relative unit (null = unusable); gait | ground | metric | none
-           "estimated": {"speed": true, "cadence": true, "stepLength": false}},
+           "estimated": {"speed": true, "cadence": true, "stepLength": false},
+           "poseX": 12.31, "poseY": 40.07, "poseSigmaM": 1.9, "poseSource": "fused"},   // v26.4.4: only with ego.poseSource "fused" (m in the start frame, heading 0 = +y; sigma = the filter's position uncertainty); absent for "legacy"
    "pathChange": false,
    "depthCorrection": {"ref": 1.45, "sigmaRows": 0.62, "curve": [[4.1, 1.0], [9.8, 0.98], [14.2, 0.7]]},   // v26.2.3 (§7.3b, objectDistance != depth): ref q, horizon jitter in rows, rho(depth m); the map reads it
    "faceEdgeLines": {"left": null, "right": {"a": 1.45, "b": -0.1, "angleDeg": -5.7, "n": 114}},   // v26.2.2: the fitted wall lines of the frame (right = a + b x ahead)

@@ -57,7 +57,10 @@ class WorldMap:
         self.pose_tracker = PoseTracker(coll_cfg)
         self.pose = np.zeros((n, 3))
         # v26.2.10: the map's own pose = the dead-reckoned one + a correction that the map itself finds (poseAlign)
-        self.align_on = bool(self.cfg.get("poseAlign", False))
+        # v26.4.4: ``ego.onePoseAlign`` (collision.json, default true) false skips it
+        self.align_on = bool(self.cfg.get("poseAlign", False)) and bool(
+            ((coll_cfg or {}).get("ego") or {}).get("onePoseAlign", True)
+        )
         self.props: list[
             tuple[float, float, float]
         ] = []  # the last proposals of the alignment search (dth, dfwd, dright)

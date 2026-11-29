@@ -1687,3 +1687,92 @@ Depth per band, all bands (student fp; INT8 within 0.002):
 3. **Chest-0004's mount height is uncertain** (above). The references, DA2-plane and C all inherit the chest preset's 1.28 m. If the real height was about 1.6 m, every metre of that clip is about 25% short.
 4. **The depth score compares at the reference keyframes only** (2 fps), on the Lab's 120x68 depth grid, without movers. The map score inherits the hindsight rules (v26.4.0 issue 4).
 5. **`depthMsPerFrame` is 0 for a shared forward;** the student's cost is in `msPerFrame`.
+
+## v26.4.4 — position: a fused pose filter, a learned walking speed, and the map's self-alignment as today's largest pose error (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 2; plan [`plans/v26.4.4.md`](plans/v26.4.4.md); user 2026-11-29 "go ahead with stage 2"; runs in parallel with the user's iOS work, `RnD/` + `common/config/` only; no Lab reviews or notes to save before the bump; collision v26.2.14 / worldmap v26.2.11 unchanged, 0 drift)
+
+**Why.** Stage 2's gate is a pose error against the stage 0 reference below today's pose, with the head mount in the test set. Today's pose has three parts:
+- the gyro heading with a slow GPS course pull;
+- cadence × step length for the speed;
+- the online map's own correction (`poseAlign`, v26.2.10), which with `ego.onePose` also drives the collision pass's world memory and tracks.
+
+**Probe (Opus, before the plan).** A collision re-run with only `worldmap.poseAlign = false` dropped Head-0001's heading error from 5.44° to 1.98° per 10 s, which is the gyro's own agreement with the reference (`refVsGyro`). The map's accumulated correction reached −209° over that 531 s clip: it fights the gyro instead of fixing drift.
+
+**What was built:**
+- **`engine.position.fuse`** (W1): a causal EKF over `[x, y, heading, speed, gyro bias]`.
+  - It steps at frame times, with the gyro integrated in between, using its own causal yaw rate.
+  - Measurements: walking speed, standstill (zero velocity plus a bias look), GPS position and course, and an offline-only map-alignment input.
+  - Config `ego.position` in `collision.json`.
+- **`engine.position.steps`** (W2): a ridge model of the step length from 2 s IMU windows (cadence, bob, sway, accel std, gyro RMS, height, mount).
+  - It has 7 coefficients plus an intercept, in `common/config/steps.json`, trained on the stage 0 reference speed of 14 library recordings.
+- **In the pass:**
+  - `ego.poseSource` `legacy` (default) or `fused`; `ego.speedModel` `rule` (default) or `learned`;
+  - `ego.onePoseAlign` (default true; false skips the map's self-alignment);
+  - in `fused` mode the frame's ego block gains `poseX`, `poseY`, `poseSigmaM` and `poseSource`, and `hazards.json` `settings.ego` reports what was effective.
+  - All of these are switchable per collision re-run through the overrides.
+- **Tools** (Lab container, CPU, about 15 s): `tools/position/{build_steps_dataset,train_steps,pose_eval}.py`.
+
+**The learned walking speed** (leave-one-recording-out over the 14 training recordings):
+- **Mean |log speed ratio|:** 0.029, against 0.059 for today's rule. Today's rule is GPS step length over the whole clip, else the 0.70 m prior.
+- **Without GPS** it wins clearly: Chest-0001 0.92 vs 0.80, Chest-0007 1.01 vs 0.79, Head-0002 1.01 vs 0.82.
+- **With GPS** it is about equal: medians 0.026 vs 0.022. The rule's GPS step is a non-causal, per-clip calibration.
+- It reads up to 0.06 long on the 1080p clips, which were not in training.
+
+**Sensor-only pose over all 19 library recordings** (pooled median per 10 s segment; translation m / heading ° / speed ratio):
+
+| Variant | All 19 | Chest-0004 | Head-0001 |
+|---|---|---|---|
+| base (today's heading × today's speed) | 2.06 / 2.35 / 0.98 | 1.20 / 3.96 / 1.00 | 1.06 / 2.00 / 0.99 |
+| today's heading × learned speed | 1.73 / 2.35 / 1.02 | 1.35 / 3.96 / 1.04 | 0.96 / 2.00 / 0.97 |
+| fused (GPS on) × learned speed | 1.71 / 2.12 / 1.01 | 1.69 / 4.54 / 1.11 | 1.10 / 1.82 / 0.98 |
+| **fused (GPS off) × learned speed** | **1.66 / 2.03 / 1.02** | **1.12 / 2.89 / 1.06** | **0.93 / 1.71 / 0.97** |
+
+**GPS off by default in the filter (E3).** A sweep of the GPS settings (sigma 3 / 8 / 15 m, position off, course off, course sigma 30°, the walk-bias option) never beat GPS off:
+- The course updates raise the 10 s heading error, Chest-0004 2.9° → 4.5°.
+- The position updates work only through the course origin.
+- So `ego.position.gps.enabled` is false; it stays switchable. GPS still feeds the legacy pose as before.
+
+**The Lab A/B** (collision re-runs of fresh v26.4.4 runs, M-1280 + DA2, Chest-center-0004 0-454 s and Head-center-0001 0-532 s, 736p, 6 fps). Columns: `labVsRef` translation m / heading ° / speed ratio; map object IoU 0-5 / 5-10 m; speech, beeps and other events; events that differ from A.
+
+| Clip | Arm | Pose | Map object IoU | Speech / other | Events ≠ A |
+|---|---|---|---|---|---|
+| Chest-0004 | A today | 2.70 / 4.01 / 0.81 | 0.435 / 0.233 | 83 / 578 | — |
+| Chest-0004 | A0 `poseAlign` off | 2.18 / 3.85 / 0.86 | 0.435 / 0.232 | 95 / 617 | 909 |
+| Chest-0004 | F fused, rule speed | 1.35 / 4.07 / 0.98 | 0.439 / 0.222 | 87 / 544 | 848 |
+| Chest-0004 | FL fused, learned | 1.37 / 4.09 / 0.96 | 0.449 / 0.215 | 84 / 643 | 1000 |
+| Chest-0004 | **FL0** FL + `onePoseAlign` off | **1.10 / 3.66** / 1.04 | 0.440 / **0.209** | 91 / 587 | 973 |
+| Head-0001 | A today | 1.31 / 5.44 / 1.05 | 0.342 / 0.171 | 67 / 119 | — |
+| Head-0001 | A0 | 1.05 / 1.98 / 0.99 | 0.345 / 0.164 | 71 / 122 | 81 |
+| Head-0001 | F | 1.27 / 5.38 / 1.04 | 0.342 / 0.171 | 68 / 118 | 80 |
+| Head-0001 | FL | 1.19 / 5.60 / 1.03 | 0.344 / 0.172 | 70 / 123 | 73 |
+| Head-0001 | **FL0** | **0.93 / 1.62** / 0.97 | 0.348 / 0.165 | 72 / 132 | 114 |
+
+("Events ≠ A" is the symmetric difference of (time, type, text) against A; "other" counts beeps and the other non-speech events.)
+
+**What it says:**
+- **The stage 2 gate passes with FL0** (filter + learned speed + no map self-alignment). Its pose error is below today's on both clips, the head mount included: translation −59% / −29%, heading −9% / −70%.
+- **The filter alone (F, FL) does not fix the heading** while the map's self-alignment stays on: the map then re-bends the pose (Head-0001 5.4-5.6°). The self-alignment is the part to remove.
+
+**Decision.** The default stays A, following the rule set before the A/B (pose below A on both clips; map object IoU at 0-5 / 5-10 m no more than 0.01 below A; sensor-only median translation below base over all 19):
+- **FL0** passes everything except Chest-0004's map object IoU at 5-10 m: 0.209 against 0.233, −0.024.
+- **A0** passes both clips, but its sensor-only pose is today's (the map is not part of it), so it is not below base.
+
+Both are a collision override away:
+- FL0 = `ego.poseSource fused`, `ego.speedModel learned`, `ego.onePoseAlign false`;
+- A0 = `worldmap.poseAlign false`.
+
+A default change would rewrite the speech and beeps of every new run (73-1000 events differ per clip), so it waits for the user's reviews of these arms, or for a map stage (stage 3) that is scored on the corrected pose.
+
+**Drift.** The A arm (c2, v26.4.4 code) gives `events.json` and `hazards.json` byte-identical to c1, which was made by the v26.4.3 code before the restart.
+
+**Tests:**
+- New: `tests/engine/position/test_fuse.py` (11), `test_steps.py` (11), `tests/tools/test_pose_eval.py` (7), `tests/lab/test_position_pass.py` (7, including legacy output byte-identical to the pre-v26.4.4 config).
+- Full gate (`check.sh --full`, after E3): 2026 passed, 6 skipped, 2 xfailed; ruff and mypy --strict clean. E2E 109/109.
+
+### Known / possible issues
+1. **Map object IoU at 5-10 m falls when the pose gets better** (Chest-0004 −0.024 for FL0; Head-0001 −0.006). One reading: the self-alignment made the map consistent with itself, which the hindsight map partly rewards. It was not checked whether the reference or the online map is right at those cells.
+2. **The 10 s segment score cannot see slow drift.** GPS may still help over minutes (absolute position), and that is not measured. A minutes-scale score (absolute error after a 60 s window) is future work.
+3. **Gyro bias without a standing span:** with GPS off and the walk-bias option off, a clip that never stands still keeps bias 0. Chest-center-0001 drifts −74° in `fused` against +73.5° in legacy (whose fallback uses the clip's quietest samples, non-causal). The walk-bias option (`ego.position.walk`) was neutral on heading but doubled the translation error without GPS, so it stays off.
+4. **Chest-0004's scale doubt** (v26.4.3 issue 3) makes its speed ratios unreliable: A reads 0.81, the learned speed 0.96-1.04.
+5. **The user-height weight is 0** because all 19 recordings use the 1.78 m default. A second user's recordings are needed before it is meaningful.
+6. **The equivalence snapshot** `tests/fixtures/equivalence/labapi.json.xz` was patched in place (the new `ego` keys in the config body, then `ego.position.gps.enabled` false) rather than re-captured. The 9 case comparisons show 0 drift.
+7. **The map-alignment input** of the filter (`ego.position.align`) is offline only: the pass runs the filter before the map exists.

@@ -158,6 +158,9 @@ everything else is `s`. Line numbers refer to the pre-conversion `run.py` (p4-02
 | `wtracks` | s | 442 | setup |
 | `_op` | s | 445 | setup |
 | `one_pose` | s | 448 | setup |
+| `fused` | s | - | setup (v26.4.4: `engine.position.fuse` output per frame or None) |
+| `pose_info` | s | - | setup (v26.4.4: `hazards.json settings.ego`, only when `ego.poseSource` is not legacy) |
+| `pose_source` | s | - | setup |
 | `smap` | s | 449 | setup |
 | `map_ms` | s | 466 | setup |
 | `jump_cfg` | s | 467 | setup |

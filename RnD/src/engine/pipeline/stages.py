@@ -43,6 +43,7 @@ from engine.core.groundgeom import (
 from engine.core.log import (
     log as _log,
 )
+from engine.core.paths import find_common_dir
 from engine.core.settings import (
     HORIZON_HOLD_S,
     MIN_TRACK_AGE_S,
@@ -85,6 +86,7 @@ from engine.detection.items import (
     detect_items,
 )
 from engine.egosignals import imu
+from engine.egosignals.cadence import hold_last
 from engine.egosignals.series import (
     auto_stationary as _auto_stationary,
 )
@@ -144,6 +146,8 @@ from engine.pipeline.glue import (
     predict_velocities as _predict_velocities,
 )
 from engine.pipeline.state import FrameState, RunState
+from engine.position import fuse as pos_fuse
+from engine.position import steps as pos_steps
 from engine.roles.roles import (
     assign_role as _assign_role,
 )
@@ -242,6 +246,53 @@ class Stage:
     writes: tuple[str, ...]
     config_section: str | None
     fn: Callable[[RunState, FrameState], None]
+
+
+def _fused_pose(s: RunState) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """v26.4.4 (``ego.poseSource`` fused): ``engine.position.fuse.run`` over the whole clip's frame times (causal: the
+    estimate of frame i uses only samples up to its time). Returns (the filter output or None, the
+    ``hazards.json settings.ego`` info)."""
+    want = str(s.ego_cfg.get("speedModel", "rule"))
+    info: dict[str, Any] = {
+        "poseSource": "fused",
+        "poseSourceEffective": "legacy",
+        "speedModel": want,
+        "speedModelEffective": "rule",
+    }
+    sens = s.sser["s"] if s.sser is not None else None
+    if sens is None or "gyro" not in sens or len(sens.get("gyro_t", ())) < 2 or s.mser is None or s.n < 2:
+        info["fallback"] = "no sensors"
+        return None, info
+    mt = np.asarray(s.mt_s, dtype=float)
+    j = np.clip(np.searchsorted(mt, s.times), 0, len(mt) - 1)
+    j = np.where((j > 0) & (np.abs(mt[np.maximum(j - 1, 0)] - s.times) < np.abs(mt[j] - s.times)), j - 1, j)
+    cad = np.asarray(s.cad_s, dtype=float)[j]
+    stat = np.asarray(s.stat_s, dtype=bool)[j]
+    speed: Any = None
+    if want == "learned":
+        try:
+            model = pos_steps.load_model(find_common_dir() / "config" / "steps.json")
+            h = s.settings.user_height_m
+            h = float(h) if h is not None else float((s.config.get("body") or {}).get("defaultUserHeightM", 1.78))
+            x = pos_steps.window_features(
+                sens,
+                s.times,
+                cad,
+                h,
+                s.settings.camera_location == "head",
+                window_s=float(model.get("windowS", pos_steps.WINDOW_S)),
+            )
+            speed = pos_steps.walking_speed(model, x, stat)
+            info["speedModelEffective"] = "learned"
+        except (OSError, ValueError, KeyError) as e:
+            info["speedModelFallback"] = f"{type(e).__name__}: {e}"
+    if speed is None:
+        speed = np.where(stat, 0.0, cad * s.step_len)
+    speed = hold_last(s.times, np.asarray(speed, dtype=float), float(s.ego_cfg["cadenceWindowSeconds"]))
+    out = pos_fuse.run(s.times, sens, cad, stat, speed, s.ego_cfg.get("position"))
+    info["poseSourceEffective"] = "fused"
+    info["fuse"] = {"counts": out["info"]["counts"], "gpsOriginDeg": out["info"]["gpsOriginDeg"]}
+    return out, info
 
 
 def setup(
@@ -447,6 +498,13 @@ def setup(
                 s.gps_scale = None  # the slow GPS speed scale would count the same correction twice
                 s.step_source, s.step_windows_s = "gps", round(s.gst["windowsS"], 1)
                 s.step_info = {k: round(v, 3) if isinstance(v, float) else v for k, v in s.gst.items()}
+    s.fused = None
+    s.pose_info = None
+    s.pose_source = str(s.ego_cfg.get("poseSource", "legacy"))
+    if s.pose_source not in ("legacy", "fused"):
+        raise ValueError(f"ego.poseSource must be 'legacy' or 'fused', not {s.pose_source!r}")
+    if s.pose_source == "fused":
+        s.fused, s.pose_info = _fused_pose(s)
     s.ego = _Ego()
     s.surface = _SurfaceTracker(s.config["surfaces"])
     s.crosswalk = _CrosswalkTracker(s.config["crosswalk"])
@@ -591,6 +649,7 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
     f.cadence = f.heading = f.flow_heading = None
     f.stationary = False
     f.ego_sens = {}
+    f.ego_pose = {}
     if s.mser is not None:
         f.mt, f.cad, f.hcum, f.stat = s.mser
         f.j = int(np.clip(np.searchsorted(f.mt, f.t), 0, len(f.mt) - 1))
@@ -600,6 +659,14 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
         f.heading = f.flow_heading = float(np.interp(f.t, f.mt, f.hcum))
         if s.sser is not None and s.flow_hcum is not None:
             f.flow_heading = float(np.interp(f.t, f.mt, s.flow_hcum))  # the image shift the track matching needs
+        if s.fused is not None:  # v26.4.4: the fused filter's heading replaces the gyro heading; the pose is reported
+            f.heading = float(s.fused["headingDeg"][f.i])
+            f.ego_pose = {
+                "poseX": _r(float(s.fused["x"][f.i]), 2),
+                "poseY": _r(float(s.fused["y"][f.i]), 2),
+                "poseSigmaM": _r(float(s.fused["sigmaXY"][f.i]), 2),
+                "poseSource": "fused",
+            }
         f.stationary = f.stat is not None and bool(f.stat[f.j])
         if s.sser is not None:
             f.pitch_now, f.roll_now = (
@@ -921,6 +988,8 @@ def egostate(s: RunState, f: FrameState) -> None:
         f.ego_speed = s.ego.speed * s.scale.value
     else:
         f.ego_speed = None
+    if s.fused is not None and f.ego_speed is not None and not f.stationary:
+        f.ego_speed = float(s.fused["speedMps"][f.i])  # v26.4.4: the fused speed; unknown stays unknown
     # v26.1.13 (review 6, 374.0 s): motion states are judged against a robust ego speed, the median of the last
     # ``egoMedianSeconds`` of the cadence-based speed, so that a momentary spike does not turn "approaching" into "standing"
     # v26.1.15 (review 7, 2.0 / 3.2 s): while the history is shorter than the window the median is still ramping
@@ -1251,7 +1320,9 @@ def memory(s: RunState, f: FrameState) -> None:
     s.world.advance(
         f.t,
         f.dt,
-        0.0 if f.stationary else (f.walk_cadence * s.step_len if f.walk_cadence else f.ego_speed),
+        0.0
+        if f.stationary
+        else (f.ego_speed if s.fused is not None else (f.walk_cadence * s.step_len if f.walk_cadence else f.ego_speed)),
         f.heading,
         s.smap.pose if (s.one_pose and s.smap is not None) else None,
     )
@@ -1463,6 +1534,7 @@ def output_frame(s: RunState, f: FrameState) -> None:
                 "headingDeg": _r(f.heading, 1),
                 "stationary": f.stationary,
                 **f.ego_sens,
+                **f.ego_pose,
                 "depthAnchor": _r(f.a_now, 4),
                 "depthAnchorMode": s.anchor_mode,
                 "depthPitchDeg": _r(s.anchor.pitch_deg, 1) if s.plane else None,
@@ -1527,6 +1599,8 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
     }
     if s.one_pose and s.smap is not None:
         s.hazards_doc["settings"]["onePose"] = True
+    if s.pose_info is not None:  # v26.4.4: only when poseSource is not the default, so legacy output is unchanged
+        s.hazards_doc["settings"]["ego"] = s.pose_info
     if s.map_mode:
         s.hazards_doc["settings"]["sourceMode"] = "map"
         s.hazards_doc["settings"]["sourceCounts"] = dict(s.src_counts)
@@ -1609,6 +1683,7 @@ STAGES: list[Stage] = [
             "ego_cfg",
             "ego_sens",
             "flow_hcum",
+            "fused",
             "g_now",
             "gd_geo",
             "gd_on",
@@ -1617,6 +1692,7 @@ STAGES: list[Stage] = [
             "hcum",
             "hz_off",
             "hz_source",
+            "i",
             "item_lens",
             "j",
             "mser",
@@ -1634,6 +1710,7 @@ STAGES: list[Stage] = [
             "_roll",
             "cad",
             "cadence",
+            "ego_pose",
             "ego_sens",
             "flow_heading",
             "g_now",
@@ -1845,9 +1922,11 @@ STAGES: list[Stage] = [
             "ego_hist_t0",
             "ego_speed",
             "ego_win",
+            "fused",
             "heading",
             "held_speed",
             "held_t",
+            "i",
             "items",
             "last_hard_pan_t",
             "mover",
@@ -2007,6 +2086,7 @@ STAGES: list[Stage] = [
         (
             "dt",
             "ego_speed",
+            "fused",
             "heading",
             "items",
             "one_pose",
@@ -2155,6 +2235,7 @@ STAGES: list[Stage] = [
             "depth_scale_out",
             "depth_scale_source",
             "ds",
+            "ego_pose",
             "ego_sens",
             "ego_speed",
             "frames_out",
