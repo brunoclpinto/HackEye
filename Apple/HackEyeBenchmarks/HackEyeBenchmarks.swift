@@ -5,7 +5,7 @@
 //  Benchmark-only target. Times Core ML models on a physical device and sanity-checks the
 //  v26.4.2 perception student on one real camera frame. Nothing here is wired into the app
 //  pipeline; the target is hosted by HackEye.app only so it can use the app's camera
-//  permission, its bundled seg model and `ImageLetterboxer` (the app's preprocessing path).
+//  permission and `ImageLetterboxer` (the app's preprocessing path).
 //
 //  Results go to the console (lines prefixed "BENCH|"), to XCTest attachments, and to
 //  <app container>/Documents/HackEyeBenchmarks/ (JSON + PNGs), which can be pulled with
@@ -80,13 +80,13 @@ final class HackEyeBenchmarks: XCTestCase {
         try Self.report(results, file: "student")
     }
 
-    // MARK: App's current seg model, at its own shape
+    // MARK: Former app seg model (removed from the app in 26.1), at its own shape
 
     func testAppSegModelTimings() async throws {
-        // Loaded from the host app bundle: the exact compiled copy the app ships.
+        // Baseline for the student comparison. No longer shipped in the app; bundled here.
         let url = try XCTUnwrap(
-            Bundle.main.url(forResource: Self.appSegName, withExtension: "mlmodelc"),
-            "\(Self.appSegName).mlmodelc missing from HackEye.app"
+            Bundle(for: Self.self).url(forResource: Self.appSegName, withExtension: "mlmodelc"),
+            "\(Self.appSegName).mlmodelc missing from the benchmark bundle"
         )
         let split = await Self.computeSplit(compiledURL: url)
         let results = try Self.bench(
