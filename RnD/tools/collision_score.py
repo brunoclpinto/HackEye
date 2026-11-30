@@ -102,8 +102,10 @@ def verdict_events(meta: dict) -> tuple[list[dict], list[dict]]:
     return ticks, bads
 
 
-def replay_window(meta: dict, npz, i: int, overrides: dict):
-    """One fixture window replayed under the dotted ``overrides`` on the default config: (collision doc, events, ms per frame)."""
+def replay_window(meta: dict, npz, i: int, overrides: dict, stride: int = 1):
+    """One fixture window replayed under the dotted ``overrides`` on the default config: (collision doc, events, ms per frame).
+    ``stride`` (v26.4.9): every ``stride``-th recorded frame only, at its own timestamp (6 fps / 2 = 3 fps, / 3 = 2 fps: the "plain low rate"
+    arm); the motion and sensor series stay whole."""
     from lab import collisions
     import worldmap
     from tests.replay import fixture_sensors
@@ -122,13 +124,15 @@ def replay_window(meta: dict, npz, i: int, overrides: dict):
         dm = meta["depth"]
         depth = {"t": npz[f"w{i}_t"], "depth": npz[f"w{i}_depth"], "units": dm["units"], "anchor": dm["anchor"]}
     sens = fixture_sensors(npz) if any(k.startswith("sensors_") for k in npz.files) else None
+    grids, times = npz[f"w{i}_grids"][::stride], npz[f"w{i}_t"][::stride]
+    if depth is not None and stride > 1:
+        depth = {**depth, "t": depth["t"][::stride], "depth": depth["depth"][::stride]}
     t0 = time.perf_counter()
-    doc, ev = col.run_collision(npz[f"w{i}_grids"], npz[f"w{i}_t"], meta["classNames"], cfg, st, motion, depth, worldmap_config=wcfg,
-                                sensors=sens)
-    return doc, ev["events"], (time.perf_counter() - t0) * 1000.0 / max(1, len(npz[f"w{i}_t"]))
+    doc, ev = col.run_collision(grids, times, meta["classNames"], cfg, st, motion, depth, worldmap_config=wcfg, sensors=sens)
+    return doc, ev["events"], (time.perf_counter() - t0) * 1000.0 / max(1, len(times))
 
 
-def run_variant(overrides: dict, names=None):
+def run_variant(overrides: dict, names=None, stride: int = 1):
     """Rows per window: dict(name, key, sp, bp, ex, lb, n, bad, blocked, ms) with the variant's dotted overrides on the default config."""
     rows = []
     for name in (names or ALL_NAMES):
@@ -136,7 +140,7 @@ def run_variant(overrides: dict, names=None):
         npz = np.load(FIXTURES / f"{name}.npz")
         ticks, bads = verdict_events(meta)
         for i, w in enumerate(meta["windows"]):
-            doc, evs, ms = replay_window(meta, npz, i, overrides)
+            doc, evs, ms = replay_window(meta, npz, i, overrides, stride)
             lo, hi = doc["frames"][0]["t"], doc["frames"][-1]["t"]
             sp = [e for e in evs if e["type"] == "speech" and e["text"]]
             bp = [e for e in evs if e["type"] == "beeps" and str(e.get("kind", "")).startswith("collision")]
@@ -161,15 +165,20 @@ def run_variant(overrides: dict, names=None):
 
 
 def main():
-    """``python tools/collision_score.py [variant ...] [--rows] [--json out.json]``: per variant and fixture (``variants()``): speech / beeps / blocked phrases,
+    """``python tools/collision_score.py [variant ...] [--rows] [--stride N] [--json out.json]``: per variant and fixture (``variants()``): speech / beeps / blocked phrases,
     ticks (verdict correct) still there as the same text ("exact") or the same words ("label"), and the wrong ones (remove / incorrect) still said."""
     argv = sys.argv[1:]
+    stride = 1
+    if "--stride" in argv:  # v26.4.9: score on every N-th recorded frame (N = 2: 3 fps, N = 3: 2 fps)
+        k = argv.index("--stride")
+        stride = int(argv[k + 1])
+        argv = argv[:k] + argv[k + 2 :]
     js = argv.index("--json") if "--json" in argv else -1
     args = [a for i, a in enumerate(argv) if not a.startswith("--") and i != js + 1 or (js < 0 and not a.startswith("--"))]
     out = {}
     allv = variants()
     for v in (args or list(allv)):
-        rows = run_variant(allv[v])
+        rows = run_variant(allv[v], stride=stride)
         out[v] = rows
         if "--rows" in argv:
             for r in rows:

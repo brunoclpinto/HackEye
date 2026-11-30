@@ -7,6 +7,7 @@ modules and `profiles` are imported lazily inside the job.
 
 from __future__ import annotations
 
+import shutil
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -79,6 +80,7 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             lut[cid] = (*segmentation.SAFETY_LEVELS[level]["color"], 255)
 
     start, end, fps = req["start"], req["end"], req["fps"]
+    kf_every = int(req.get("keyframeEvery", 1))  # v26.4.9: the networks run on every kf_every-th frame only
     n_target = int(np.ceil((end - start) * fps - 1e-9))
     out = runs.run_dir(run_id)
     masks_dir = out / "masks"
@@ -121,7 +123,8 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             small_d = full_d
         if units == "metric":
             return np.clip(small_d, constants.DEPTH_MIN_M, constants.DEPTH_MAX_M).astype(np.float16)
-        return np.maximum(small_d, constants.DEPTH_MIN_REL).astype(np.float16)
+        rel: NDArray[Any] = np.maximum(small_d, constants.DEPTH_MIN_REL).astype(np.float16)
+        return rel
 
     reader = _FrameReader(rec, motion_end=end)
     grids: list[NDArray[Any]] = []
@@ -134,6 +137,15 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             if got is None:
                 break
             frame_t, bgr = got
+            if k % kf_every:  # not a keyframe: the keyframe's grid and depth stand in (the collision pass ignores them)
+                i = len(grids)
+                grids.append(grids[-1])
+                if depth_model is not None:
+                    depth_maps.append(depth_maps[-1])
+                shutil.copyfile(masks_dir / f"{i - 1}.png", masks_dir / f"{i}.png")
+                times.append(frame_t)
+                runs._update_run(run_id, persist=False, progress=(k + 1) / n_target)
+                continue
             if windowed:
                 bgr = np.ascontiguousarray(bgr[win["y0"] : win["y0"] + win["h"], win["x0"] : win["x0"] + win["w"]])
             rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)

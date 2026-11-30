@@ -34,8 +34,26 @@ import torch.nn.functional as functional  # noqa: E402
 from engine.reference import BANDS_M  # noqa: E402
 from engine.student import data, labels, model  # noqa: E402
 
+
 DEPTH_STRIDE = 4
 HIST_EDGES = np.arange(0.0, 5.0 + 1e-9, 0.002)
+
+
+
+def parse_size(spec: str) -> tuple[int, int] | None:
+    """``"1024x576"`` -> ``(1024, 576)``; ``""`` = the dataset's own size. Same as ``tools/student/train.py``'s (kept local: a
+    bare ``import train`` can resolve to ``tools/decision/train.py`` when both tool dirs are on the path)."""
+    if not spec:
+        return None
+    w, h = (int(v) for v in spec.lower().split("x"))
+    return w, h
+
+def fit(img: torch.Tensor, size: tuple[int, int] | None) -> torch.Tensor:
+    """The student's input from a native batch: area-resampled to the landscape ``size`` (transposed for portrait)."""
+    if size is None:
+        return img
+    w, h = size if img.shape[-1] >= img.shape[-2] else (size[1], size[0])
+    return functional.interpolate(img, size=(h, w), mode="area")
 
 
 def evenly(items: list[Any], n: int | None) -> list[Any]:
@@ -58,7 +76,9 @@ def miou(conf: np.ndarray) -> tuple[float, np.ndarray]:
 
 
 @torch.no_grad()
-def seg_eval(student: Any, teacher: Any, ds: data.StudentDataset, dev: torch.device, nc: int, n: int | None) -> dict[str, Any]:
+def seg_eval(
+    student: Any, teacher: Any, ds: data.StudentDataset, dev: torch.device, nc: int, n: int | None, size: tuple[int, int] | None = None
+) -> dict[str, Any]:
     items = [i for i, it in enumerate(ds.items) if it["kind"] == "gt"]
     items = evenly(items, n)
     cs, ct = np.zeros((nc, nc), np.int64), np.zeros((nc, nc), np.int64)
@@ -70,7 +90,7 @@ def seg_eval(student: Any, teacher: Any, ds: data.StudentDataset, dev: torch.dev
         # the full-resolution curated mask (the dataset hands out the 1/4 grid)
         gt = cv2.imread(str(ds.root / ds.items[i]["gt"]), cv2.IMREAD_GRAYSCALE)
         with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
-            seg_s, _ = student(img)
+            seg_s, _ = student(fit(img, size))
             seg_t = teacher(img)
         ps = functional.interpolate(seg_s.float(), size=img.shape[-2:], mode="bilinear").argmax(1)[0].cpu().numpy()
         pt = functional.interpolate(seg_t.float(), size=img.shape[-2:], mode="bilinear").argmax(1)[0].cpu().numpy()
@@ -95,7 +115,8 @@ def seg_eval(student: Any, teacher: Any, ds: data.StudentDataset, dev: torch.dev
 
 @torch.no_grad()
 def depth_eval(
-    student: Any, ds: data.StudentDataset, dev: torch.device, n: int | None, da2: bool, view: str = "landscape"
+    student: Any, ds: data.StudentDataset, dev: torch.device, n: int | None, da2: bool, view: str = "landscape",
+    size: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     items = evenly([i for i, it in enumerate(ds.items) if it["kind"] == "ref"], n)
     bands = list(zip(BANDS_M[:-1], BANDS_M[1:], strict=True)) if BANDS_M else []
@@ -112,9 +133,11 @@ def depth_eval(
         s = ds[(i, view)]
         img = s["image"][None].to(dev).float() / 255.0
         with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
-            _, d = student(img)
-        pred = {"student": d[0, 0].float().cpu().numpy()}
+            _, d = student(fit(img, size))
         gt = s["range"][0].numpy()
+        if d.shape[-2:] != gt.shape:  # a lower-resolution student: scored on the native 1/4 grid
+            d = functional.interpolate(d.float(), size=gt.shape, mode="bilinear", align_corners=False)
+        pred = {"student": d[0, 0].float().cpu().numpy()}
         if dm is not None:
             rgb = np.ascontiguousarray(s["image"].permute(1, 2, 0).numpy())
             z, _ = dm.predict(rgb)
@@ -190,11 +213,14 @@ def timed(fn: Any, x: Any, dev: torch.device, n: int = 20) -> float:
     return (time.perf_counter() - t0) / n * 1000.0
 
 
-def cost_eval(student: Any, teacher: Any, dev: torch.device, da2: bool, h: int, w: int) -> dict[str, Any]:
+def cost_eval(
+    student: Any, teacher: Any, dev: torch.device, da2: bool, h: int, w: int, size: tuple[int, int] | None = None
+) -> dict[str, Any]:
     x = torch.rand(1, 3, h, w, device=dev)
+    xs = fit(x, size)
     nparams = lambda m: sum(p.numel() for p in m.parameters()) / 1e6  # noqa: E731
     out: dict[str, Any] = {
-        "student": {"paramsM": round(nparams(student), 2), "gflops": round(gflops(student, x), 1), "ms": round(timed(student, x, dev), 2)},
+        "student": {"paramsM": round(nparams(student), 2), "gflops": round(gflops(student, xs), 1), "ms": round(timed(student, xs, dev), 2)},
         "teacher": {"paramsM": round(nparams(teacher), 2), "gflops": round(gflops(teacher, x), 1), "ms": round(timed(teacher, x, dev), 2)},
     }
     if da2:
@@ -223,9 +249,11 @@ def main() -> None:
     ap.add_argument("--max-depth-frames", type=int, default=None)
     ap.add_argument("--no-da2", action="store_true")
     ap.add_argument("--view", default="landscape", help="depth view: landscape or portrait-left / -center / -right")
+    ap.add_argument("--size", default="", help="the student's landscape input WxH when not the dataset's (e.g. 1024x576)")
     ap.add_argument("--skip", default="", help="comma list of parts to skip: seg, depth, cost")
     args = ap.parse_args()
     dev = torch.device(args.device)
+    size = parse_size(args.size)
     skip = set(args.skip.split(","))
     ds = data.StudentDataset(Path(args.data), "test")
     student = model.load_student(args.weights, model.load_base(args.teacher), args.device).to(dev).eval()
@@ -233,13 +261,13 @@ def main() -> None:
     nc = student.nc
     res: dict[str, Any] = {"weights": args.weights, "data": args.data}
     if "seg" not in skip:
-        res["seg"] = seg_eval(student, teacher, ds, dev, nc, args.max_seg_frames)
+        res["seg"] = seg_eval(student, teacher, ds, dev, nc, args.max_seg_frames, size)
         print("seg", {k: v for k, v in res["seg"].items() if k != "perClass"}, flush=True)
     if "depth" not in skip:
-        res["depth"] = depth_eval(student, ds, dev, args.max_depth_frames, not args.no_da2, args.view)
+        res["depth"] = depth_eval(student, ds, dev, args.max_depth_frames, not args.no_da2, args.view, size)
         print("depth", json.dumps(res["depth"]), flush=True)
     if "cost" not in skip:
-        res["cost"] = cost_eval(student, teacher, dev, not args.no_da2, ds.meta["inH"], ds.meta["inW"])
+        res["cost"] = cost_eval(student, teacher, dev, not args.no_da2, ds.meta["inH"], ds.meta["inW"], size)
         print("cost", json.dumps(res["cost"]), flush=True)
     if args.out:
         Path(args.out).write_text(json.dumps(res, indent=1))

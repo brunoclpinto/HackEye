@@ -1939,3 +1939,45 @@ Head-center-0001 has no true real-course episode (0 frames): I and W 0.34 false 
 5. **Lab gotcha:** the engine is imported once when the Lab starts. Re-runs made after an engine change and before a Lab restart silently use the old pipeline: the first c2 A/B was identical to c1 and was redone as c3 after a restart.
 
 **Verification.** `tools/check.sh --files <v26.4.8 files> --full`: passes. E2E 110/110. `rule` 0 drift (quick equivalence test).
+
+## v26.4.9 — cost pass: keyframe perception (`perception.keyframeEvery`) and cheaper student candidates; selectable, gate fails (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 7; plan [`plans/v26.4.9.md`](plans/v26.4.9.md); started 2026-11-30 under the user's standing rule "continue automatically"; `RnD/` + `common/config/`; collision v26.2.14, 0 drift at `keyframeEvery` 1)
+
+**Why.** The student costs 33.6 ms per frame on the A14 (v26.4.2 gate 3), and the user accepts down to 2 fps. The pose already runs at frame rate from the IMU, and the world tracks already predict.
+
+**What was built:**
+- **`perception.keyframeEvery`** (W1, `engine.pipeline.keyframe`):
+  - perception runs on keyframes only;
+  - in between, items move by ego motion plus the velocity of trusted world tracks, the map dead-reckons (`advance`), and the world tracks predict without counting a miss (`predict_only`);
+  - the confirm / miss / closing-speed counters advance on keyframes only;
+  - Lab: the run request carries `keyframeEvery` (inference skipped, the grid / depth / mask held between keyframes), and a collision re-run can override it.
+- **Fixture stride** (W1): `--stride` and arms `K2` / `K3` in `tools/collision_score.py` and `tools/tracking/course_fixtures.py`.
+- **Cheaper students** (W2): candidates c1 (1024x576), c2 (width 0.75) and c3 (width 0.625 at 1024x576), INT8 weights, Core ML exports in `~/media/hackeye/student/export-s2/`, plus an A14 prompt in `plans/v26.4.9-a14-prompt.md` (information only).
+
+**Results** (full tables in the plan, E0 / E2 / E3):
+
+| Arm | Fixture ✓ kept / 308 | Wrong said / 67 | Chest-0004 episodes / 24 | Chest-0004 FB / min | Head-0001 FB / min | Chest-0004 Lab wall |
+|---|---|---|---|---|---|---|
+| A6 (today) | 170 | 3 | 6 | 0.79 | 0.34 | 811 s |
+| plain 3 fps | 61 | 0 | 0 | 0.26 | 0.00 | 570 s |
+| plain 2 fps | 61 | 0 | 0 | 0.13 | 0.00 | 451 s |
+| K2 | 72 | 0 | 0 | 0.13 | 0.00 | 631 s |
+| K3 | 56 | 0 | 0 | 0.13 | 0.00 | 510 s |
+
+| Student | Seg mIoU (≥ 0.449) | Depth per band | GFLOPs |
+|---|---|---|---|
+| release | 0.459 | reference | 146.9 |
+| c1 | 0.425 | fail | 91.8 |
+| c2 | 0.333 | pass | 86.8 |
+| c3 | 0.293 | fail | 37.0 |
+
+**Gate: fails.** Both keyframe arms lose most of the reviewed ✓ (72 / 56 against the 162 needed) and every true course episode on Chest-0004. None of the student candidates passes seg. `keyframeEvery` stays 1, and the student release is unchanged.
+
+**Known / possible issues:**
+1. **The danger rules are rate-bound.** Closing speed and confirmation need fresh frames, and a 0.33-0.5 s gap misses short true-course episodes. A lower rate needs rules retuned per rate or a decision head trained on keyframe rows; propagation alone is not enough.
+2. **Map / pose scores and the per-frame perception cost were not measured** for the keyframe arms. The gate had already failed, and the Lab wall time (0.78× / 0.63×) is the proxy.
+3. **Short student retraining.** The candidates got 2 epochs from a channel slice, against the release's 4, and lose the curated-mask gain in seg. A fair width test needs importance pruning or the full schedule (about 1-1.5 h each).
+4. **INT8 activations were not tried.** Core ML calibration runs on macOS only, so it is an optional step in the A14 prompt.
+5. **The Lab timeline does not mark keyframes.** The hazards frames carry `keyframe`.
+6. **Items move by their own heading / speed dead reckoning**, not by the map's aligned pose.
+
+**Verification.** `tools/check.sh --files <v26.4.9 files> --full`: 2183 passed, with 2 failures in `test_tools_imports` (`tools/student/evaluate.py` imported `parse_size` from a bare `train`, which resolves to `tools/decision/train.py`). Fixed by keeping the helper local; those tests then passed (145). E2E 110/110. 0 drift at `keyframeEvery` 1 (quick equivalence test).

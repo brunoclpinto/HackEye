@@ -42,6 +42,17 @@ def test_depth_field_validation_and_storage(fake):
         analysis._normalise_request(_req(depth="midas"))
 
 
+def test_keyframe_every_is_stored_only_above_one(fake):
+    """v26.4.9: the run request carries the keyframe rate; 1 leaves the request (and its id) as it was."""
+    plain = analysis._normalise_request(_req())
+    assert "keyframeEvery" not in plain
+    assert analysis._normalise_request(_req(keyframeEvery=1)) == plain
+    assert analysis._normalise_request(_req(keyframeEvery=3))["keyframeEvery"] == 3
+    for bad in (0, -2, "x"):
+        with pytest.raises(analysis.RunError, match="keyframeEvery"):
+            analysis._normalise_request(_req(keyframeEvery=bad))
+
+
 def test_depth_changes_run_id_but_none_does_not(fake, tmp_path):
     (tmp_path / "m.pt").write_text("x")
     model = str(tmp_path / "m.pt")
@@ -251,6 +262,33 @@ def test_run_job_writes_aligned_depth_npz(fake, tmp_path, monkeypatch, use_depth
         assert done["depth"] == variant and done["depthUnits"] == units and done["depthMsPerFrame"] is not None
     else:
         assert not (d / "depth.npz").exists() and not fd.calls
+
+
+def test_run_job_keyframe_inference_runs_the_networks_on_keyframes_only(fake, tmp_path, monkeypatch):
+    """v26.4.9: request keyframeEvery 3: depth runs on every 3rd frame, the other frames hold the keyframe's grid / depth / mask, the
+    collision pass is judged on keyframes (hazards frames carry the flag) and the run is still aligned frame for frame."""
+    vid = tmp_path / "v.mp4"
+    _video(vid)
+    rec = {**REC, "chapters": [{"file": str(vid), "start": 0.0, "duration": 4.0, "frames": 40}]}
+    monkeypatch.setattr(recordings, "get_recording", lambda i: rec)
+    request = {"recording": "rec1", "start": 0.0, "end": 3.0, "model": "m.pt", "profile": "default", "fps": 5.0,
+               "depth": "da3-small", "keyframeEvery": 3}
+    doc = {"id": RUN, "request": request, "status": "queued", "progress": 0.0}
+    d = tmp_path / "runs" / RUN
+    d.mkdir(parents=True)
+    (d / "run.json").write_text(json.dumps(doc))
+    analysis._active[RUN] = dict(doc)
+    fd = _FakeDepth("relative", 7.0)
+    analysis._run_job(RUN, _FakeCache(fd))
+    with np.load(d / "grids.npz") as g:
+        assert len(g["t"]) == 15
+    with np.load(d / "depth.npz") as z:
+        assert z["depth"].shape == (15, 68, 120)
+    assert len(fd.calls) == 5
+    assert len(list((d / "masks").glob("*.png"))) == 15
+    hz = json.loads((d / "collisions" / "c1" / "hazards.json").read_text())
+    assert [fr["keyframe"] for fr in hz["frames"]] == [i % 3 == 0 for i in range(15)]
+    assert hz["settings"]["keyframeEvery"] == 3
 
 
 # --- anchor mode per depth variant -------------------------------------------------------------------

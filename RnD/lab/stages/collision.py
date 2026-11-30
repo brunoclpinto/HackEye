@@ -51,6 +51,12 @@ def collision_pass(
 
     doc = runs.get_run(run_id)
     overrides = collisions.validate_overrides(overrides)
+    kf_every = int(doc["request"].get("keyframeEvery", 1))
+    if kf_every > 1:  # v26.4.9: a run inferred on keyframes only is judged on them (an explicit override still wins)
+        overrides = {
+            **overrides,
+            "collision": {"perception.keyframeEvery": kf_every, **(overrides.get("collision") or {})},
+        }
     base_config = collision.load_config()
     base_wcfg = worldmap.load_config()
     collisions.check_overrides(overrides, base_config, base_wcfg)

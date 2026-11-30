@@ -271,6 +271,50 @@ def test_train_two_steps_cpu(built: tuple[Path, dict[str, Any]], tmp_path: Path)
     assert all(r["orient"] for r in frozen_lines)
 
 
+def test_train_narrow_lower_resolution_cpu(built: tuple[Path, dict[str, Any]], tmp_path: Path) -> None:
+    """v26.4.9: a narrowed student at a lower input size, slice-initialised from a wider checkpoint."""
+    out, _ = built
+    tool = _tool("train")
+    wide = model.Student(model.make_tiny_base(5), 16)
+    model.save_weights(wide, str(tmp_path / "wide.pt"))
+    args = tool.parser().parse_args(
+        [
+            "--data",
+            str(out),
+            "--name",
+            "n",
+            "--out",
+            str(tmp_path),
+            "--base-width",
+            "0.125",
+            "--init",
+            str(tmp_path / "wide.pt"),
+            "--size",
+            "64x32",
+        ]
+    )
+    args.device, args.workers, args.batch, args.max_steps, args.amp = "cpu", 0, 2, 2, False
+    args.freeze_epochs, args.p_portrait, args.warmup, args.log_every, args.depth_width = 0, 0.0, 1, 1, 16
+    assert tool.train(args, base_factory=lambda: model.make_tiny_base(5))["steps"] == 2
+    ck = torch.load(tmp_path / "n" / "weights.pt", weights_only=False)
+    assert ck["baseWidth"] == 0.125
+    assert ck["inputSize"] == [64, 32]
+    s = model.load_student(str(tmp_path / "n" / "weights.pt"), model.make_tiny_base(5))
+    assert sum(p.numel() for p in s.parameters()) < sum(p.numel() for p in wide.parameters())
+
+
+def test_to_student_size_resamples_image_and_targets() -> None:
+    tool = _tool("train")
+    img, rng, gt = torch.rand(2, 3, 64, 128), torch.rand(2, 1, 16, 32), torch.randint(0, 5, (2, 16, 32))
+    i2, r2, g2 = tool.to_student_size(img, rng, gt, (96, 48))
+    assert (i2.shape, r2.shape, g2.shape) == ((2, 3, 48, 96), (2, 1, 12, 24), (2, 12, 24))
+    ip, rp, gp = tool.to_student_size(img.transpose(2, 3), rng.transpose(2, 3), gt.transpose(1, 2), (96, 48))
+    assert (ip.shape[-2:], rp.shape[-2:], gp.shape[-2:]) == ((96, 48), (24, 12), (24, 12))
+    assert tool.to_student_size(img, rng, gt, None)[0] is img
+    assert tool.parse_size("1024x576") == (1024, 576)
+    assert tool.parse_size("") is None
+
+
 def test_lr_schedule() -> None:
     tool = _tool("train")
     assert tool.lr_scale(0, 100, 10) == pytest.approx(0.1)

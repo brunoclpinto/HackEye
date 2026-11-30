@@ -90,7 +90,7 @@ def main() -> None:
     ap.add_argument("--teacher", default="/hackeye-models/Yolo26m-sem-HackEye26.1-48-1280.pt")
     ap.add_argument("--out", required=True)
     ap.add_argument("--name", default="Student-HackEye26.4-48-736")
-    ap.add_argument("--format", default="auto", choices=("auto", "coreml", "onnx", "both"))
+    ap.add_argument("--format", default="auto", choices=("auto", "coreml", "onnx", "both", "none"))
     ap.add_argument("--shapes", nargs="*", default=["1280x736", "736x1280"])
     ap.add_argument("--precision", default="int8", choices=("int8", "fp16"))
     ap.add_argument("--int8-sim-out", default=None, help="also write an INT8 round-trip checkpoint for evaluate.py")
@@ -102,7 +102,7 @@ def main() -> None:
     written: list[str] = []
     shapes = [(int(a), int(b)) for a, b in (sh.split("x") for sh in args.shapes)]
     done_coreml = False
-    if args.format in ("auto", "coreml", "both"):
+    if args.format in ("auto", "coreml", "both"):  # "none": only the --int8-sim-out checkpoint
         path = out / f"{args.name}-{args.precision}.mlpackage"
         try:
             to_coreml(net, shapes, path, args.precision)

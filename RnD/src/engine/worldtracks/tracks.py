@@ -334,8 +334,11 @@ class WorldTracks:
         d_bottom: float = 0.0,
         hidden: Callable[[float, float], bool] | None = None,
         kinds: npt.NDArray[np.uint8] | None = None,
+        predict_only: bool = False,
     ) -> list[dict[str, Any]]:
-        """``measurements``: dicts {tid, cls, family, group, static, fwd, right, depth}. ``hidden(fwd, right)`` -> bool (the map's hidden cells).
+        """``predict_only`` (v26.4.9, a non-keyframe: no image): the tracks are predicted to ``t`` and reported, and nothing is
+        counted as seen or missed (``measurements`` is empty; ``state`` / ``miss`` keep their keyframe values).
+        ``measurements``: dicts {tid, cls, family, group, static, fwd, right, depth}. ``hidden(fwd, right)`` -> bool (the map's hidden cells).
         ``kinds``: the online map's ``learned.kind_grid`` of this frame (learned mode only; a measurement may carry ``bboxH``).
         Returns this frame's ``worldTracks`` list."""
         if not self.on or pose is None:
@@ -468,7 +471,9 @@ class WorldTracks:
             fwd, right = float(fwd), float(right)
             rng = math.hypot(fwd, right)
             drop = rng > c["maxRangeM"] or fwd < -c["behindDropM"] or eig_radius(tr.P[:2, :2]) > c["maxSigmaM"]
-            if not tr.seen_now:
+            if predict_only:
+                pass  # no image: a missed observation is not an unseen track
+            elif not tr.seen_now:
                 bearing = math.degrees(math.atan2(right, fwd)) if rng > 1e-6 else 0.0
                 oov = (
                     fwd < 0

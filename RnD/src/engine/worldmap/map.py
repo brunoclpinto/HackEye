@@ -18,7 +18,7 @@ from engine.worldmap.observer import Observer
 from engine.worldmap.pose import PoseTracker
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 __all__ = ["WorldMap", "build"]
 
@@ -182,6 +182,39 @@ class WorldMap:
         self.pos_c = [p2[0], p2[1]]
         return p2, base
 
+    def _dead_reckon(
+        self, t: float, frame: dict[str, Any]
+    ) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+        """The frame's dead-reckoned pose: (the tracker's raw pose, the corrected pose before the alignment)."""
+        raw = self.pose_tracker.advance(t, frame["ego"])
+        if self.raw_prev is None:
+            self.pos_c = [raw[0], raw[1]]
+        else:  # the dead-reckoned step, turned by the heading correction found so far
+            ddx, ddy = raw[0] - self.raw_prev[0], raw[1] - self.raw_prev[1]
+            a = math.radians(self.align_th)
+            self.pos_c[0] += ddx * math.cos(a) + ddy * math.sin(a)
+            self.pos_c[1] += -ddx * math.sin(a) + ddy * math.cos(a)
+        self.raw_prev = (raw[0], raw[1])
+        return raw, (self.pos_c[0], self.pos_c[1], raw[2] + self.align_th)
+
+    def advance(self, i: int, frame: dict[str, Any], layers: bool = False) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
+        """(v26.4.9, a non-keyframe) Frame i with no image: the pose is dead-reckoned (no alignment, no observation,
+        no fusion) and the fused map is read at the new pose. Returns (snapshot classes, conf);
+        ``layers`` as in ``step``."""
+        frame = self.resolve_frame(frame)
+        t = float(self.times[i])
+        raw, pose = self._dead_reckon(t, frame)
+        self.pose[i] = pose
+        self.last_pose = pose
+        self.align_deg[i] = self.align_th
+        self.align_m[i] = math.hypot(self.pos_c[0] - raw[0], self.pos_c[1] - raw[1])
+        if layers:
+            classes, conf, surf, objs = self.fusion.snapshot(t, pose, self.observer, True)
+            self.last_layers = (surf, objs)
+        else:
+            classes, conf = self.fusion.snapshot(t, pose, self.observer)
+        return classes, conf
+
     def step(
         self, i: int, frame: dict[str, Any] | None = None, dmap: Any = None, layers: bool = False
     ) -> tuple[npt.NDArray[Any], npt.NDArray[Any], npt.NDArray[Any], float]:
@@ -194,16 +227,7 @@ class WorldMap:
         frame = self.resolve_frame(frame if frame is not None else self.frames[i])
         dmap = dmap if dmap is not None else self.depth_map(i)
         t = float(self.times[i])
-        raw = self.pose_tracker.advance(t, frame["ego"])
-        if self.raw_prev is None:
-            self.pos_c = [raw[0], raw[1]]
-        else:  # the dead-reckoned step, turned by the heading correction found so far
-            ddx, ddy = raw[0] - self.raw_prev[0], raw[1] - self.raw_prev[1]
-            a = math.radians(self.align_th)
-            self.pos_c[0] += ddx * math.cos(a) + ddy * math.sin(a)
-            self.pos_c[1] += -ddx * math.sin(a) + ddy * math.cos(a)
-        self.raw_prev = (raw[0], raw[1])
-        pose = (self.pos_c[0], self.pos_c[1], raw[2] + self.align_th)
+        raw, pose = self._dead_reckon(t, frame)
         obs, w = self.observer.observe(np.asarray(self.grids[i]), frame, dmap)
         pose, prior = self._align(t, pose, obs)
         self.pose[i] = pose
@@ -233,9 +257,11 @@ def build(
     cfg: dict[str, Any] | None = None,
     depth: dict[str, Any] | None = None,
     hook: Callable[..., Any] | None = None,
+    keyframes: Sequence[bool] | None = None,
 ) -> dict[str, Any]:
     """The whole run -> the arrays of worldmap.npz. ``hook(i, wm, obs, classes[i])`` is called after each frame
-    (metrics)."""
+    (metrics). ``keyframes`` (v26.4.9): False frames carry no image of their own (a run inferred on keyframes only): the
+    pose is dead-reckoned and the map is read there (``obs`` stays the last keyframe's)."""
     frames = frames_from_hazards(hazards)
     if len(frames) != len(grids):
         raise ValueError(f"hazards.json has {len(frames)} frames, grids.npz {len(grids)}")
@@ -248,8 +274,12 @@ def build(
     )  # v26.2.4: the surface and the object layer on their own
     objects = np.full((len(grids), size, size), UNKNOWN, dtype=np.uint8)
     ms = np.zeros(len(grids))
+    obs = None
     for i in range(len(grids)):
-        obs, classes[i], conf[i], ms[i] = wm.step(i, layers=True)
+        if keyframes is not None and not keyframes[i]:
+            classes[i], conf[i] = wm.advance(i, frames[i], layers=True)
+        else:
+            obs, classes[i], conf[i], ms[i] = wm.step(i, layers=True)
         surface[i], objects[i] = wm.last_layers
         if hook is not None:
             hook(i, wm, obs, classes[i])

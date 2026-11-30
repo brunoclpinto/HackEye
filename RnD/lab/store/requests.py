@@ -53,7 +53,15 @@ def _normalise_request(req: dict[str, Any]) -> dict[str, Any]:
     depth = req.get("depth") or "none"
     if depth not in constants.DEPTH_MODELS:
         raise RunError(f"depth must be one of {list(constants.DEPTH_MODELS)}")
+    try:
+        kf_every = int(1 if req.get("keyframeEvery") is None else req["keyframeEvery"])
+    except (TypeError, ValueError):
+        raise RunError("keyframeEvery must be a whole number >= 1") from None
+    if kf_every < 1:
+        raise RunError("keyframeEvery must be a whole number >= 1")
     request = {"recording": rec["id"], "start": start, "end": end, "model": model, "profile": profile, "fps": fps}
+    if kf_every > 1:  # v26.4.9: omitted at 1 so the ids of ordinary requests stay stable
+        request["keyframeEvery"] = kf_every
     if depth != "none":  # omitted for "none" so ids of depth-less requests stay stable
         request["depth"] = depth
     if orientation != "landscape":  # a landscape run is the full frame: its request (and id) stay as they were

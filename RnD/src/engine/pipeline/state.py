@@ -175,6 +175,13 @@ class RunState:
     episodes: Any = None
     version: Any = None
     hazards_doc: Any = None
+    kf_every: Any = None  # v26.4.9: perception.keyframeEvery (1 = every tick is a keyframe)
+    kf_xy: Any = None  # v26.4.9: our own dead-reckoned position (x east, y north) for the item propagation
+    kf_th: Any = None  # ... and heading (deg)
+    kf_pose: Any = None  # ... (x, y, heading) at the last keyframe
+    kf_t: Any = None  # ... its time
+    kf_items: Any = None  # ... its measured items (copies)
+    kf_hold: Any = None  # ... the frame values the skipped perception stages leave (``keyframe.HELD_FIELDS``)
 
 
 @dataclass
@@ -276,3 +283,4 @@ class FrameState:
     beeping: Any = None
     near_soft: Any = None
     speed_known: Any = None
+    keyframe: Any = None  # v26.4.9: this tick runs the perception stages (always True at keyframeEvery 1)

@@ -135,6 +135,7 @@ from engine.output.hazards import (
 from engine.output.hazards import (
     region_rows as _region_rows,
 )
+from engine.pipeline import keyframe
 from engine.pipeline.glue import (
     LAST_WORLD_TRACKS_MS,
 )
@@ -617,10 +618,15 @@ def setup(
     s.held_t = -math.inf
     s.ego_hist = []  # recent ego speeds for the robust (median) speed of the motion states (v26.1.13)
     s.ego_hist_t0 = None  # when the current continuous history began (v26.1.15: the window must be full)
+    s.kf_every = keyframe.every(s.config)  # v26.4.9: 1 = every tick runs the perception stages
+    s.kf_xy, s.kf_th, s.kf_pose, s.kf_t, s.kf_items, s.kf_hold = (0.0, 0.0), 0.0, (0.0, 0.0, 0.0), 0.0, [], {}
     return s
 
 
 def surface_region(s: RunState, f: FrameState) -> None:
+    if not f.keyframe:  # v26.4.9: no image on this tick: the last keyframe's frame values stand
+        keyframe.restore_fields(s, f)
+        return
     # 1. walking region (+ debounced surface)
     f.region = walking_region(f.grid, s.ids, s.config)
     f.group = None if f.region is None else f.region.group
@@ -633,6 +639,8 @@ def surface_region(s: RunState, f: FrameState) -> None:
 
 
 def surface_horizon(s: RunState, f: FrameState) -> None:
+    if not f.keyframe:
+        return
     # 2. horizon, fitted on the raw bounds: averaging a clamped row (0.0) with an
     #    unclamped one would fake an edge and tilt the line
     f.raw = None if f.region is None else estimate_horizon(f.region.left, f.region.right, s.config, s.win_bounds)
@@ -712,6 +720,8 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
 
 
 def surface_crosswalk(s: RunState, f: FrameState) -> None:
+    if not f.keyframe:
+        return
     # v26.1.14: stepping onto / off a crosswalk (the crosswalk share under the feet)
     f.cw_change = s.crosswalk.update(
         f.t, _seed_fraction(f.grid, s.cw_class, s.config["surfaces"]["seedBox"]), f.stationary
@@ -721,6 +731,8 @@ def surface_crosswalk(s: RunState, f: FrameState) -> None:
 
 
 def detection(s: RunState, f: FrameState) -> None:
+    if not f.keyframe:
+        return
     # 3. items
     f.k = s.scale.value  # gait scale from the frames so far: metres are real-world
     f.geo = _frame_geometry(
@@ -775,6 +787,8 @@ def detection(s: RunState, f: FrameState) -> None:
 
 
 def tracking(s: RunState, f: FrameState) -> None:
+    if not f.keyframe:
+        return
     # 4. tracking
     s.tracks = {k: v for k, v in s.tracks.items() if f.t - v.last_t <= s.trk["maxMissedSeconds"]}
     f.pan_shift = 0.0
@@ -856,6 +870,8 @@ def tracking(s: RunState, f: FrameState) -> None:
 
 
 def depthscale(s: RunState, f: FrameState) -> None:
+    if not f.keyframe:
+        return
     # 4b. depth in metres: metric maps as they are; relative maps anchored per frame, levelled by gait
     if s.relative:
         f.wit = []
@@ -944,6 +960,8 @@ def depthscale(s: RunState, f: FrameState) -> None:
 
 
 def tracking_jump(s: RunState, f: FrameState) -> None:
+    if not f.keyframe:
+        return
     # 4c. (v26.2.12) a distance that jumps between consecutive frames (review 9, 24.5 s: the top of a skip read 5.6 -> 2.65 -> 2.17 -> 0.96 m
     # with a frozen box) is a measurement glitch: no closing speed from the history across it, no coasting from it, and a thin item stays
     # unspoken for ``speech.thinStableS``
@@ -975,7 +993,9 @@ def egostate(s: RunState, f: FrameState) -> None:
     # 5. ego
     s.ego.cadence = f.cadence
     s.ego.update_speed(
-        [it.closing_raw for it in f.items if _speed_witness(it) and 0.0 <= it.closing_raw <= s.ego_cfg["speedMaxMps"]],
+        [it.closing_raw for it in f.items if _speed_witness(it) and 0.0 <= it.closing_raw <= s.ego_cfg["speedMaxMps"]]
+        if f.keyframe
+        else [],  # v26.4.9: propagated items are no witnesses
         f.t,
         s.ego_cfg,
     )
@@ -1026,6 +1046,24 @@ def egostate(s: RunState, f: FrameState) -> None:
         s.mover.advance(f.t, f.dt, 0.0 if f.stationary else f.ego_speed, f.heading)
 
 
+def keyframe_propagate(s: RunState, f: FrameState) -> None:
+    # v26.4.9: our own ego pose every tick; a keyframe keeps its perception values, any other tick gets the items of the last
+    # keyframe moved by the ego motion since (and a world-track mover by its velocity)
+    if s.kf_every <= 1:
+        return
+    keyframe.advance_pose(s, f)
+    if f.keyframe:
+        keyframe.hold_fields(s, f)
+    else:
+        f.items = keyframe.propagate_frame(s, f)
+
+
+def keyframe_hold(s: RunState, f: FrameState) -> None:
+    # v26.4.9: the keyframe's measured items (after the map's measurement), which the next ticks propagate
+    if s.kf_every > 1 and f.keyframe:
+        keyframe.hold_items(s, f)
+
+
 def depthscale_report(s: RunState, f: FrameState) -> None:
     f.depth_scale_out = None if s.depth_maps is None or f.ds is None else _r(f.ds * f.a_now, 4) if s.relative else f.ds
     if (
@@ -1058,11 +1096,14 @@ def worldmap_step(s: RunState, f: FrameState) -> None:
                 **f.ego_sens,
             },
         }
-        s.smap.update(f.i, f.frame_in, f.dmap, f.grid)
-        s.map_ms.append(s.smap.ms)
-        for it in f.items:
-            s.smap.measure(it)
-        if s.map_mode:
+        if f.keyframe:
+            s.smap.update(f.i, f.frame_in, f.dmap, f.grid)
+            s.map_ms.append(s.smap.ms)
+            for it in f.items:
+                s.smap.measure(it)
+        else:  # v26.4.9: no image: dead-reckon the pose, read the map there, keep the items' measured places
+            s.smap.advance(f.i, f.frame_in)
+        if s.map_mode and f.keyframe:
             _map_source(
                 f.items,
                 s.tracks,
@@ -1084,7 +1125,7 @@ def worldmap_step(s: RunState, f: FrameState) -> None:
                 continue
             tr.ghost_t0 = f.t if tr.ghost_t0 is None else tr.ghost_t0
             tr.last_t = f.t
-            tr.present_run += 1
+            tr.present_run += f.keyframe  # v26.4.9: counted on keyframes
             f.g.present_run = tr.present_run
             f.items.append(f.g)
         f.corridor_out = s.smap.corridor()
@@ -1139,7 +1180,9 @@ def motion_roles(s: RunState, f: FrameState) -> None:
             and it.closing is not None
             and it.closing - s.roles.get("maxWalkingMps", 2.0) >= s.roles.get("approachingMps", 0.4)
         )
-        if it.clipped:
+        if not f.keyframe:
+            pass  # v26.4.9: the sideways history holds the keyframes' measurements
+        elif it.clipped:
             f.tr.lhist.clear()
         else:
             f.tr.lhist.append(
@@ -1156,7 +1199,7 @@ def motion_roles(s: RunState, f: FrameState) -> None:
         it.cross_mps = _cross_velocity(f.tr.lhist, f.ego_motion, s.roles.get("crossWindowSeconds", 1.0))
         if it.track_motion is not None:  # (source "track") the world track's velocity instead of the image's
             it.lat_vel, it.cross_mps = it.track_motion[1], it.track_motion[2]
-        if s.mover.on and it.group == "moving":
+        if s.mover.on and it.group == "moving" and f.keyframe:
             s.mover.observe(it, f.t)
         if it.group == "static" or it.group == "feature":  # noqa: PLR1714
             it.moving = False
@@ -1242,7 +1285,7 @@ def motion_roles(s: RunState, f: FrameState) -> None:
         # mean of the raw estimates, else the mount / body preset; the plain ground-geometry distance serves until the depth
         # anchor has its first plane fit. The 2-frame confirmation stays the minimum.
         if it.role == "feature" and it.lane_hit and not it.along_path:
-            f.tr.feature_frames += 1  # it crosses the lane: what a surface change may be backed by
+            f.tr.feature_frames += f.keyframe  # it crosses the lane: what a surface change may be backed by
         if (
             it.group == "feature"
             and it.class_name in ("curb", "crosswalk")
@@ -1264,6 +1307,7 @@ def motion_roles(s: RunState, f: FrameState) -> None:
             s.wt_rows,
             {"speedMps": _r(f.ego_speed, 2), "stationary": f.stationary},
             s.roles,
+            count_age=f.keyframe,
         )
 
 
@@ -1298,6 +1342,14 @@ def speech_passing(s: RunState, f: FrameState) -> None:
 def tracking_confirm(s: RunState, f: FrameState) -> None:
     # confirmation: how many consecutive analysed frames each track has held its role
     f.seen_tracks = set()
+    if not f.keyframe:
+        # v26.4.9: confirmation counts keyframes: a propagated item holds its track's count (a changed role starts again)
+        for it in f.items:
+            f.tr = s.tracks[it.track_id]
+            it.role_run = f.tr.role_run if f.tr.role == it.role else 1
+            it.prox_run = f.tr.prox_run if it.proximity else 0
+            f.seen_tracks.add(it.track_id)
+        return
     for it in f.items:
         f.tr = s.tracks[it.track_id]
         f.tr.role_run = f.tr.role_run + 1 if f.tr.role == it.role else 1
@@ -1383,13 +1435,14 @@ def worldtracks(s: RunState, f: FrameState) -> None:
                     "bboxH": float(it.bbox[3] - it.bbox[1]) if len(it.bbox) >= 4 else 0.0,  # learned association only
                 }
                 for it in f.items
-                if not (it.lane_part or it.ghost or it.coasting)
+                if f.keyframe and not (it.lane_part or it.ghost or it.coasting)
             ],
             _bottom_distance(
                 s.smap.ob if s.smap is not None else None, s.horizon, s.settings.camera_height_m * f.k, s.gh, s.f
             ),
             _hidden_fn(s.smap.ob if s.smap is not None else None),
             _map_kinds(s) if s.wtracks.head is not None else None,
+            predict_only=not f.keyframe,  # v26.4.9: a missed observation is not an unseen track
         )
         s.wtracks.ms.append((time.perf_counter() - f._t_wt) * 1000.0)
         if s.roles.get("courseSource", "image") == "world":
@@ -1590,6 +1643,7 @@ def output_frame(s: RunState, f: FrameState) -> None:
                 "estimated": {"speed": f.speed_known, "cadence": f.cadence is not None, "stepLength": False},
             },
             "pathChange": bool(f.path_change),
+            **({"keyframe": bool(f.keyframe)} if s.kf_every > 1 else {}),
             **({"depthCorrection": f.dc_rep} if f.dc_rep is not None else {}),
             **({"corridor": f.corridor_out} if s.smap is not None else {}),
             **({"faceEdgeLines": s.smap.fe_lines} if s.smap is not None and s.smap.fe_lines else {}),
@@ -1678,6 +1732,8 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
         s.decision is not None and s.decision.cfg["model"] != "rule"
     ):  # v26.4.8: written only when asked for (0 drift of the doc under rule)
         s.hazards_doc["decisionSettings"] = s.decision.doc()
+    if s.kf_every > 1:  # v26.4.9: only when asked for (0 drift of the doc at the default)
+        s.hazards_doc["settings"]["keyframeEvery"] = s.kf_every
     if s.window is not None:  # absent for full-frame runs (their output is unchanged)
         s.hazards_doc["window"] = dict(s.window)
     return s.hazards_doc, {"version": s.version, "events": s.events}
@@ -1686,8 +1742,27 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
 STAGES: list[Stage] = [
     Stage(
         "surface_region",
-        ("adopted", "config", "grid", "group", "ids", "policy", "prev_group", "region", "surface", "t"),
-        ("adopted", "group", "prev_group", "prev_left", "prev_right", "region"),
+        (
+            "adopted",
+            "config",
+            "grid",
+            "group",
+            "ids",
+            "keyframe",
+            "policy",
+            "prev_group",
+            "region",
+            "surface",
+            "t",
+        ),
+        (
+            "adopted",
+            "group",
+            "prev_group",
+            "prev_left",
+            "prev_right",
+            "region",
+        ),
         "surfaces",
         surface_region,
     ),
@@ -1699,6 +1774,7 @@ STAGES: list[Stage] = [
             "geo_cfg",
             "h_state",
             "horizon",
+            "keyframe",
             "last_estimate_t",
             "prev_left",
             "prev_right",
@@ -1784,7 +1860,17 @@ STAGES: list[Stage] = [
     ),
     Stage(
         "surface_crosswalk",
-        ("config", "crosswalk", "cw_change", "cw_class", "cw_marks", "grid", "stationary", "t"),
+        (
+            "config",
+            "crosswalk",
+            "cw_change",
+            "cw_class",
+            "cw_marks",
+            "grid",
+            "keyframe",
+            "stationary",
+            "t",
+        ),
         ("cw_change",),
         "surfaces",
         surface_crosswalk,
@@ -1816,6 +1902,7 @@ STAGES: list[Stage] = [
             "items",
             "j",
             "k",
+            "keyframe",
             "lane_half",
             "lat_off",
             "lens_all",
@@ -1828,7 +1915,16 @@ STAGES: list[Stage] = [
             "settings",
             "t",
         ),
-        ("a_cells", "a_hz", "a_raw", "dmap", "geo", "items", "j", "k"),
+        (
+            "a_cells",
+            "a_hz",
+            "a_raw",
+            "dmap",
+            "geo",
+            "items",
+            "j",
+            "k",
+        ),
         "geometry",
         detection,
     ),
@@ -1846,6 +1942,7 @@ STAGES: list[Stage] = [
             "horizon",
             "items",
             "k",
+            "keyframe",
             "lat_off",
             "matches",
             "min_span",
@@ -1906,6 +2003,7 @@ STAGES: list[Stage] = [
             "hsig",
             "item_lens",
             "items",
+            "keyframe",
             "lat_off",
             "level",
             "level_prior",
@@ -1955,8 +2053,22 @@ STAGES: list[Stage] = [
     ),
     Stage(
         "tracking_jump",
-        ("d_before", "d_before_t", "items", "jump_cfg", "reset_classes", "t", "tr", "tracks"),
-        ("d_before", "d_before_t", "tr"),
+        (
+            "d_before",
+            "d_before_t",
+            "items",
+            "jump_cfg",
+            "keyframe",
+            "reset_classes",
+            "t",
+            "tr",
+            "tracks",
+        ),
+        (
+            "d_before",
+            "d_before_t",
+            "tr",
+        ),
         "distance",
         tracking_jump,
     ),
@@ -1981,6 +2093,7 @@ STAGES: list[Stage] = [
             "held_t",
             "i",
             "items",
+            "keyframe",
             "last_hard_pan_t",
             "mover",
             "relative",
@@ -2007,6 +2120,16 @@ STAGES: list[Stage] = [
         egostate,
     ),
     Stage(
+        "keyframe_propagate",
+        (
+            "keyframe",
+            "kf_every",
+        ),
+        ("items",),
+        "perception",
+        keyframe_propagate,
+    ),
+    Stage(
         "depthscale_report",
         ("a_now", "anchor", "depth_maps", "depth_scale_out", "ds", "level", "plane", "relative", "settings"),
         ("depth_scale_out",),
@@ -2030,6 +2153,7 @@ STAGES: list[Stage] = [
             "horizon",
             "i",
             "items",
+            "keyframe",
             "map_mode",
             "map_ms",
             "plane",
@@ -2044,9 +2168,24 @@ STAGES: list[Stage] = [
             "tracks",
             "wtracks",
         ),
-        ("corridor_out", "frame_in", "g", "seen_now"),
+        (
+            "corridor_out",
+            "frame_in",
+            "g",
+            "seen_now",
+        ),
         "source",
         worldmap_step,
+    ),
+    Stage(
+        "keyframe_hold",
+        (
+            "keyframe",
+            "kf_every",
+        ),
+        (),
+        "perception",
+        keyframe_hold,
     ),
     Stage(
         "tracking_coast",
@@ -2070,6 +2209,7 @@ STAGES: list[Stage] = [
             "gh",
             "heading",
             "items",
+            "keyframe",
             "labels",
             "lane_half",
             "mover",
@@ -2098,7 +2238,16 @@ STAGES: list[Stage] = [
             "wt_course",
             "wt_rows",
         ),
-        ("along", "base", "c_rate", "span", "tau", "tr", "valid", "weak_lost"),
+        (
+            "along",
+            "base",
+            "c_rate",
+            "span",
+            "tau",
+            "tr",
+            "valid",
+            "weak_lost",
+        ),
         "roles",
         motion_roles,
     ),
@@ -2118,8 +2267,20 @@ STAGES: list[Stage] = [
     ),
     Stage(
         "tracking_confirm",
-        ("coast", "items", "seen_tracks", "t", "tr", "tracks", "world"),
-        ("seen_tracks", "tr"),
+        (
+            "coast",
+            "items",
+            "keyframe",
+            "seen_tracks",
+            "t",
+            "tr",
+            "tracks",
+            "world",
+        ),
+        (
+            "seen_tracks",
+            "tr",
+        ),
         None,
         tracking_confirm,
     ),
@@ -2168,6 +2329,7 @@ STAGES: list[Stage] = [
             "horizon",
             "items",
             "k",
+            "keyframe",
             "map_mode",
             "policy",
             "roles",
@@ -2178,7 +2340,12 @@ STAGES: list[Stage] = [
             "wt_out",
             "wtracks",
         ),
-        ("_t_wt", "wt_course", "wt_out", "wt_rows"),
+        (
+            "_t_wt",
+            "wt_course",
+            "wt_out",
+            "wt_rows",
+        ),
         "worldTracks",
         worldtracks,
     ),
@@ -2307,6 +2474,8 @@ STAGES: list[Stage] = [
             "horizon",
             "i",
             "items",
+            "keyframe",
+            "kf_every",
             "lane_half",
             "path_change",
             "plane",

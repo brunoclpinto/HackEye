@@ -50,7 +50,11 @@ def worldmap_pass(run_id: str, cid: str | None = None, job: Any = None) -> dict[
     if job is not None:  # v26.2.10: 0.4-1.0 of the job's progress; raises when cancelled
         total = len(grids)
         hook = lambda i, wm, obs, cls: job.report(0.4 + 0.6 * (i + 1) / max(total, 1))  # noqa: E731
-    arrays = worldmap.build(grids, times, doc["classNames"], hazards, ccfg, cfg, depth, hook=hook)
+    keyframes = None  # v26.4.9: a run inferred on keyframes only holds copies between them: the map skips those frames
+    if int(doc["request"].get("keyframeEvery", 1)) > 1:
+        keyframes = [bool(fr.get("keyframe", True)) for fr in hazards["frames"]]
+    extra: dict[str, Any] = {} if keyframes is None else {"keyframes": keyframes}
+    arrays = worldmap.build(grids, times, doc["classNames"], hazards, ccfg, cfg, depth, hook=hook, **extra)
     elapsed = round(time.perf_counter() - t0, 3)
     tmp = cdir / "worldmap.tmp.npz"
     np.savez_compressed(tmp, **arrays)

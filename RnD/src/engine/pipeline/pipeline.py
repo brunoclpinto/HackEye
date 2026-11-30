@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from engine.pipeline import keyframe
 from engine.pipeline.stages import STAGES, Stage, finish, setup
 from engine.pipeline.state import FrameState
 
@@ -67,6 +68,7 @@ class Pipeline:
             f.dt = max(0.0, f.t - s.prev_t)
             s.prev_t = f.t
             f.grid = s.grids[i]
+            f.keyframe = keyframe.is_keyframe(s, i)  # v26.4.9: always True at keyframeEvery 1
 
             for st in self.stages:
                 st.fn(s, f)

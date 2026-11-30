@@ -96,3 +96,29 @@ def test_save_and_load_weights(tmp_path: Path) -> None:
         b, db = s2(x)
     assert torch.equal(a, b)
     assert torch.equal(da, db)
+
+
+def test_narrow_base_and_slice_init() -> None:
+    wide = model.make_tiny_base(NC)
+    narrow = model.make_narrow_base(wide, 0.125)
+    n_wide = sum(p.numel() for p in wide.parameters())
+    n_narrow = sum(p.numel() for p in narrow.parameters())
+    assert n_narrow < n_wide
+    copied, total = model.slice_init(narrow, wide.state_dict())
+    assert 0 < copied <= total
+    k = next(k for k, v in narrow.state_dict().items() if v.ndim == 4)
+    w = wide.state_dict()[k]
+    assert torch.equal(narrow.state_dict()[k], w[tuple(slice(0, n) for n in narrow.state_dict()[k].shape)])
+    with torch.no_grad():
+        seg = narrow.eval()(torch.rand(1, 3, 64, 96))
+    assert seg.shape[1] == NC
+
+
+def test_narrow_student_roundtrip(tmp_path: Path) -> None:
+    s = model.Student(model.make_narrow_base(model.make_tiny_base(NC), 0.25), depth_width=16).eval()
+    path = str(tmp_path / "n.pt")
+    model.save_weights(s, path, {"baseWidth": 0.25})
+    s2 = model.load_student(path, model.make_tiny_base(NC)).eval()
+    x = torch.rand(1, 3, 64, 96)
+    with torch.no_grad():
+        assert torch.equal(s(x)[0], s2(x)[0])

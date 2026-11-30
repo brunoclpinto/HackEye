@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from engine.pipeline import keyframe
 from engine.pipeline.stages import STAGES, finish, setup
 from engine.pipeline.state import FrameState
 
@@ -67,6 +68,7 @@ def run_collision(
         f.dt = max(0.0, f.t - s.prev_t)
         s.prev_t = f.t
         f.grid = s.grids[i]
+        f.keyframe = keyframe.is_keyframe(s, i)  # v26.4.9: always True at keyframeEvery 1
 
         for st in STAGES:
             st.fn(s, f)

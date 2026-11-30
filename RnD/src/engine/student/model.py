@@ -19,7 +19,16 @@ import torch
 from torch import nn
 from torch.nn import functional
 
-__all__ = ["DepthHead", "Student", "load_base", "load_student", "make_tiny_base", "save_weights"]
+__all__ = [
+    "DepthHead",
+    "Student",
+    "load_base",
+    "load_student",
+    "make_narrow_base",
+    "make_tiny_base",
+    "save_weights",
+    "slice_init",
+]
 
 P2_LAYER = 2  # stride-4 feature of the yolo26 semantic backbone (C3k2 after the second stride-2 conv)
 MIN_RANGE_M = 0.05
@@ -42,6 +51,36 @@ def make_tiny_base(nc: int = 5) -> nn.Module:
 
     net: Any = SemanticSegmentationModel("yolo26n-sem.yaml", nc=nc, verbose=False)  # type: ignore[no-untyped-call]
     return cast("nn.Module", net.float().eval())
+
+
+def make_narrow_base(base: nn.Module, width: float, depth: float | None = None) -> nn.Module:
+    """A randomly initialised semantic model with the architecture of ``base`` but another width multiplier (v26.4.9).
+
+    ``base`` keeps its yaml (``base.yaml``, scale ``m``); the scale's width becomes ``width`` (1.0 = the release's
+    channels, 0.625 = 64 -> 40 base channels), the depth multiplier stays unless ``depth`` is given."""
+    from ultralytics.nn.tasks import SemanticSegmentationModel
+
+    cfg: Any = copy.deepcopy(cast("Any", base).yaml)
+    scale = cfg["scale"]
+    d, _w, mx = cfg["scales"][scale]
+    cfg["scales"][scale] = [d if depth is None else depth, width, mx]
+    net: Any = SemanticSegmentationModel(cfg, ch=3, nc=int(cfg["nc"]), verbose=False)  # type: ignore[no-untyped-call]
+    return cast("nn.Module", net.float().eval())
+
+
+def slice_init(narrow: nn.Module, wide: dict[str, torch.Tensor]) -> tuple[int, int]:
+    """Copy the leading slice of every tensor of ``wide`` (a state dict) into ``narrow`` where the names match and every
+    dimension of the target fits inside the source; returns ``(copied, total)`` tensors. Equal shapes copy whole."""
+    own = narrow.state_dict()
+    copied = 0
+    for k, v in own.items():
+        src = wide.get(k)
+        if src is None or src.ndim != v.ndim or any(a > b for a, b in zip(v.shape, src.shape, strict=True)):
+            continue
+        v.copy_(src[tuple(slice(0, n) for n in v.shape)])
+        copied += 1
+    narrow.load_state_dict(own)
+    return copied, len(own)
 
 
 def _conv(c_in: int, c_out: int, k: int) -> nn.Sequential:
@@ -151,13 +190,17 @@ class Student(nn.Module):
 
 
 def save_weights(student: Student, path: str, extra: dict[str, Any] | None = None) -> None:
-    """Weights-only checkpoint ``{"state": state_dict, "depthWidth": ..., **extra}``."""
+    """Weights-only checkpoint ``{"state": state_dict, "depthWidth": ..., **extra}``.
+
+    ``baseWidth`` / ``baseDepth`` in ``extra`` mark a narrowed student (see ``make_narrow_base``)."""
     torch.save({"state": student.state_dict(), "depthWidth": student.depth_head.width, **(extra or {})}, path)
 
 
 def load_student(path: str, base: nn.Module, map_location: str = "cpu") -> Student:
     """A ``Student`` built on ``base`` (same architecture as the one trained) with the weights of ``path``."""
     ck = torch.load(path, map_location=map_location, weights_only=False)
+    if ck.get("baseWidth") is not None:  # a narrowed student (v26.4.9): same yaml as ``base``, another width
+        base = make_narrow_base(base, float(ck["baseWidth"]), ck.get("baseDepth"))
     student = Student(base, int(ck.get("depthWidth", 64)))
     student.load_state_dict(ck["state"])
     return student

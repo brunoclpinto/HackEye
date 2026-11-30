@@ -82,12 +82,14 @@ def apply_decision(
     wrows: dict[int, dict[str, Any]] | None,
     ego: dict[str, Any],
     roles: dict[str, Any] | None = None,
+    count_age: bool = True,
 ) -> int:
     """(v26.4.8) The learned head decides ``collision`` and ``speak`` of every danger item (the role and the
     urgency stay the rules'). The features are those of the rows (``engine.decision.item_features``): the item's
     hazards entry, the frame's ``ego`` dict (``speedMps`` rounded as in the output, ``stationary``), the item's
     world track of the previous frame (``wrows``, by image track id) and the number of frames its track was in the
-    output before. Returns the number of items decided."""
+    output before (``count_age`` False on a v26.4.9 non-keyframe: the age counts keyframes).
+    Returns the number of items decided."""
     sel = [it for it in items if it.role == "danger"]
     ages = [dec.seen.get(it.track_id, 0) for it in sel]
     n = 0
@@ -103,6 +105,6 @@ def apply_decision(
             it.collision, it.speak = b, sp
         n = len(sel)
     for it in items:
-        if it.track_id >= 0:
+        if count_age and it.track_id >= 0:
             dec.seen[it.track_id] = dec.seen.get(it.track_id, 0) + 1
     return n

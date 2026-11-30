@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
+from torch.nn import functional  # noqa: E402
 from torch.utils.data import DataLoader  # noqa: E402
 
 from engine.student import data, labels, losses, model  # noqa: E402
@@ -41,6 +42,29 @@ def band_weight_map(rng: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
     return w[idx]
 
 
+def parse_size(spec: str) -> tuple[int, int] | None:
+    """``"1024x576"`` -> ``(1024, 576)`` (the landscape input of a lower-resolution student; ``""`` = the dataset's own)."""
+    if not spec:
+        return None
+    w, h = (int(v) for v in spec.lower().split("x"))
+    return w, h
+
+
+def to_student_size(
+    img: torch.Tensor, rng: torch.Tensor, seg_gt: torch.Tensor, size: tuple[int, int] | None
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Resample a native batch to the student's input: the image with area interpolation, the 1/4-grid targets (range, curated
+    mask) nearest onto the new 1/4 grid. ``size`` is the landscape ``(w, h)``; a portrait batch is transposed. No-op for None."""
+    if size is None:
+        return img, rng, seg_gt
+    w, h = size if img.shape[-1] >= img.shape[-2] else (size[1], size[0])
+    img = functional.interpolate(img, size=(h, w), mode="area")
+    grid = (h // 4, w // 4)
+    rng = functional.interpolate(rng, size=grid, mode="nearest")
+    seg_gt = functional.interpolate(seg_gt[:, None].float(), size=grid, mode="nearest")[:, 0].long()
+    return img, rng, seg_gt
+
+
 def train(args: argparse.Namespace, base_factory: Any = None) -> dict[str, Any]:
     torch.manual_seed(args.seed)
     dev = torch.device(args.device)
@@ -51,7 +75,15 @@ def train(args: argparse.Namespace, base_factory: Any = None) -> dict[str, Any]:
     meta = ds.meta
     bw = torch.tensor(meta["bandWeights"], dtype=torch.float32, device=dev)
     make = base_factory or (lambda: model.load_base(args.teacher))
-    student = model.Student(make(), args.depth_width).to(dev)
+    base = make()
+    if args.base_width != 1.0:  # a narrowed student (v26.4.9): same architecture, another width multiplier
+        base = model.make_narrow_base(base, args.base_width)
+    student = model.Student(base, args.depth_width).to(dev)
+    if args.init:
+        ck0 = torch.load(args.init, map_location="cpu", weights_only=False)
+        got, tot = model.slice_init(student, ck0["state"])
+        print(f"init from {args.init}: {got}/{tot} tensors", flush=True)
+    size = parse_size(args.size)
     teacher = make().to(dev).eval()
     for p in teacher.parameters():
         p.requires_grad_(False)
@@ -104,8 +136,9 @@ def train(args: argparse.Namespace, base_factory: Any = None) -> dict[str, Any]:
                 img = (img + torch.empty_like(k).uniform_(-1, 1) * args.jitter * 0.5).clamp(0, 1)
             rng = batch["range"].to(dev)
             seg_gt = batch["seg"].to(dev)
+            img_s, rng, seg_gt = to_student_size(img, rng, seg_gt, size)
             with amp:
-                seg, depth = student(img)
+                seg, depth = student(img_s)
                 parts: dict[str, torch.Tensor] = {}
                 valid = rng > 0
                 parts["depth"] = args.depth_weight * losses.depth_loss(
@@ -113,7 +146,9 @@ def train(args: argparse.Namespace, base_factory: Any = None) -> dict[str, Any]:
                 )
                 if not frozen:
                     with torch.no_grad():
-                        t_seg = teacher(img)
+                        t_seg = teacher(img)  # the teacher sees the native frame; its logits go onto the student's grid
+                    if t_seg.shape[-2:] != seg.shape[-2:]:
+                        t_seg = functional.interpolate(t_seg.float(), size=seg.shape[-2:], mode="bilinear", align_corners=False)
                     parts["distill"] = args.seg_weight * losses.seg_distill_loss(seg, t_seg)
                     parts["gt"] = args.gt_weight * losses.seg_gt_loss(seg, seg_gt)
                 loss = sum(parts.values())
@@ -143,12 +178,14 @@ def train(args: argparse.Namespace, base_factory: Any = None) -> dict[str, Any]:
             if step % args.log_every == 0 or step == total:
                 print(json.dumps(rec), flush=True)
             if step % args.save_every == 0:
-                save_last(last, student, opt, step, sampler.epoch)
+                save_last(last, student, opt, step, sampler.epoch, args.base_width)
         else:
             if step >= total:
                 done = True
-    save_last(last, student, opt, step, sampler.epoch)
-    model.save_weights(student, str(out / "weights.pt"), {"teacher": args.teacher, "step": step})
+    save_last(last, student, opt, step, sampler.epoch, args.base_width)
+    model.save_weights(student, str(out / "weights.pt"), {
+        "teacher": args.teacher, "step": step, "baseWidth": args.base_width if args.base_width != 1.0 else None,
+        "inputSize": list(size) if size else None})
     peak = torch.cuda.max_memory_allocated() / 2**30 if dev.type == "cuda" else 0.0
     steady = step_times[2:] or step_times
     summary = {"steps": step, "secPerStep": round(float(np.mean(steady)), 3), "peakVramGiB": round(peak, 2), "out": str(out)}
@@ -156,10 +193,13 @@ def train(args: argparse.Namespace, base_factory: Any = None) -> dict[str, Any]:
     return summary
 
 
-def save_last(path: Path, student: model.Student, opt: torch.optim.Optimizer, step: int, epoch: int) -> None:
+def save_last(
+    path: Path, student: model.Student, opt: torch.optim.Optimizer, step: int, epoch: int, args_width: float = 1.0
+) -> None:
     tmp = path.with_suffix(".tmp")
     torch.save({"state": student.state_dict(), "opt": opt.state_dict(), "step": step, "epoch": epoch,
-                "depthWidth": student.depth_head.width}, tmp)
+                "depthWidth": student.depth_head.width,
+                "baseWidth": args_width if args_width != 1.0 else None}, tmp)
     tmp.replace(path)
 
 
@@ -183,6 +223,9 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--warmup", type=int, default=100)
     ap.add_argument("--freeze-epochs", type=int, default=1)
     ap.add_argument("--p-portrait", type=float, default=0.3)
+    ap.add_argument("--base-width", type=float, default=1.0, help="width multiplier of the backbone / neck (1.0 = the release's)")
+    ap.add_argument("--init", default=None, help="student weights to slice-initialise from (leading channels)")
+    ap.add_argument("--size", default="", help="student input WxH (landscape), e.g. 1024x576; data and teacher stay native")
     ap.add_argument("--depth-width", type=int, default=64)
     ap.add_argument("--depth-weight", type=float, default=1.0)
     ap.add_argument("--seg-weight", type=float, default=1.0)
