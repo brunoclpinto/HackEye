@@ -14,12 +14,14 @@ __all__ = [
     "assign_role",
     "course",
     "fast_warning",
+    "image_course",
     "is_static_like",
     "not_approaching",
     "on_collision_course",
     "pole_like",
     "sideways_mps",
     "speed_witness",
+    "world_course",
 ]
 
 
@@ -79,7 +81,24 @@ def sideways_mps(it: Item, roles: dict[str, Any]) -> float:
     return max(-cap, min(cap, v))
 
 
+def world_course(it: Item, roles: dict[str, Any]) -> tuple[float, float, bool] | None:
+    """The world-track course of this item, only when ``roles.courseSource`` is "world" and the item has one
+    (v26.4.7): (seconds to the meeting, signed lateral m at the meeting, onCourse)."""
+    if roles.get("courseSource", "image") != "world":
+        return None
+    return it.wcourse
+
+
 def course(it: Item, roles: dict[str, Any]) -> tuple[float, float] | None:
+    """The course of a mover: from its trusted world track under ``courseSource`` "world" (v26.4.7), else the image
+    course (``image_course``)."""
+    w = world_course(it, roles)
+    if w is not None:
+        return w[0], w[1]
+    return image_course(it, roles)
+
+
+def image_course(it: Item, roles: dict[str, Any]) -> tuple[float, float] | None:
     """(time to meet, lateral position at the meeting) of a measured mover that is closing, else None (v26.1.11, review
     4).
 
@@ -102,7 +121,10 @@ def on_collision_course(it: Item, roles: dict[str, Any]) -> bool:
         Collision course iff the lateral position at the meeting is within ``beepLateralM`` (0.9 m: lane half-width 0.6
         plus the body) and the meeting is not further off than ``courseMaxSeconds`` (a far, slow closing would
         extrapolate a noisy velocity over a long time)."""
-    m = course(it, roles)
+    w = world_course(it, roles)
+    if w is not None:  # v26.4.7: the world track's own path test (``onCourse``) plus the same time and lateral limits
+        return w[2] and w[0] <= roles.get("courseMaxSeconds", 8.0) and abs(w[1]) <= roles.get("beepLateralM", 0.9)
+    m = image_course(it, roles)
     return m is not None and m[0] <= roles.get("courseMaxSeconds", 8.0) and abs(m[1]) <= roles.get("beepLateralM", 0.9)
 
 
@@ -115,7 +137,7 @@ def fast_warning(it: Item, roles: dict[str, Any]) -> bool:
         No step limit: it is about to reach us within ``fastWarnSeconds`` (distance / closing) and be inside the walking
         zone (``movingLaneHalfWidthM``) at that moment, up to ``fastWarnMaxM``. A cyclist passing at arm's length
         (1.9 m) counts as near; whether it also beeps is ``on_collision_course``."""
-    m = course(it, roles)
+    m = image_course(it, roles)  # v26.4.7: unchanged, always the image course
     return (
         m is not None
         and not it.receding
@@ -135,6 +157,8 @@ def assign_role(
 ) -> None:
     danger_steps, final_steps = roles["dangerSteps"], roles["finalSteps"]
     it.role, it.urgency, it.collision, it.summary_ok, it.proximity = "none", "none", False, False, False
+    if it.group == "moving" and roles.get("courseSource", "image") == "world":
+        it.course_src = "world" if it.wcourse is not None else "image"
     big_enough = it.area_m2 >= roles.get("minObstacleAreaM2", 0.0)  # a 15 px blip 4 m away is segmentation noise
     if is_static_like(it):
         # v26.1.11 (review 4, 39.0 s): a vehicle whose motion is not measured yet (a new track: a moving car

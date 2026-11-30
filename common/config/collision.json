@@ -115,6 +115,7 @@
     "featureMinLaneCover": 0.2,
     "alongPathRatio": 0.5,
     "staticSource": "map",
+    "courseSource": "image",
     "mapMinConf": 0.7, "mapFootprintRadiusM": 0.3,
     "mapImageFallback": true, "insideSolid": {"mode": "snap", "solidDepthM": 0.8, "minRayCells": 3}, "mapJudgedClasses": ["building", "barrier", "barrier wall", "barrier fence", "barrier guard-rail", "nature vegetation"],
     "mapGhostMinConf": 0.3, "mapGhostSeconds": 2.0, "mapGhostNearM": 2.0,

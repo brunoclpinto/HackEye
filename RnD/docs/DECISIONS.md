@@ -1854,3 +1854,55 @@ Val (Chest-0003 + Head-0005) improves in every band: object IoU 0.315 → 0.503,
 4. The weights were trained on v26.4.5 runs (M-1280 + DA2, 736p); retrain (`tools/tracking/{kinds,dataset,train}.py`) after any detector or depth change.
 
 **Verification.** `tools/check.sh --full`: 2095 passed, 6 skipped, 2 xfailed. E2E 110/110.
+
+## v26.4.7 — collision on predicted paths: course labels from the offline tracks, a selectable world-track course source; gate fails, `image` stays (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 5; plan [`plans/v26.4.7.md`](plans/v26.4.7.md); started 2026-11-30 under the user's standing rule "continue automatically"; `RnD/` + `common/config/` only; collision v26.2.14, `image` 0 drift)
+
+**Why.** A mover beep today comes from the image course (`roles.on_collision_course`: distance / closing speed, lateral + sideways speed × that time). The world tracks compute the same test in the world frame (`cpaM`, `ttcS`, `onCourse`) and nothing read it. The offline tracks of v26.4.6 give each mover's real future path, so whether a mover truly comes within 0.9 m of the user within 8 s can now be labelled.
+
+**What was built:**
+- **Course labels** (W1, `engine.tracking.course`): per mover object and frame, the closest approach of its smoothed path to the user's real path (reference pose) over 8 s; `course` = ≤ `beepLateralM` (0.9 m); `straightCourse` against the user walking straight on (what the rule assumes). Frames whose 8 s horizon is not covered are censored. Episodes = runs of true frames.
+- **`tools/tracking/course_eval.py`** (W1): per-frame P / R / F1, episode hit, latency and warning time, false decision runs per minute, per band; for the pass's `collision` flag and the world tracks' `onCourse`. `extract_obs.py` gained additive keys (`hCollision`, `wOnCourse`, ...).
+- **`roles.courseSource`** `image` (default) | `world` (W2): for a mover with a **trusted** world track, `course()` reads the previous frame's world track (time = `ttcS` or `cpaS`, signed `cpaM`, `onCourse`; the world-track step runs after roles, so one frame late, 0.17 s at 6 fps); otherwise the image course. `fast_warning` unchanged. In `world` mode each mover hazard carries `courseSource`.
+- **`tools/tracking/course_fixtures.py`** (Opus): the review fixtures under the arms. `tools/collision_score.py` was broken since the v26.3.0 split (`tests/engine` shadowed `src/engine`); fixed by importing `engine` first.
+
+**The A/B** (fresh v26.4.7 runs, M-1280 + DA2, 736p, 6 fps; I = c1 `image`, W = c2 `world` under `rule` tracks, WL = c3 `world` under `learned` tracks; the pass's beep decision against the real course labels; Chest-center-0004 0-454 s, 21 true episodes):
+
+| Arm | P / R / F1 per frame | Episodes hit | False beep runs per min | Speech / beeps |
+|---|---|---|---|---|
+| I | 0.53 / 0.07 / 0.13 | 6 / 21 | 0.53 | 83 / 174 |
+| W | 0.53 / 0.07 / 0.13 | 6 / 21 | 0.53 | 83 / 174 (events byte-identical to I) |
+| WL | 0.33 / 0.03 / 0.06 | 4 / 21 | 0.40 | 82 / 173 |
+| (world `onCourse` itself, rule tracks) | 0.50 / 0.28 / 0.36 | 11 / 21 | 5.2 | — |
+
+Head-center-0001 has no true real-course episode (0 frames): I and W 0.34 false runs per min, WL 0. On the review fixtures (11 reviewed windows) all three arms give the same output: 290 collision beeps, 170 of 308 correct ticks kept, 3 of 67 wrong ones still said.
+
+**Gate (set before the A/B): fails for W and WL.** W equals I (F1 +0.00, not +0.05): in the pass the world course is used for 30 % of mover hazards (3,443 of 11,390 on Chest-0004) but sets `collision` only 8 times, and those beeps coincide with the image ones. Mover beeps are decided mostly by the distance rules (`dangerSteps`, `movingDangerSteps`), not the course test. WL loses two episodes. `roles.courseSource` ships selectable, the default stays `image`.
+
+**What it says.** The world tracks' own `onCourse` finds almost twice the true episodes of today's beeps (11 vs 6 of 21) but with ten times the false runs (5.2 vs 0.53 per min); trusted-only cuts the false runs to 0.12 per min and the hits to 7. The course question is decided where the beep is made, in `assign_role`, and swapping only the course test does not reach it. Stage 6 (the decision head) is where these signals (image course, world `onCourse` / `cpaM` / `ttcS`, trusted, distance, steps) become features of one learned decision, scored against these labels and the reviews.
+
+**Known issues:**
+1. **Few true episodes.** 21 on Chest-0004, none on Head-0001 and none on val (real truth); the straight truth has 43 / 2. The gate's per-clip recall and F1 are not evaluable on Head-0001; there only false beeps and fixtures applied.
+2. **Fixtures do not discriminate.** The 11 reviewed windows produce no trusted moving world track that changes a decision (identical output in all arms); the course source cannot be judged on them.
+3. **Short flickers.** About 79 % of world tracks match no label object and are not scored either way, so world false-beep rates are understated.
+4. One frame of latency in `world` mode (stage order roles → world tracks), documented, not reordered.
+
+**User answer, 2026-11-30: Chest-center-0004's mount height is about 1.20 m.**
+- **The body model assumed 1.28 m** (chest `heightRatio` 0.72 × 1.78 m). The real mount is about 6 % lower, so that clip's metres were about 7 % long, not 25 % short.
+- **The "scale doubt" of v26.4.3 is settled the other way.** The gait check's implied 1.61 m (v26.4.3 issue 3) is wrong for this clip. The 1.33× disagreement of the student and the GPS ratio is not a mount-height error, and the v26.4.5 Chest-0004 collapse cannot be explained by scale.
+- **Actions:**
+  - the recording's Lab settings now carry `cameraHeightM: 1.20`; they survive wipes, so every new run of the clip uses it;
+  - its reference is rebuilt at 1.20 m; the 1.28 m build is kept in `~/media/hackeye/reference-old/Chest-center-0004-h1.28/`;
+  - v26.4.8 S0 rebuilds the Chest-0004 track labels from the new reference.
+- **Global ratio unchanged.** The chest `heightRatio` stays 0.72 until more mounts are measured; one clip is not enough to move the body model.
+- **The rebuild at 1.20 m** (fresh run, same clip 0-454 s):
+
+  | Build | Path | GPS ratio | Lab pose error per 10 s | Lab speed ratio |
+  |---|---|---|---|---|
+  | 1.28 m | 470.6 m | 1.33 | 2.70 m | 0.81 |
+  | 1.20 m | 441.3 m | 1.23 | 1.96 m | 0.87 |
+
+  The GPS and the Lab's own pose both move closer. The reference's gait self-check now flags the clip: step 0.61 m against 0.82 m expected, ratio 0.75 (`ok` false). The gait model, not the mount, is what misreads this walk.
+- **Gotcha:** `tools/reference_batch.sh` reuses an existing Lab run with the same request, and the reference reads that run's c1. A changed recording setting only reaches the reference through a fresh run, so the run directory has to go first. The Lab has no run-delete route; the folder was removed by hand.
+- **Not redone at 1.20 m:** the v26.4.7 numbers above (and those of v26.4.5 / v26.4.6) use 1.28 m. v26.4.8 is the first version measured at 1.20 m.
+
+**Verification.** `tools/check.sh --full`: passes (2 pinned `Item` field tests updated for `wcourse` / `course_src`). E2E 110/110.

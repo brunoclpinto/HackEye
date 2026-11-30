@@ -16,6 +16,8 @@ npz layout, F frames, H hazard rows, W world-track rows (rows are flat, ordered 
   world tracks (the ``rule`` tracker's output): ``wFrame`` int32, ``wId`` / ``wClass`` / ``wFamily`` / ``wGroup`` / ``wState`` U,
           ``wImageTracks`` U ("1390,1332"), ``wTrack`` int32 (-1 = none), ``wX`` ``wY`` ``wVx`` ``wVy`` ``wFwd`` ``wRight``
           ``wSigma`` ``wInnov`` ``wSpeed`` float32 (NaN = None), ``wFlags`` uint8 (bit 0 staticLike, bit 1 trusted, bit 2 promoted)
+  v26.4.7, additive (files written before it lack them): ``hCollision`` int8 (the pass's collision flag), ``hUrgency`` U, ``hClosing`` /
+          ``hLatVel`` float32 (m/s, NaN = None); ``wOnCourse`` int8, ``wCpaM`` / ``wCpaS`` / ``wTtcS`` float32 (NaN = None)
   ``meta``: JSON string (recording, runId, cid, collision version, mount, source size, settings, worldTracksSettings, counts)
 """
 
@@ -80,6 +82,11 @@ def extract_doc(doc: dict[str, Any], pose: np.ndarray, pose_t: np.ndarray) -> di
     hn: dict[str, list[float]] = {k: [] for k in ("hBearingDeg", "hDistance", "hLateral", "hDepth")}
     hb: list[list[float]] = []
     hf: list[int] = []
+    hc: list[int] = []  # v26.4.7: the pass's collision flag
+    hu: list[str] = []
+    hx: list[list[float]] = []  # closing, latVel (m/s)
+    wc: list[int] = []  # v26.4.7: onCourse
+    wx: list[list[float]] = []  # cpaM, cpaS, ttcS
     wz: dict[str, list[Any]] = {k: [] for k in ("wFrame", "wId", "wClass", "wFamily", "wGroup", "wState", "wImageTracks", "wTrack")}
     wn: dict[str, list[float]] = {k: [] for k in ("wX", "wY", "wVx", "wVy", "wFwd", "wRight", "wSigma", "wInnov", "wSpeed")}
     wf: list[int] = []
@@ -99,6 +106,9 @@ def extract_doc(doc: dict[str, Any], pose: np.ndarray, pose_t: np.ndarray) -> di
             hn["hDistance"].append(_f(h.get("distanceM")))
             hn["hLateral"].append(_f(h.get("lateralM")))
             hn["hDepth"].append(_f(h.get("depthM")))
+            hc.append(int(bool(h.get("collision"))))
+            hu.append(h.get("urgency") or "")
+            hx.append([_f(h.get("closingMps")), _f(h.get("latVelMps"))])
             hb.append([_f(v) for v in (h.get("bbox") or [None] * 4)])
             hf.append(int(bool(h.get("coasting"))) | int(bool(h.get("ghost"))) << 1 | int(bool(h.get("lanePart"))) << 2)
         for w in fr.get("worldTracks") or []:
@@ -128,6 +138,8 @@ def extract_doc(doc: dict[str, Any], pose: np.ndarray, pose_t: np.ndarray) -> di
                 wp.append([[float(q["fwd"]) - float(w["fwd"]), float(q["right"]) - float(w["right"])] for q in pp])
             else:
                 wp.append([[nan, nan]] * 3)
+            wc.append(int(bool(w.get("onCourse"))))
+            wx.append([_f(w.get("cpaM")), _f(w.get("cpaS")), _f(w.get("ttcS"))])
             wf.append(
                 int(bool(w.get("staticLike"))) | int(bool(w.get("trusted"))) << 1 | int(bool(w.get("promoted"))) << 2
             )
@@ -140,6 +152,14 @@ def extract_doc(doc: dict[str, Any], pose: np.ndarray, pose_t: np.ndarray) -> di
         out[k] = np.array(v, dtype=np.float32)
     out["hBbox"] = np.array(hb, dtype=np.float32).reshape(-1, 4)
     out["hFlags"] = np.array(hf, dtype=np.uint8)
+    # v26.4.7 (additive; obs-v1 files written before it lack these keys): the pass's collision decision and the world-track course
+    out["hCollision"] = np.array(hc, dtype=np.int8)
+    out["hUrgency"] = np.array(hu, dtype="U12")
+    hxa = np.array(hx, dtype=np.float32).reshape(-1, 2)
+    out["hClosing"], out["hLatVel"] = hxa[:, 0].copy(), hxa[:, 1].copy()
+    out["wOnCourse"] = np.array(wc, dtype=np.int8)
+    wxa = np.array(wx, dtype=np.float32).reshape(-1, 3)
+    out["wCpaM"], out["wCpaS"], out["wTtcS"] = wxa[:, 0].copy(), wxa[:, 1].copy(), wxa[:, 2].copy()
     out["wFrame"] = np.array(wz["wFrame"], dtype=np.int32)
     out["wTrack"] = np.array(wz["wTrack"], dtype=np.int32)
     for k in ("wId", "wClass", "wFamily", "wGroup", "wState", "wImageTracks"):

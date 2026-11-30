@@ -7,7 +7,6 @@ A tick = an annotation with verdict "correct" (speech or beeps); matched when an
 ("exact") or the same words without the numbers ("label": steps / clock may differ)."""
 from __future__ import annotations
 
-import copy
 import json
 import re
 import sys
@@ -15,11 +14,13 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import engine.core.paths  # noqa: E402,F401  (v26.4.7: load src/engine before tests/ shadows it with the tests' engine package)
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 import numpy as np  # noqa: E402
 
 import collision as col  # noqa: E402
-from worldtracks_fixtures import NAMES, FIXTURES  # noqa: E402
+from worldtracks_fixtures import FIXTURES  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 

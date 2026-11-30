@@ -15,9 +15,11 @@ the summary and proximity flags, with the predicates behind it. Imports only the
 | `is_static_like(it)` | static things and vehicles of unknown / stationary motion; people are never static | `collision._is_static_like` |
 | `not_approaching(it, ego_speed_raw)` | a "closing" object whose contact row stays put while we move (end of a line along the path) | `collision._not_approaching` |
 | `sideways_mps(it, roles)` | the sideways velocity if above `lateralVelDeadbandMps`, capped by `lateralVelMaxMps`, else 0 | `collision._sideways_mps` |
-| `course(it, roles)` | `(time to meet, lateral position at the meeting)` of a closing mover, else None | `collision._course` |
-| `on_collision_course(it, roles)` | the meeting is within `courseMaxSeconds` and `beepLateralM` | `collision._on_collision_course` |
-| `fast_warning(it, roles)` | a rider / vehicle reaches us within `fastWarnSeconds` inside `movingLaneHalfWidthM` | `collision._fast_warning` |
+| `course(it, roles)` | `(time to meet, lateral position at the meeting)` of a mover: the trusted world track's under `courseSource` "world" (v26.4.7), else `image_course` | `collision._course` |
+| `image_course(it, roles)` | the image course: closing mover, `distance / closing`, lateral + sideways speed x time, else None (v26.4.7: the old `course` body) | -- |
+| `world_course(it, roles)` | `it.wcourse` when `courseSource` is "world", else None (v26.4.7) | -- |
+| `on_collision_course(it, roles)` | the meeting is within `courseMaxSeconds` and `beepLateralM`; with a world course also its `onCourse` | `collision._on_collision_course` |
+| `fast_warning(it, roles)` (always the image course) | a rider / vehicle reaches us within `fastWarnSeconds` inside `movingLaneHalfWidthM` | `collision._fast_warning` |
 | `assign_role(it, span, roles, lane_half_m, step_length_m, stationary=False)` | writes the role fields (below) | `collision._assign_role` |
 
 ## Inputs / outputs
@@ -33,7 +35,23 @@ the summary and proximity flags, with the predicates behind it. Imports only the
 `contextMaxLateralM`, `contextNearSteps`, `contextNearLateralM`, `movingLaneHalfWidthM`, `beepLateralM`,
 `peopleSpeakMinSteps`, `peopleSpeakLateralM`, `movingDangerSteps`, `proximitySteps`, `proximityLateralM`, `landmarkSteps`,
 `featureSteps`, `featureMinLaneCover`, `lateralVelDeadbandMps`, `lateralVelMaxMps`, `courseMinClosingMps`,
-`courseMaxSeconds`, `fastWarnMaxM`, `fastWarnSeconds`.
+`courseMaxSeconds`, `courseSource`, `fastWarnMaxM`, `fastWarnSeconds`.
+
+## Course source (v26.4.7)
+
+`roles.courseSource` `"image"` (default, byte-identical to before; nothing new in hazards.json) | `"world"`.
+
+- With `"world"`, a mover (`group == "moving"`) with a **trusted** world track carries `Item.wcourse = (seconds, signed lateral m, onCourse)`:
+  seconds = `ttcS`, else `cpaS`; lateral = `cpaM` signed by the side the item is on (`right`, else the sign of `relHeadingDeg`);
+  `onCourse` as the world track computed it (constant velocity under `worldTracks.model` `rule`, `predPath` under `learned`).
+  The beep (`on_collision_course`) needs `onCourse` and seconds <= `courseMaxSeconds` and |lateral| <= `beepLateralM`.
+- **Stage order:** `motion_roles` (this model) runs BEFORE the `worldtracks` stage in the same frame, and stages are not reordered.
+  So `wcourse` is the **previous frame's** world track: `worldtracks` stores `s.wt_course` (`pipeline.glue.world_courses`, keyed by
+  image track id), `motion_roles` copies it onto each item before `assign_role`. One frame (about 0.17 s at 6 fps) late.
+- Without a trusted track (or with `worldTracks` off, or on the first frame) `wcourse` is None and the item keeps the image course.
+  `fast_warning` is unchanged (always the image course).
+- `assign_role` writes `Item.course_src` (`"world"` when `wcourse` was used, `"image"` for the fallback) for movers in world mode only;
+  hazards.json then carries `courseSource` on those hazards. `roles` does not import `worldtracks`: the pipeline glue passes the fields.
 
 ## Invariants
 

@@ -99,6 +99,8 @@ ITEM_FIELDS: list[str] = [
     "jumped",
     "full_ref",
     "pred_v",
+    "wcourse",
+    "course_src",
     "followed",
     "own",
     "own_ok",
@@ -240,6 +242,8 @@ ITEM_DEFAULTS: dict[str, Any] = {
     "jumped": False,
     "full_ref": None,
     "pred_v": None,
+    "wcourse": None,
+    "course_src": "",
     "followed": False,
     "own": None,
     "own_ok": False,
@@ -341,7 +345,7 @@ def test_class_names() -> None:
 def test_item_field_order() -> None:
     types = _types()
     names = [f.name for f in dataclasses.fields(types.Item)]
-    assert len(names) == 90
+    assert len(names) == 92
     assert names == ITEM_FIELDS
 
 

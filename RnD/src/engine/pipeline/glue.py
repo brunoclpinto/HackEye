@@ -55,3 +55,20 @@ def predict_velocities(items: list[Item], wtracks: Any, t: float, theta: float, 
         if e is None or e["static"] or math.hypot(e["vx"], e["vy"]) > top:
             continue
         it.pred_v = ego_frame((0.0, 0.0, math.degrees(theta)), e["vx"], e["vy"])
+
+
+def world_courses(rows: list[dict[str, Any]] | None) -> dict[int, tuple[float, float, bool]]:
+    """(v26.4.7, ``roles.courseSource`` "world") The course of every trusted world track in this frame's output, per
+    image track id: (seconds to the meeting = ``ttcS`` or else ``cpaS``, lateral m at the meeting = ``cpaM`` signed by
+    the side the item is on (``right``, else the sign of ``relHeadingDeg``), ``onCourse``). Under
+    ``worldTracks.model`` "learned" the rows carry the learned path's metrics."""
+    out: dict[int, tuple[float, float, bool]] = {}
+    for r in rows or []:
+        if not r.get("trusted") or r.get("cpaM") is None or r.get("cpaS") is None:
+            continue
+        t = r["ttcS"] if r.get("ttcS") is not None else r["cpaS"]
+        side = r.get("right") or r.get("relHeadingDeg") or 0.0
+        lat = -float(r["cpaM"]) if side < 0 else float(r["cpaM"])
+        for tid in r.get("imageTracks") or []:
+            out[int(tid)] = (float(t), lat, bool(r.get("onCourse")))
+    return out

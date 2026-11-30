@@ -145,6 +145,9 @@ from engine.pipeline.glue import (
 from engine.pipeline.glue import (
     predict_velocities as _predict_velocities,
 )
+from engine.pipeline.glue import (
+    world_courses as _world_courses,
+)
 from engine.pipeline.state import FrameState, RunState
 from engine.position import fuse as pos_fuse
 from engine.position import steps as pos_steps
@@ -1101,12 +1104,15 @@ def tracking_coast(s: RunState, f: FrameState) -> None:
 def motion_roles(s: RunState, f: FrameState) -> None:
     # 6-8. steps, parked vs moving, roles
     f.span = None
+    world_course = s.roles.get("courseSource", "image") == "world"
     if f.region is not None:
         f.valid = np.flatnonzero(~np.isnan(f.region.left))
         if f.valid.size:
             f.span = (f.valid.min() / s.gh, (f.valid.max() + 1) / s.gh)
     for it in f.items:
         f.tr = s.tracks[it.track_id]
+        if world_course:  # v26.4.7: the world step runs after this stage, so this is the previous frame's track
+            it.wcourse = (s.wt_course or {}).get(it.track_id) if it.group == "moving" else None
         if it.coasting:
             # v26.2.2: a predicted mover keeps the motion state of its last measurement; only the geometry is new
             it.ego_known, it.ego_settled = f.ego_speed is not None, f.ego_settled
@@ -1369,6 +1375,9 @@ def worldtracks(s: RunState, f: FrameState) -> None:
             _map_kinds(s) if s.wtracks.head is not None else None,
         )
         s.wtracks.ms.append((time.perf_counter() - f._t_wt) * 1000.0)
+        if s.roles.get("courseSource", "image") == "world":
+            # read by motion_roles of the NEXT frame (roles run before this stage)
+            s.wt_course = _world_courses(f.wt_out)
         if s.policy.pred_on and s.world.theta is not None:
             _predict_velocities(f.items, s.wtracks, f.t, math.radians(s.world.theta), s.policy.cfg["predictive"])
 
@@ -2060,6 +2069,7 @@ STAGES: list[Stage] = [
             "under_rows",
             "valid",
             "weak_lost",
+            "wt_course",
         ),
         ("along", "base", "c_rate", "span", "tau", "tr", "valid", "weak_lost"),
         "roles",
@@ -2132,13 +2142,15 @@ STAGES: list[Stage] = [
             "k",
             "map_mode",
             "policy",
+            "roles",
             "settings",
             "smap",
             "t",
             "world",
+            "wt_out",
             "wtracks",
         ),
-        ("_t_wt", "wt_out"),
+        ("_t_wt", "wt_course", "wt_out"),
         "worldTracks",
         worldtracks,
     ),

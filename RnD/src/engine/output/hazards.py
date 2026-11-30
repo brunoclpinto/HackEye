@@ -110,6 +110,7 @@ def hazard_dict(it: Item) -> dict[str, Any]:
         **({"ownMps": list(it.own)} if it.own else {}),
         **({"fromSide": it.from_side} if it.from_side else {}),
         **({"nearPass": True} if it.near_pass else {}),
+        **({"courseSource": it.course_src} if it.course_src else {}),
         **(
             {"distanceSource": it.dist_source, "rawDepthM": _r(it.raw_depth_m, 2), "groundM": _r(it.ground_m, 2)}
             if it.dist_source

@@ -107,6 +107,7 @@ class RunState:
     world: Any = None
     coast: Any = None
     wtracks: Any = None
+    wt_course: Any = None  # v26.4.7: image track id -> (seconds, signed lateral m, onCourse) of the previous frame
     _op: Any = None
     one_pose: Any = None
     fused: Any = None  # v26.4.4: engine.position.fuse output per frame (poseSource fused) or None
