@@ -213,7 +213,8 @@
     "staticVelocityDamping": 0.5, "dampingDirectionalS": 1.0, "dampingDirectionalMinM": 0.15, "dampingDirectionalRatio": 0.6,
     "moverPromoteMps": 0.8, "moverPromoteS": 1.0,
     "missDropS": 1.0, "reviveS": 1.0, "reidOneToOne": true, "classMismatchCost": 2.0,
-    "trustMinS": 0.5, "trustMaxSigmaM": 0.5, "trustMaxSpeedSigmaMps": 0.3
+    "trustMinS": 0.5, "trustMaxSigmaM": 0.5, "trustMaxSpeedSigmaMps": 0.3,
+    "model": "rule", "learnedWeights": "/models/Tracks-HackEye26.4.pt", "assocMinP": 0.0, "assocPreGateChi2": 0.0
   },
   "pathChange": {"headingDeg": 20.0, "sustainSeconds": 2.0, "referenceTauSeconds": 30.0, "onSurfaceChange": false},
   "speech": {

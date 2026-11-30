@@ -231,6 +231,7 @@ from engine.worldmap.staticmap import (
 from engine.worldmap.staticmap import (
     mute_solid as _mute_solid,
 )
+from engine.worldtracks import learned as wt_learned
 from engine.worldtracks import tracks as wt_mod
 
 if TYPE_CHECKING:
@@ -1329,6 +1330,14 @@ def memory(s: RunState, f: FrameState) -> None:
     s.world.link(f.items, s.tracks, f.t)
 
 
+def _map_kinds(s: RunState) -> Any:
+    """The online map of this frame as the learned head reads it (``engine.worldtracks.learned.kind_grid``), None without a map."""
+    sm = s.smap
+    if sm is None or sm.classes is None:
+        return None
+    return wt_learned.kind_grid(sm.wm.kind[sm.classes], sm.cell, (int(sm.ob.oc), int(sm.ob.orow)))
+
+
 def worldtracks(s: RunState, f: FrameState) -> None:
     f.wt_out = None
     if s.wtracks.on:
@@ -1348,6 +1357,7 @@ def worldtracks(s: RunState, f: FrameState) -> None:
                     else it.distance_m,  # map mode: the image measurement, not what the track itself placed
                     "right": it.image_dl[1] if (s.map_mode and it.image_dl) else it.lateral_m,
                     "depth": bool(it.from_depth),
+                    "bboxH": float(it.bbox[3] - it.bbox[1]) if len(it.bbox) >= 4 else 0.0,  # learned association only
                 }
                 for it in f.items
                 if not (it.lane_part or it.ghost or it.coasting)
@@ -1356,6 +1366,7 @@ def worldtracks(s: RunState, f: FrameState) -> None:
                 s.smap.ob if s.smap is not None else None, s.horizon, s.settings.camera_height_m * f.k, s.gh, s.f
             ),
             _hidden_fn(s.smap.ob if s.smap is not None else None),
+            _map_kinds(s) if s.wtracks.head is not None else None,
         )
         s.wtracks.ms.append((time.perf_counter() - f._t_wt) * 1000.0)
         if s.policy.pred_on and s.world.theta is not None:
@@ -1624,6 +1635,14 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
         s.hazards_doc["coast"] = {"episodes": s.coast.episodes}
     if s.wtracks.on:
         s.hazards_doc["worldTracksSettings"] = dict(s.wtracks.cfg)
+        if (
+            s.wtracks.cfg["model"] == "rule"
+        ):  # v26.4.6: the learned-head keys are written only when asked for (0 drift of the doc)
+            for k in wt_mod.LEARNED_KEYS:
+                s.hazards_doc["worldTracksSettings"].pop(k, None)
+        else:  # what actually ran: learned, or the fallback and why
+            s.hazards_doc["worldTracksSettings"]["modelActive"] = s.wtracks.model_active
+            s.hazards_doc["worldTracksSettings"]["fallback"] = s.wtracks.fallback
         LAST_WORLD_TRACKS_MS[:] = s.wtracks.ms
     if s.window is not None:  # absent for full-frame runs (their output is unchanged)
         s.hazards_doc["window"] = dict(s.window)

@@ -22,12 +22,13 @@ N_STEPS = 30
 
 WT_SLOTS: list[str] = [
     "id", "cls", "family", "group", "static", "x", "P", "t", "t0", "last_seen", "tid", "images", "state", "miss",
-    "seen_now", "innov", "seen_s", "ivs", "promoted", "prom_t0", "miss_t0", "dead_t",
+    "seen_now", "innov", "seen_s", "ivs", "promoted", "prom_t0", "miss_t0", "dead_t", "hist", "bbox_h", "last_z",
 ]  # fmt: skip
 
 WORLDTRACKS_ATTRS: list[str] = [
     "cfg", "on", "half", "hfov", "skip", "extended", "dead", "_ctx", "tracks", "link", "next", "prev_pose", "prev_t",
-    "ego_speed", "ms",
+    "ego_speed", "ms", "head", "model_active", "fallback", "collect", "collect_pred", "pose_hist", "turn_dps",
+    "_track_state",
 ]  # fmt: skip
 
 HALF = 0.8999999999999999
@@ -68,6 +69,10 @@ DEFAULT_KEYS: list[str] = [
     "trustMinS",
     "trustMaxSigmaM",
     "trustMaxSpeedSigmaMps",
+    "model",
+    "learnedWeights",
+    "assocMinP",
+    "assocPreGateChi2",
 ]
 ROT: dict[float, list[list[float]]] = {
     0.0: [[0.0, 1.0], [1.0, -0.0]],

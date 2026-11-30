@@ -1816,3 +1816,41 @@ Val (Chest-0003 + Head-0005) improves in every band: object IoU 0.315 → 0.503,
 5. **E2E flake:** `test_queued_phrase_does_not_trigger_watchdog_or_cancel` (speech stub timing) failed once in the full E2E run while the machine was loaded (check suite + training); it passes alone (110/110). The speech code is untouched by this version.
 
 **Verification.** `tools/check.sh --full` on the commit (clean worktree): 2060 passed, 6 skipped, 2 xfailed. E2E 110/110 (one rerun, item 5).
+
+## v26.4.6 — tracking + prediction head: world tracks scored against smoothed offline tracks, a learned association and path predictor; selectable, gate fails (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 4; plan [`plans/v26.4.6.md`](plans/v26.4.6.md); started 2026-11-30 under the user's standing rule "continue automatically"; `RnD/` + `common/config/` only; collision v26.2.14 unchanged, `rule` 0 drift)
+
+**Why.** Stage 4's gate is identity and path error of the world tracks against smoothed offline tracks. Until now they had only self-consistency scores (`innovM`, static speed). Stage 0's non-causal pose lets every observation of a clip be placed in one frame and linked with hindsight.
+
+**What was built:**
+- **Observations** (W1, `tools/tracking/extract_obs.py`): the hazards and world tracks of the 19 v26.4.5 Lab runs, saved before the bump (`~/media/hackeye/tracking/obs-v1/`, 59 k frames, 52 MB). The VERSION bump was done last for this reason.
+- **Offline labels** (W1, `engine.tracking.offline`): image observations placed with the reference pose; static segments linked by average-linkage clustering (1.0 m), movers by constant-velocity bridges over gaps of up to 3 s (1.5 m); an RTS smoother per object. `labels-v1/` (11 MB): train 13,493 objects (14 recordings), val 1,318, test 2,130.
+- **Evaluation** (W1, `tools/tracking/track_eval.py`): re-id error at re-acquisition, `correctShare`, fragmentation, merges, ID switches, static speed, prediction ADE / FDE at 1 / 2 / 3 s (movers and statics), per distance band. S3 added reading a learned run's `predPath` (`wPred`; rows without one keep constant velocity).
+- **Learned head** (W2, `engine.worldtracks.learned`, `worldTracks.model` `rule` | `learned`): an association MLP (4,353 parameters) scoring re-identification pairs instead of the χ² gate + class cost, and a predictor MLP (29,577 parameters) adding a residual to constant velocity at 1 / 2 / 3 s from 2 s of history, ego motion and a map-kind patch; `predPath` per world track; `cpaM` / `ttcS` / `onCourse` on the predicted path. Weights `models/Tracks-HackEye26.4.pt` (143 KB numpy archive, local). Trained in 16 s on the GPU from a replay of the rule tracker over `obs-v1`; operating point (`assocMinP` 0.5, pre-gate χ² 16) on val only. Cost 1.93 ms per frame against 0.84 (CPU, 34 tracks).
+
+**The A/B** (fresh v26.4.6 runs, M-1280 + DA2, 736p, 6 fps, Chest-center-0004 0-454 s and Head-center-0001 0-532 s; c1 `rule` vs c2 `learned`; `track_eval.py` against `labels-v1`; medians unless marked):
+
+| Metric | Chest-0004 rule → learned | Head-0001 rule → learned |
+|---|---|---|
+| re-id error (m) | 0.90 → **0.75** | 1.46 → 2.15 |
+| correct re-id share | 0.60 → 0.68 | 0.63 → 0.81 |
+| world tracks per object (mean) | 1.90 → **1.58** | 1.58 → **1.44** |
+| merged share | 0.29 → 0.16 | 0.36 → 0.07 |
+| ID switches per min | 137 → 23 | 144 → 7 |
+| static speed (m/s) | 0.06 → 0.06 | 0.06 → 0.07 |
+| mover FDE 2 s (m) | 1.82 → **1.49** | 2.31 → **1.40** |
+| static FDE 2 s (m) | 0.13 → 0.18 | 0.19 → **0.08** |
+| speech / beeps | 83 / 174 → 82 / 173 | 67 / 44 → 67 / 44 |
+
+**Gate (set before training): fails.** Met on both clips: mover FDE at 2 s at least 10 % lower, fragmentation not worse. Missed: re-id error on Head-0001 (+47 %), static speed on Head-0001 (0.06 → 0.07), static FDE on Chest-0004 (0.13 → 0.18), and events byte-identical (see the correction below). By the pre-set rule `learned` ships **selectable**; the default stays `rule`.
+
+**Correction to the plan.** The world tracks are not shadow mode for speech: predictive speech (`speech.predictive`, on by default, `glue.predict_velocities`, v26.2.x) reads the velocity of trusted moving world tracks. The learned association and velocity resets therefore shift a few events: Chest-0004 3 of 661 events (e.g. "parked car at 11:45 in 7" → "in 6"), Head-0001 one phrase of 186, plus image-track id shifts. `CONTRACTS` and the worldtracks README now say so. `rule` stays byte-identical.
+
+**0 drift.** `rule` writes exactly what it wrote before (the new keys are left out of `worldTracksSettings`); the equivalence snapshot gained only the four config keys.
+
+**Known issues:**
+1. **Re-id error on Head-0001.** The learned head accepts more re-acquisitions (correct share 0.63 → 0.81, ID switches 144 → 7) but the median error of the accepted ones rises: it links further, harder gaps. The error and the correct share pull apart; the metric pair, not one number, should drive the next operating point.
+2. **Label noise.** Only 21 % of the world tracks match a label object (most are short flickers); constant velocity already has 2.7 m mean mover error at 2 s, so part of the mover gain is over a weak baseline. Use the numbers as relative between arms.
+3. **Static FDE on Chest-0004** gets worse (0.13 → 0.18): the predictor's residual for statics is not zero. A static-gated residual (or zero for `staticLike` without promotion) is the obvious next try.
+4. The weights were trained on v26.4.5 runs (M-1280 + DA2, 736p); retrain (`tools/tracking/{kinds,dataset,train}.py`) after any detector or depth change.
+
+**Verification.** `tools/check.sh --full`: 2095 passed, 6 skipped, 2 xfailed. E2E 110/110.

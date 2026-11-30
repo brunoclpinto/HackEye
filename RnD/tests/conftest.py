@@ -123,3 +123,13 @@ def _no_birdseye_weights(tmp_path_factory):
     mp.setenv("HACKEYE_BIRDSEYE_WEIGHTS", str(tmp_path_factory.getbasetemp() / "no-birdseye-weights.pt"))
     yield
     mp.undo()
+
+
+# v26.4.6: ``worldTracks.model: learned`` reads the weights of ``HACKEYE_TRACKS_WEIGHTS`` (default /models/Tracks-HackEye26.4.pt); the
+# tests never see the real weights (the head falls back to the rule filter without them). The learned head's own tests set the variable.
+@pytest.fixture(autouse=True)
+def _no_tracks_weights(tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HACKEYE_TRACKS_WEIGHTS", str(tmp_path_factory.getbasetemp() / "no-tracks-weights.pt"))
+    yield
+    mp.undo()
