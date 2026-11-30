@@ -11,6 +11,7 @@ import { clockQuarter, clockText } from "../../util/clock.js";
 
 const SIZE = 200, ORIGIN_COL = 100, ORIGIN_ROW = 200, CELL_M = 0.1;
 const UNKNOWN = 255;
+const KIND_RGB = { 1: [70, 130, 180], 2: [230, 120, 40] };      // v26.4.5: the refined layer's kinds (surface blue, object orange)
 const ITEM_NEAR_M = 0.3;     // an item whose position lies within this of the cell is listed with it
 const CORRIDOR_HALF_M = 0.6, CORRIDOR_STEPS = 10, RING_EVERY = 5, DEFAULT_STEP_M = 0.7;
 const HIT_MIN_CSS_PX = 8;    // v26.2.6: a click hits an item marker within its drawn radius, at least this many CSS px
@@ -143,6 +144,7 @@ export class WorldMapPanel {
     // The canvas follows the layout (CSS size x devicePixelRatio): repaint when its box changes.
     new ResizeObserver(() => { this.sig = ""; this.paintIfNeeded(); }).observe(this.canvas);
     this.canvas.addEventListener("click", (e) => this.select(e));
+    $("#wmRefined")?.addEventListener("change", (e) => this.setRefined(e.target.checked));
     this.canvas.addEventListener("mousemove", (e) => this.hover(e));
     this.canvas.addEventListener("mouseleave", () => showTip(null));
     this.paint();
@@ -261,7 +263,7 @@ export class WorldMapPanel {
   regionFromClick(d) {
     const pr = this.pendingRegion;
     this.pendingRegion = null;
-    if (!pr || pr.k !== this.k || !d?.layers || d.object === null) return;
+    if (this.refined || !pr || pr.k !== this.k || !d?.layers || d.object === null) return;
     const grid = this.cache.get(this.k), cls = grid?.[pr.row * SIZE + pr.col];
     if (cls === undefined || cls === UNKNOWN) return;
     this.selection?.selectRegion({ col: pr.col, row: pr.row, classId: cls });
@@ -361,6 +363,20 @@ export class WorldMapPanel {
     this.selItem = null;       // v26.2.6: the item marker the selection was snapped to (followed by track id)
     this.region = null;        // v26.2.10: the selected region of the snapshot shown {mask, count, classId, nearestM, clockMin, clockMax}
     this.pendingRegion = null;
+    this.refinedMeta = null;   // v26.4.5: GET /api/runs/{id}/birdseye ({exists, frames, builtAt})
+    this.refined = false;      // v26.4.5: show the refiner's layer instead of the class map
+    const box = $("#wmRefined");
+    if (box) box.checked = false;
+    this.canvas.dataset.refined = "";
+  }
+
+  /** v26.4.5: the "Refined" toggle: the refiner's surface / object layer of the snapshot at the playhead instead of the class map. */
+  setRefined(on) {
+    this.refined = !!on && !!this.refinedMeta?.exists;
+    this.canvas.dataset.refined = this.refined ? "1" : "";
+    this.cache.clear(); this.pending.clear(); this.region = null;
+    this.sig = "";
+    this.update(this.lastT);
   }
 
   /** Switch run (or null). */
@@ -391,6 +407,11 @@ export class WorldMapPanel {
         const pose = await api(`/api/runs/${id}/worldmap/pose.json${this.vq('?', meta)}`, { quiet: true });
         if (token !== this.token) return;
         this.poseT = pose.t ?? [];
+        const rm = await api(`/api/runs/${id}/birdseye${this.vq('?', null)}`, { quiet: true }).catch(() => null);
+        if (token !== this.token) return;
+        this.refinedMeta = rm;
+        const lab = $("#wmRefinedLabel");
+        if (lab) lab.hidden = !rm?.exists;
       }
     } catch { if (token === this.token) this.meta = { exists: false, error: true }; }
     if (token !== this.token) return;
@@ -455,7 +476,8 @@ export class WorldMapPanel {
         resolve(grid);
       };
       img.onerror = () => reject(new Error(`worldmap/${k}.png`));
-      img.src = `/api/runs/${id}/worldmap/${k}.png${this.vq('?')}`;
+      const q = this.vq('?', this.refined ? { builtAt: this.refinedMeta?.builtAt } : this.meta);   // v26.4.5: the refiner's layer has its own build time
+      img.src = this.refined ? `/api/runs/${id}/worldmap/birdseye/${k}.png${q}` : `/api/runs/${id}/worldmap/${k}.png${q}`;
     });
   }
 
@@ -470,10 +492,10 @@ export class WorldMapPanel {
     const f = this.currentHazardFrame();
     const grid = this.k >= 0 ? this.cache.get(this.k) : null;
     const sr = this.selection?.region, si = this.selection?.item;
-    const sig = `${this.run?.id}|${this.k}|${grid ? 1 : 0}|${f?.index}|${this.getStyle()?.version}|${si ? `${si.trackId}/${si.className}` : ""}|${sr ? `${sr.col},${sr.row}` : ""}`;
+    const sig = `${this.run?.id}|${this.refined ? "R" : ""}|${this.k}|${grid ? 1 : 0}|${f?.index}|${this.getStyle()?.version}|${si ? `${si.trackId}/${si.className}` : ""}|${sr ? `${sr.col},${sr.row}` : ""}`;
     if (sig === this.sig) return;
     this.sig = sig;
-    this.updateRegion(grid);
+    this.updateRegion(this.refined ? null : grid);      // regions and wall lines read class ids; the refined layer holds kinds
     this.paint(grid, f);
     this.renderCell();
   }
@@ -494,7 +516,10 @@ export class WorldMapPanel {
       for (let i = 0, j = 0; i < grid.length; i++, j += 4) {
         const c = grid[i];
         if (c === UNKNOWN) continue;
-        if (lut) {
+        if (this.refined) {                                   // v26.4.5: kinds, not class ids (1 surface, 2 object)
+          const col = KIND_RGB[c]; if (!col) continue;
+          out[j] = col[0]; out[j + 1] = col[1]; out[j + 2] = col[2];
+        } else if (lut) {
           if (lut[c * 4 + 3] === 0) continue;                // hidden / ignored class
           out[j] = lut[c * 4]; out[j + 1] = lut[c * 4 + 1]; out[j + 2] = lut[c * 4 + 2];
         } else { out[j] = out[j + 1] = out[j + 2] = 90 + (c * 37) % 150; }   // style not loaded: grey by id
@@ -557,7 +582,7 @@ export class WorldMapPanel {
     ctx.fillStyle = "rgba(255,45,45,0.12)"; ctx.fillRect(ux - hw, uy - len, 2 * hw, len);
     ctx.strokeStyle = "rgba(255,120,120,0.9)"; ctx.lineWidth = 1.5; ctx.strokeRect(ux - hw, uy - len, 2 * hw, len);
     // v26.2.7: the wall line = the building's edge: every border between a face-class cell and a surface cell of the snapshot shown
-    const segs = grid ? wallEdgeSegments(grid, this.meta?.faceClassIds, this.meta?.surfaceClassIds) : [];
+    const segs = grid && !this.refined ? wallEdgeSegments(grid, this.meta?.faceClassIds, this.meta?.surfaceClassIds) : [];
     this.canvas.dataset.wallEdges = String(segs.length);
     if (segs.length) {
       ctx.strokeStyle = "rgba(255,230,0,0.95)"; ctx.lineWidth = 2; ctx.beginPath();

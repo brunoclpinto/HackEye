@@ -16,6 +16,7 @@ pass and the world-map pass. May import `lab.store` only (`BOUNDARIES.toml`: `ma
 | `inference.py` | `_run_job(run_id, cache, ctx)` | `analysis._run_job` |
 | `collision.py` | `_build_worldmap`, `collision_pass` | `analysis.*` |
 | `worldmap.py` | `worldmap_pass` | `analysis.worldmap_pass` |
+| `birdseye.py` | `birdseye_pass`, `birdseye_phase`, `birdseye_path`, `birdseye_weights_path` | `analysis.birdseye_*` (v26.4.5) |
 | `reference.py` | `build_reference(run_id, report, model_factory, reader_factory)`, `window_starts`, `reference_dir`, `doc_path`, `ModelLike` (v26.4.0, new) | none |
 
 `analysis` deletes these names and forwards each to its home through `lab/_forward.py`, so
@@ -29,6 +30,9 @@ pass and the world-map pass. May import `lab.store` only (`BOUNDARIES.toml`: `ma
   that passes no `ctx` (`ctx=None`) gets one built from the `analysis` facade (`_cancel_flags`, `_finish`).
 - `collision_pass(run_id, overrides, label, job)` -> the `collision.json` document, or None when `collision` / `worldmap` do not
   import; writes `hazards.json`, `events.json`, `collision.json` under `collisions/<cid>/`. A `job` reports 0-0.4 of its progress.
+- `birdseye_pass(run_id, cid, job)` (v26.4.5) -> `{frames, elapsedSeconds, msMean, weights}`; the refiner of `tools/birdseye/model.py` (CPU torch) on every
+  world-map frame (`engine.birdseye.stack_frames`, causal) -> `collisions/<cid>/birdseye.npz` (CONTRACTS 5.1). `birdseye_phase` is the job phase after the
+  world-map pass: a no-op without the weights file, a failure is logged and never raised (a cancel passes).
 - `worldmap_pass(run_id, cid, job)` -> `{version, elapsedSeconds, frames, msMean, msP95}`; writes `worldmap.npz` atomically and the
   `worldmapVersion` of the collision doc; a `job` reports 0.4-1.0.
 - `_FrameReader(rec, motion_end)`: `read(t)` -> `(frame time, BGR)` or None, `finish_motion()`, `motion_track()`, `close()`.

@@ -1776,3 +1776,43 @@ A default change would rewrite the speech and beeps of every new run (73-1000 ev
 5. **The user-height weight is 0** because all 19 recordings use the 1.78 m default. A second user's recordings are needed before it is meaningful.
 6. **The equivalence snapshot** `tests/fixtures/equivalence/labapi.json.xz` was patched in place (the new `ego` keys in the config body, then `ego.position.gps.enabled` false) rather than re-captured. The 9 case comparisons show 0 drift.
 7. **The map-alignment input** of the filter (`ego.position.align`) is offline only: the pass runs the filter before the map exists.
+
+## v26.4.5 — the bird's-eye refiner: a small top-down network over the online map, trained on the hindsight map; selectable, gate fails on Chest-0004 (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 3; plan [`plans/v26.4.5.md`](plans/v26.4.5.md); user 2026-11-29 "go ahead with stage 3"; `RnD/` only; collision v26.2.14 / worldmap v26.2.11 unchanged, 0 drift)
+
+**Why.** Stage 3 asks whether a learned top-down head can fill the online world map's gaps: far objects it has not voted on yet and cells it never saw. The online map has no learned part. The stage 0 hindsight map is a free label for every cell the user later walked past.
+
+**What was built:**
+- **Data (Opus, S0):** a v26.4.5 Lab run per library recording (19/19 done, M-1280 + DA2, 736p, 6 fps, `tools/birdseye/runs_batch.sh`).
+- **`engine.birdseye`** (W1): the 20-channel input of a world-map frame: 3 frames (t, t − 1 s, t − 2 s, warped into frame t by the Lab pose) × 6 channels (kind one-hot, conf, surface / object layer present) + forward / right coordinates. Labels: the hindsight map at the reference pose (255 unknown / 1 surface / 2 object). The kind LUT moved here from `lab.stages.reference` (same output).
+- **Dataset ds-v1** (`~/media/hackeye/birdseye/ds-v1/`, 1.5 GB, `tools/birdseye/dataset.sh`): train 15,326 keyframes (14 recordings), val 1,626 (Chest-0003, Head-0005), test 1,972 (Chest-0004, Head-0001); Head-0002 excluded (suspect scale).
+- **Model** (W2, `tools/birdseye/{model,train,evaluate}.py`): a 4-level U-Net (24-48-96-192), 1.02 M parameters, 6.6 GFLOPs per map; two heads, kind (surface vs object) and known. 20 epochs, about 23 min on the RTX 5060 Ti, best val loss at epoch 10. Weights `models/BirdsEye-HackEye26.4-736.pt` (local, sha256 `9b7b4154…2a76`). Cost: 1 ms per map on the GPU, 8.6 ms on 6 CPU threads; the A14 timing is with the user.
+- **Lab layer:** `lab/stages/birdseye.py` runs after the world-map pass when the weights exist (CPU, about 21 ms per frame, 1 min per test clip) and writes `collisions/<cid>/birdseye.npz`. Routes `GET /api/runs/{id}/birdseye`, `GET /api/runs/{id}/worldmap/birdseye/{i}.png`, `POST /api/runs/{id}/birdseye?cid=`. The World map panel has a **"Refined"** toggle (off by default). `score_against_library` adds `metrics.mapRefined`. The collision pass does not read the layer.
+- **Thresholds** `tau_known` / `tau_obj` per band, chosen on val only (E2: per val recording, the online map's surface agreement and reference-known object IoU are floors): 0.75/0.75, 0.70/0.80, 0.65/0.80, 0.65/0.75 for 0-5 / 5-10 / 10-15 / 15-20 m.
+
+**The A/B** (online map → refined layer, test clips, `evaluate.py`; object IoU / surface agreement / reference-known object IoU):
+
+| Clip | Band | Object IoU | Surface agreement | Ref-known IoU |
+|---|---|---|---|---|
+| Head-0001 | 0-5 m | 0.342 → **0.431** | 0.987 → 0.994 | 0.33 → 0.34 |
+| Head-0001 | 5-10 m | 0.171 → **0.345** | 0.987 → 0.995 | 0.16 → 0.26 |
+| Head-0001 | 10-15 m | 0.085 → **0.284** | 0.985 → 0.992 | 0.07 → 0.20 |
+| Head-0001 | 15-20 m | 0.044 → **0.243** | 0.980 → 0.986 | 0.03 → 0.16 |
+| Chest-0004 | 0-5 m | 0.435 → 0.093 | 0.935 → 0.998 | 0.31 → 0.06 |
+| Chest-0004 | 5-10 m | 0.233 → 0.074 | 0.872 → 0.995 | 0.16 → 0.05 |
+| Chest-0004 | 10-15 m | 0.121 → 0.070 | 0.787 → 0.987 | 0.06 → 0.05 |
+| Chest-0004 | 15-20 m | 0.085 → 0.054 | 0.622 → 0.975 | 0.03 → 0.03 |
+
+Val (Chest-0003 + Head-0005) improves in every band: object IoU 0.315 → 0.503, 0.205 → 0.447, 0.128 → 0.367, 0.084 → 0.292, with surface agreement within 0.003.
+
+**Gate (set before training): fails.** Head-0001 passes every rule (+0.20 object IoU at 10-15 and 15-20 m). Chest-0004 fails the object IoU and the reference-known rules at every band: the refiner's object recall collapses to 0.06-0.09 (online 0.47-0.65). By the pre-set rule the layer ships **selectable** (toggle off by default, still built and scored); collision use waits.
+
+**0 drift.** A no-override collision re-run (c2) under the new code equals c1 on both test runs: events byte-identical, hazards identical (Head-0001 67 speech / 44 beeps, Chest-0004 83 / 174).
+
+**Known issues:**
+1. **Chest-0004 collapse.** The clip carries the "scale doubt" flag (its mount height is still open with the user). Its online map has low object precision (0.09-0.63) and high far-unknown share (0.78 at 15-20 m); the refiner treats it as surface. Likely a distribution shift from a wrong depth scale; the mount-height answer is the first thing to check.
+2. **Overfitting.** Train loss 0.53 → 0.35, val loss noisy 0.51-0.57 (best epoch 10): 14 recordings are few. More recordings (the iPhone footage) and stronger augmentation are the levers.
+3. **Unknown share rises near the user** (Head-0001 0-5 m 0.01 → 0.10): the known head is conservative at the chosen `tau_known`. At looser thresholds (0.5 / 0.5) object IoU is higher on both clips (Head-0001 0.572 / 0.510 / 0.449 / 0.378) but Head-0001's surface agreement falls 0.015-0.06 below online, so the surface rule would fail instead.
+4. The layer runs on every collision pass when the weights exist (about 1 min of CPU per test clip), even with the toggle off.
+5. **E2E flake:** `test_queued_phrase_does_not_trigger_watchdog_or_cancel` (speech stub timing) failed once in the full E2E run while the machine was loaded (check suite + training); it passes alone (110/110). The speech code is untouched by this version.
+
+**Verification.** `tools/check.sh --full` on the commit (clean worktree): 2060 passed, 6 skipped, 2 xfailed. E2E 110/110 (one rerun, item 5).

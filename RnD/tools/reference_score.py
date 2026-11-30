@@ -35,6 +35,7 @@ def table(res: dict[str, Any]) -> str:
     depth = {b["band"]: b for b in m["depth"]["bands"]}
     drange = {b["band"]: b for b in (m.get("depthRange") or m["depth"])["bands"]}
     maps = {b["band"]: b for b in m["map"]["bands"]}
+    refined = {b["band"]: b for b in (m.get("mapRefined") or {"bands": []})["bands"]}  # v26.4.5: only with birdseye.npz
     for band in list(depth) + [b for b in maps if b not in depth]:
         d, dr, mp = depth.get(band, {}), drange.get(band, {}), maps.get(band, {})
         lines.append(
@@ -42,6 +43,16 @@ def table(res: dict[str, Any]) -> str:
             f"{_f(dr.get('absRelMedian')):>14}  {_f(dr.get('biasMedian')):>7}  {d.get('count', '-'):>8}  "
             f"{_f(mp.get('objIoU')):>10}  {_f(mp.get('surfaceAgree')):>13}"
         )
+    if refined:
+        lines.append("  mapRefined (the refiner layer, same cells; map = the online map above)")
+        lines.append(f"  {'band':>6}  {'objPrec':>8}  {'objRecall':>9}  {'objIoU':>7}  {'surfAgree':>9}  {'unknown':>8}  | map: {'IoU':>6} {'surf':>6} {'unk':>6} {'prec':>6} {'rec':>6}")
+        for band, rf in refined.items():
+            mp = maps.get(band, {})
+            lines.append(
+                f"  {band:>6}  {_f(rf.get('objPrecision')):>8}  {_f(rf.get('objRecall')):>9}  {_f(rf.get('objIoU')):>7}"
+                f"  {_f(rf.get('surfaceAgree')):>9}  {_f(rf.get('labUnknownShare')):>8}  |      {_f(mp.get('objIoU')):>6} "
+                f"{_f(mp.get('surfaceAgree')):>6} {_f(mp.get('labUnknownShare')):>6} {_f(mp.get('objPrecision')):>6} {_f(mp.get('objRecall')):>6}"
+            )
     lv = m["pose"]["labVsRef"]
     if lv is None:
         lines.append("  labVsRef: none (no world map)")

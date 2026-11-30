@@ -29,6 +29,9 @@ engine = []            # core imports nothing from engine but itself
 [models.output]
 [models.reference]
 
+[models.birdseye]
+engine = ["engine.core", "engine.worldmap", "engine.reference"]   # v26.4.5: refiner inputs + labels
+
 [models.position]
 engine = ["engine.core", "engine.egosignals"]   # v26.4.4: the fused pose filter reads the IMU / GPS helpers
 
@@ -65,7 +68,7 @@ engine = []
 
 [lab.packages."lab.stages"]
 may_import = ["lab.store"]
-engine = ["engine.pipeline", "engine.infer", "engine.reference", "engine.student"]
+engine = ["engine.pipeline", "engine.infer", "engine.reference", "engine.student", "engine.birdseye"]
 
 [lab.packages."lab.features"]
 may_import = ["lab.store"]

@@ -30,6 +30,7 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 
+from engine import birdseye
 from engine import reference as ref
 from lab import recordings
 from lab.stages.frames import _FrameReader
@@ -645,7 +646,10 @@ def _map_scores(
     xy: Arr,
     heading: Arr,
     bands: list[float],
+    lab_kinds: Arr | None = None,
 ) -> dict[str, Any]:
+    """Band rows of the Lab's map against the hindsight map. ``lab_kinds`` (v26.4.5): per world-map frame kinds
+    (255 / 1 / 2) to score instead of the class grids' kinds, e.g. the refiner layer."""
     classes = wm["classes"]
     size_h, size_w = classes.shape[1:]
     oc, orow = (int(v) for v in wm["origin"])
@@ -662,7 +666,7 @@ def _map_scores(
     lab = np.empty((len(idx), size_h, size_w), dtype=np.uint8)
     refk = np.empty_like(lab)
     for r, i in enumerate(idx):
-        lab[r] = to_kind[classes[near[i]]]
+        lab[r] = to_kind[classes[near[i]]] if lab_kinds is None else lab_kinds[near[i]]
         refk[r] = ref.hindsight_in_snapshot(hind, xy[i], float(heading[i]), fwd, right)
     scores = ref.map_band_scores(lab, refk, fwd, bands)
     return {
@@ -767,14 +771,13 @@ def _depth_scales(hazards: dict[str, Any] | None, n: int) -> Arr:
 
 
 def _kind_lut(run: dict[str, Any], cdoc: dict[str, Any]) -> tuple[dict[str, Any], Arr]:
-    """``(worldmap config with the collision run's overrides, class id -> kind LUT)`` of a run; 255 (no data) is 0."""
+    """``(worldmap config with the collision run's overrides, class id -> kind LUT)`` of a run; 255 (no data) is 0.
+    The LUT rule lives in ``engine.birdseye.kind_lut`` (moved there in v26.4.5)."""
     import worldmap
     from lab import collisions
 
     wcfg = collisions.apply_overrides(worldmap.load_config(), cdoc.get("overrides") or {}, "worldmap")
-    lut = np.asarray(worldmap.class_kinds(wcfg, list(run["classNames"])), dtype=np.uint8)
-    lut = np.concatenate([lut, np.zeros(max(0, 256 - len(lut)), dtype=np.uint8)])
-    lut[255] = 0  # NO_DATA / unknown cells
+    lut = np.asarray(birdseye.kind_lut(list(run["classNames"]), wcfg), dtype=np.uint8)
     return wcfg, lut
 
 
@@ -907,9 +910,15 @@ def score_against_library(run_id: str, cid: str | None = None) -> dict[str, Any]
     seg, step = float(cfg["segmentS"]), float(cfg["stepS"])
     lab_vs_ref: dict[str, Any] | None = None
     map_doc: dict[str, Any] = {"bands": []}
+    map_refined: dict[str, Any] | None = None
     if wm is not None and len(wm["t"]):
         lab_vs_ref, _ = _lab_vs_ref(wm, t_kf, t_rel, xy, heading, seg, step)
         map_doc = _map_scores(wm, wcfg, kind_lut, hind, t_kf, xy, heading, bands)
+        if (cdir / "birdseye.npz").exists():  # v26.4.5: the refiner layer, scored on the same cells
+            with np.load(cdir / "birdseye.npz") as z:
+                refined = z["kind"]
+            if len(refined) == len(wm["t"]):
+                map_refined = _map_scores(wm, wcfg, kind_lut, hind, t_kf, xy, heading, bands, lab_kinds=refined)
     rngs, geo = list(ref_rng[sel]), (src_w, src_h, hfov, wgeom)
     depth_doc = _depth_scores(depth_npz, hazards, rngs, kinds, valid_work, geo, t_kf, bands, bias=True)
     # z-depth is compared as the build does (``depth``) and as a ray range
@@ -927,5 +936,7 @@ def score_against_library(run_id: str, cid: str | None = None) -> dict[str, Any]
         "depthKind": depth_kind,
         "metrics": {"pose": {"labVsRef": lab_vs_ref}, "map": map_doc, "depth": depth_doc, "depthRange": depth_range},
     }
+    if map_refined is not None:  # v26.4.5: the same band rows for the refiner layer (only when birdseye.npz exists)
+        result["metrics"]["mapRefined"] = map_refined
     util._write_json(out / "reference-score.json", result)
     return result

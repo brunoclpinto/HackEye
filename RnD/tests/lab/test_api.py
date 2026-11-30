@@ -53,6 +53,9 @@ ROUTES: list[tuple[str, list[str]]] = [
     ("/api/runs/{run_id}/worldmap/pose.json", ["GET"]),
     ("/api/runs/{run_id}/worldmap/cell", ["GET"]),
     ("/api/runs/{run_id}/worldmap/{index}.png", ["GET"]),
+    ("/api/runs/{run_id}/birdseye", ["GET"]),  # v26.4.5
+    ("/api/runs/{run_id}/birdseye", ["POST"]),
+    ("/api/runs/{run_id}/worldmap/birdseye/{index}.png", ["GET"]),
     ("/api/runs/{run_id}/reference", ["POST"]),  # v26.4.0
     ("/api/runs/{run_id}/reference", ["GET"]),
     ("/api/runs/{run_id}/reference/score", ["GET"]),  # v26.4.3

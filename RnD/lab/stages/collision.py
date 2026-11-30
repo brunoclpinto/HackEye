@@ -23,6 +23,10 @@ def _build_worldmap(run_id: str, cid: str) -> None:
         stage_worldmap.worldmap_pass(run_id, cid)
     except Exception as exc:
         util._log(f"run {run_id}: worldmap pass failed: {exc!r}")
+        return
+    from lab.stages import birdseye  # v26.4.5: the refiner layer, when its weights exist (never raises)
+
+    birdseye.birdseye_phase(run_id, cid)
 
 
 def collision_pass(

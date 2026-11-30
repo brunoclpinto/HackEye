@@ -390,3 +390,35 @@ def test_click_on_a_map_item_selects_it_on_the_video_too_and_a_wall_region_is_ou
     page.keyboard.press("Escape")
     page.wait_for_function("() => !document.querySelector('#wmCanvas').dataset.selRegion")
     assert not page.errors, page.errors
+
+
+def test_refined_toggle_shows_a_different_image(page):
+    """v26.4.5: the "Refined" toggle shows the bird's-eye refiner's layer of the snapshot at the playhead (needs the weights:
+    the layer is built by the job phase when they exist, or here by POST /birdseye; skipped without them)."""
+    run = test_lab.FULL_RUN
+    rec = api(f"/api/runs/{run}")["request"]["recording"]
+    if not api(f"/api/runs/{run}/birdseye")["exists"]:
+        try:
+            api(f"/api/runs/{run}/birdseye", "POST")
+        except AssertionError as exc:
+            pytest.skip(f"no refiner weights in this Lab: {exc}")
+    open_lab(page, rec, t=13, run=run)
+    page.wait_for_selector("#wmCanvas:visible")
+    seek(page, 13)
+    page.wait_for_function("() => document.querySelector('#wmStatus').textContent.startsWith('t ')")
+    page.wait_for_selector("#wmRefinedLabel:visible")
+    page.wait_for_timeout(500)
+    grab = "() => document.querySelector('#wmCanvas').toDataURL()"
+    base = page.evaluate(grab)
+    assert page.evaluate("() => document.querySelector('#wmCanvas').dataset.refined") == ""
+    page.check("#wmRefined")
+    page.wait_for_function("() => document.querySelector('#wmCanvas').dataset.refined === '1'")
+    page.wait_for_function("(b) => document.querySelector('#wmCanvas').toDataURL() !== b", arg=base)
+    page.wait_for_timeout(500)
+    refined = page.evaluate(grab)
+    assert refined != base and page.evaluate(DRAWN) > 0.02, "the refined layer is not drawn"
+    assert any("/worldmap/birdseye/" in u for u, _ in page.requests), "no refined snapshot requested"
+    page.uncheck("#wmRefined")
+    page.wait_for_function("() => document.querySelector('#wmCanvas').dataset.refined === ''")
+    page.wait_for_function("(b) => document.querySelector('#wmCanvas').toDataURL() !== b", arg=refined)
+    assert not page.errors, page.errors

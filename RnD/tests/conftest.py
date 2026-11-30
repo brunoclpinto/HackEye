@@ -112,3 +112,14 @@ def pytest_configure(config):
                 d[path[-1]] = v
         return c
     collision.load_config = _cfg
+
+
+# v26.4.5: the bird's-eye refiner layer is built by the job phase when its weights exist; the tests never see the real weights
+# (the phase is a no-op without them). The refiner's own tests set the variable to a tiny model. A private MonkeyPatch (not the
+# `monkeypatch` fixture) so the fixture order of the tests that use that fixture themselves does not change.
+@pytest.fixture(autouse=True)
+def _no_birdseye_weights(tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HACKEYE_BIRDSEYE_WEIGHTS", str(tmp_path_factory.getbasetemp() / "no-birdseye-weights.pt"))
+    yield
+    mp.undo()
