@@ -1906,3 +1906,36 @@ Head-center-0001 has no true real-course episode (0 frames): I and W 0.34 false 
 - **Not redone at 1.20 m:** the v26.4.7 numbers above (and those of v26.4.5 / v26.4.6) use 1.28 m. v26.4.8 is the first version measured at 1.20 m.
 
 **Verification.** `tools/check.sh --full`: passes (2 pinned `Item` field tests updated for `wcourse` / `course_src`). E2E 110/110.
+
+## v26.4.8 — decision head: a learned beep / speak decision distilled from the rules and fine-tuned on the reviews, plus a Lab Retrain step; selectable, gate fails (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 6; plan [`plans/v26.4.8.md`](plans/v26.4.8.md); started 2026-11-30 under the user's standing rule "continue automatically"; `RnD/` + `common/config/` + `models/`; collision v26.2.14, `rule` 0 drift)
+
+**Why.** v26.4.7 showed that the beep is decided in `roles.assign_role` (distance, steps, group and course together), so swapping one signal does not reach it. A learned head can weigh all of them, the world-track course included, and learn from the reviews.
+
+**What was built:**
+- **Rows** (W1, `tools/decision/extract_rows.py`): per danger item and frame, 72 features (image course, world `onCourse` / `cpaM` / `ttcS` / trusted from the previous frame, distance, steps, class group, motion, age) plus the rules' beep / speak and the course label (`labels-v2`); the 19-recording S0 batch gives 12,234 train / 1,620 val danger rows. Review rows come from the 11 fixtures replayed under `rule`, with the user's verdicts mapped onto items (337 rows, 92 % positive).
+- **`engine.decision`** (W2, numpy only): an MLP of 72 → 64 → 32 → 3 (beep, speak, course as auxiliary output). Under `learned` it overrides `Item.collision` / `Item.speak` of the rules' dangers after `assign_role`. Role and urgency are unchanged, so it can silence a danger but never create one. `rule` is byte-identical; missing weights → fallback to `rule`, logged in the hazards' `decisionSettings`.
+- **Training** (`tools/decision/{train,tuning,fold_eval}.py`, `run.sh`): distillation (torch, GPU), then leave-one-fixture-out numpy fine-tunes with a rehearsal sample + L2-SP; thresholds from val + the training folds only. Release `models/Decision-HackEye26.4.pt`, its distilled base beside it.
+- **Lab:** `GET /api/decision` and `POST /api/decision/retrain` (CPU job: rebuild the review rows from the fixtures + the Lab's current verdicts, fine-tune, write `LAB_DIR/decision/Decision-<stamp>.pt`; nothing is activated). **Retrain** button in the review panel.
+- **Config:** `collision.json` `decision` group: `model` `rule` (default) | `learned`, `weights`, `thresholds` (0 = the weights' own). `HACKEYE_DECISION_WEIGHTS` overrides the path.
+
+**The A/B.** Distillation on val: beep F1 against the rules 0.915, speak 0.998. Final thresholds: beep 0.35, speak 0.40.
+
+| Where | Arm | Correct ticks kept | Wrong still said | Episodes hit | False beep runs per min |
+|---|---|---|---|---|---|
+| 11 review fixtures (held-out folds, pooled) | rule | 170 / 308 | 3 / 67 | — | — |
+| 11 review fixtures (held-out folds, pooled) | learned | 159 / 308 | 3 / 67 | — | — |
+| Chest-center-0004 0-454 s (1.20 m) | rule | — | — | 6 / 24 | 0.79 |
+| Chest-center-0004 0-454 s (1.20 m) | learned | — | — | 6 / 24 | 1.45 |
+| Head-center-0001 0-532 s | rule | — | — | 0 / 0 | 0.34 |
+| Head-center-0001 0-532 s | learned | — | — | 0 / 0 | 0.56 |
+
+**Gate (set before training): fails on all three parts.** Fixtures: 159 < 170 kept (mostly chest0004_review11, 96 → 88), wrong said equal. Chest-0004: false runs +0.66/min against the +0.2 allowed. Head-0001: +0.22/min against +0.2. `decision.model` stays `rule`; `learned` ships selectable; no rule is retired.
+
+**Known / possible issues:**
+1. **The reviews are too one-sided to teach a silence.** 92 % of the review rows are "correct". The 3 wrong-said items (chest0004_review10) do not move, and the fine-tune mainly costs ✓. More ✗ reviews, or reviews of the learned arm, are what Retrain needs.
+2. **Distillation is close but not exact** (beep rate 0.312 vs the rules' 0.285): the difference shows up as short extra beep runs off the true course.
+3. **Only danger items are decided.** The head cannot add a beep for an item the rules gave a context role, so it cannot raise the episode recall (6 / 24); the world `onCourse` signal of v26.4.7 (11 / 21) is only usable to silence.
+4. **Two fixtures (4929_review1 / _review2) have no review rows** and are scored with the final model (never trained on them).
+5. **Lab gotcha:** the engine is imported once when the Lab starts. Re-runs made after an engine change and before a Lab restart silently use the old pipeline: the first c2 A/B was identical to c1 and was redone as c3 after a restart.
+
+**Verification.** `tools/check.sh --files <v26.4.8 files> --full`: passes. E2E 110/110. `rule` 0 drift (quick equivalence test).

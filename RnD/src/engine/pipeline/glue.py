@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING, Any
 from engine.core import groundgeom
 from engine.core.groundgeom import ego_frame
 from engine.core.types import Item, trusted_track
+from engine.decision.features import item_features, rows_matrix
+from engine.output.hazards import hazard_dict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-__all__ = ["LAST_WORLD_TRACKS_MS", "bottom_distance", "hidden_fn", "predict_velocities"]
+__all__ = ["LAST_WORLD_TRACKS_MS", "apply_decision", "bottom_distance", "hidden_fn", "predict_velocities"]
 
 
 # ms of the world-track step per frame of the last run_collision (metrics tool; not in the output)
@@ -72,3 +74,35 @@ def world_courses(rows: list[dict[str, Any]] | None) -> dict[int, tuple[float, f
         for tid in r.get("imageTracks") or []:
             out[int(tid)] = (float(t), lat, bool(r.get("onCourse")))
     return out
+
+
+def apply_decision(
+    items: list[Item],
+    dec: Any,
+    wrows: dict[int, dict[str, Any]] | None,
+    ego: dict[str, Any],
+    roles: dict[str, Any] | None = None,
+) -> int:
+    """(v26.4.8) The learned head decides ``collision`` and ``speak`` of every danger item (the role and the
+    urgency stay the rules'). The features are those of the rows (``engine.decision.item_features``): the item's
+    hazards entry, the frame's ``ego`` dict (``speedMps`` rounded as in the output, ``stationary``), the item's
+    world track of the previous frame (``wrows``, by image track id) and the number of frames its track was in the
+    output before. Returns the number of items decided."""
+    sel = [it for it in items if it.role == "danger"]
+    ages = [dec.seen.get(it.track_id, 0) for it in sel]
+    n = 0
+    if sel:
+        x = rows_matrix(
+            [
+                item_features(hazard_dict(it), ego, (wrows or {}).get(it.track_id), age, roles)
+                for it, age in zip(sel, ages, strict=True)
+            ]
+        )
+        beep, speak = dec.decide(x)
+        for it, b, sp in zip(sel, beep, speak, strict=True):
+            it.collision, it.speak = b, sp
+        n = len(sel)
+    for it in items:
+        if it.track_id >= 0:
+            dec.seen[it.track_id] = dec.seen.get(it.track_id, 0) + 1
+    return n

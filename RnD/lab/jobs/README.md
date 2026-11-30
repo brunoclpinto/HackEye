@@ -59,3 +59,5 @@ None here. `constants.IDLE_SECONDS` (store; `HACKEYE_LAB_IDLE_SECONDS`) decides 
 - `lab.store.collision_docs.read_doc` reads the live job as `lab.collisions._job` and `lab.store.recordings._proxy_status` calls
   `lab.recordings.proxy_status`; both flat facades forward to this package.
 - `lab.stages.inference._run_job(run_id, cache, ctx)` takes the `JobContext` the worker built and uses it for cancellation and finish.
+
+- `decision.py` (v26.4.8): the decision head's Retrain job, one at a time, a daemon thread (CPU); `start_retrain(annotations)`, `status()`, `job_active()`; state mirrored in `LAB_DIR/decision/job.json`. Work = `lab.stages.decision.retrain`.

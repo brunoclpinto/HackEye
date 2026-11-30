@@ -108,6 +108,8 @@ class RunState:
     coast: Any = None
     wtracks: Any = None
     wt_course: Any = None  # v26.4.7: image track id -> (seconds, signed lateral m, onCourse) of the previous frame
+    decision: Any = None  # v26.4.8: engine.decision.DecisionPass (its ``on`` is False under rule / fallback)
+    wt_rows: Any = None  # v26.4.8: image track id -> world-track features of the previous frame (decision learned)
     _op: Any = None
     one_pose: Any = None
     fused: Any = None  # v26.4.4: engine.position.fuse output per frame (poseSource fused) or None

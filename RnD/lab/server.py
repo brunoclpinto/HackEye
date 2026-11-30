@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from lab import analysis, recordings, versioning
 from lab._forward import install
-from lab.api import birdseye, collisions, config, display, issues, notes, reference, references, rundata, runs, sounds, system, worldmap
+from lab.api import birdseye, collisions, config, decision, display, issues, notes, reference, references, rundata, runs, sounds, system, worldmap
 from lab.api import recordings as recordings_api
 from lab.api import reviews as reviews_api
 
@@ -80,6 +80,7 @@ for _router in (
     collisions.router,
     worldmap.router,
     birdseye.router,
+    decision.router,
     reference.router,
     references.router,
     rundata.router,

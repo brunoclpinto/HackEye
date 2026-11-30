@@ -217,6 +217,11 @@
     "trustMinS": 0.5, "trustMaxSigmaM": 0.5, "trustMaxSpeedSigmaMps": 0.3,
     "model": "rule", "learnedWeights": "/models/Tracks-HackEye26.4.pt", "assocMinP": 0.0, "assocPreGateChi2": 0.0
   },
+  "decision": {
+    "model": "rule",
+    "weights": "/models/Decision-HackEye26.4.pt",
+    "thresholds": {"beep": 0.0, "speak": 0.0}
+  },
   "pathChange": {"headingDeg": 20.0, "sustainSeconds": 2.0, "referenceTauSeconds": 30.0, "onSurfaceChange": false},
   "speech": {
     "globalMinGapSeconds": 2.5, "contextMaxDelaySeconds": 3.0, "contextMaxItems": 3, "summaryHoldSeconds": 0.5,

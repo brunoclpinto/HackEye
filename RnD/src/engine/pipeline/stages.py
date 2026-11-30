@@ -58,6 +58,8 @@ from engine.core.types import (
 from engine.core.types import (
     trusted_track as _trusted_track,
 )
+from engine.decision import features as decision_features
+from engine.decision import runtime as decision_mod
 from engine.depthscale.anchors import (
     DepthAnchor as _DepthAnchor,
 )
@@ -135,6 +137,9 @@ from engine.output.hazards import (
 )
 from engine.pipeline.glue import (
     LAST_WORLD_TRACKS_MS,
+)
+from engine.pipeline.glue import (
+    apply_decision as _apply_decision,
 )
 from engine.pipeline.glue import (
     bottom_distance as _bottom_distance,
@@ -523,6 +528,8 @@ def setup(
     s.wtracks = wt_mod.WorldTracks(
         s.config.get("worldTracks"), s.lane_half, s.settings.hfov_deg
     )  # v26.2.9: shadow mode, feeds no decision
+    s.decision = decision_mod.DecisionPass(s.config.get("decision"))  # v26.4.8: "rule" unless asked for
+    s.wt_rows = None
     s._op = s.ego_cfg.get(
         "onePose", "auto"
     )  # v26.2.11: the world memory and the world tracks use the online map's corrected pose
@@ -1248,6 +1255,16 @@ def motion_roles(s: RunState, f: FrameState) -> None:
             # >= confirmFrames frames can go *under* us (a fragment along the path or a flicker cannot); the timing rule
             # of ``_SurfaceTracker`` does the rest
             f.tr.under_last = f.t  # contact in the bottom rows inside the lane: under our feet
+    if (
+        s.decision is not None and s.decision.on
+    ):  # v26.4.8: the learned head decides collision / speak of the danger items (role and urgency stay)
+        _apply_decision(
+            f.items,
+            s.decision,
+            s.wt_rows,
+            {"speedMps": _r(f.ego_speed, 2), "stationary": f.stationary},
+            s.roles,
+        )
 
 
 def tracking_jump_final(s: RunState, f: FrameState) -> None:
@@ -1378,6 +1395,10 @@ def worldtracks(s: RunState, f: FrameState) -> None:
         if s.roles.get("courseSource", "image") == "world":
             # read by motion_roles of the NEXT frame (roles run before this stage)
             s.wt_course = _world_courses(f.wt_out)
+        if (
+            s.decision is not None and s.decision.on
+        ):  # v26.4.8: read by the decision at the end of motion_roles of the NEXT frame
+            s.wt_rows = decision_features.world_index(f.wt_out)
         if s.policy.pred_on and s.world.theta is not None:
             _predict_velocities(f.items, s.wtracks, f.t, math.radians(s.world.theta), s.policy.cfg["predictive"])
 
@@ -1653,6 +1674,10 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
             s.hazards_doc["worldTracksSettings"]["modelActive"] = s.wtracks.model_active
             s.hazards_doc["worldTracksSettings"]["fallback"] = s.wtracks.fallback
         LAST_WORLD_TRACKS_MS[:] = s.wtracks.ms
+    if (
+        s.decision is not None and s.decision.cfg["model"] != "rule"
+    ):  # v26.4.8: written only when asked for (0 drift of the doc under rule)
+        s.hazards_doc["decisionSettings"] = s.decision.doc()
     if s.window is not None:  # absent for full-frame runs (their output is unchanged)
         s.hazards_doc["window"] = dict(s.window)
     return s.hazards_doc, {"version": s.version, "events": s.events}
@@ -2036,6 +2061,7 @@ STAGES: list[Stage] = [
             "along",
             "base",
             "c_rate",
+            "decision",
             "ego",
             "ego_motion",
             "ego_settled",
@@ -2070,6 +2096,7 @@ STAGES: list[Stage] = [
             "valid",
             "weak_lost",
             "wt_course",
+            "wt_rows",
         ),
         ("along", "base", "c_rate", "span", "tau", "tr", "valid", "weak_lost"),
         "roles",
@@ -2135,6 +2162,7 @@ STAGES: list[Stage] = [
         "worldtracks",
         (
             "_t_wt",
+            "decision",
             "f",
             "gh",
             "horizon",
@@ -2150,7 +2178,7 @@ STAGES: list[Stage] = [
             "wt_out",
             "wtracks",
         ),
-        ("_t_wt", "wt_course", "wt_out"),
+        ("_t_wt", "wt_course", "wt_out", "wt_rows"),
         "worldTracks",
         worldtracks,
     ),

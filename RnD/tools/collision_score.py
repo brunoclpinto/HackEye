@@ -88,44 +88,55 @@ def variants() -> dict[str, dict]:
     return out
 
 
-def run_variant(overrides: dict, names=None):
-    """Rows per window: dict(name, key, sp, bp, ex, lb, n, bad, blocked, ms) with the variant's dotted overrides on the default config."""
+def verdict_events(meta: dict) -> tuple[list[dict], list[dict]]:
+    """(ticks, bads) of a fixture: the annotations with verdict "correct" (plus the implicit ones before ``implicitCorrectBefore``, v26.2.14: the
+    user's rule: reviewing a later item marks the earlier unreviewed ones correct) and with verdict "remove" / "incorrect", speech and beeps only."""
+    ticks = [a for a in meta.get("annotations", []) if a.get("verdict") == "correct" and a.get("event", {}).get("type", "speech") in ("speech", "beeps")]
+    bads = [a for a in meta.get("annotations", []) if a.get("verdict") in ("remove", "incorrect") and a.get("event", {}).get("type", "speech") in ("speech", "beeps")]
+    cut = meta.get("implicitCorrectBefore")
+    if cut is not None:
+        seen = [a["t"] for a in meta.get("annotations", []) if a.get("kind") == "verdict"]
+        stored = next((v for k, v in meta.items() if k.startswith("systemEvents")), [])
+        ticks += [{"t": e["t"], "event": e} for e in stored if e["type"] in ("speech", "beeps") and e["t"] < cut
+                  and (e["type"] != "beeps" or str(e.get("kind", "")).startswith("collision")) and not any(abs(e["t"] - x) <= 0.7 for x in seen)]
+    return ticks, bads
+
+
+def replay_window(meta: dict, npz, i: int, overrides: dict):
+    """One fixture window replayed under the dotted ``overrides`` on the default config: (collision doc, events, ms per frame)."""
     from lab import collisions
     import worldmap
     from tests.replay import fixture_sensors
+    s = meta["settings"]
+    cfg = collisions.apply_overrides(col.load_config(), {"collision": overrides}, "collision")
+    wcfg = worldmap.load_config()
+    st = col.resolve_settings(cfg, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"], projection=s.get("projection"),
+                              distance_source=s.get("distanceSource", "ground"), user_height_m=s.get("userHeightM"),
+                              camera_location=s.get("cameraLocation"), camera_side=s.get("cameraSide"),
+                              object_distance=s.get("objectDistance"), use_horizon=s.get("useHorizon"))
+    motion = {"t": npz[f"w{i}_mt"], "dx": npz[f"w{i}_mdx"], "dy": npz[f"w{i}_mdy"]}
+    if f"w{i}_mresid" in npz.files:
+        motion["resid"] = npz[f"w{i}_mresid"]
+    depth = None
+    if f"w{i}_depth" in npz.files:
+        dm = meta["depth"]
+        depth = {"t": npz[f"w{i}_t"], "depth": npz[f"w{i}_depth"], "units": dm["units"], "anchor": dm["anchor"]}
+    sens = fixture_sensors(npz) if any(k.startswith("sensors_") for k in npz.files) else None
+    t0 = time.perf_counter()
+    doc, ev = col.run_collision(npz[f"w{i}_grids"], npz[f"w{i}_t"], meta["classNames"], cfg, st, motion, depth, worldmap_config=wcfg,
+                                sensors=sens)
+    return doc, ev["events"], (time.perf_counter() - t0) * 1000.0 / max(1, len(npz[f"w{i}_t"]))
+
+
+def run_variant(overrides: dict, names=None):
+    """Rows per window: dict(name, key, sp, bp, ex, lb, n, bad, blocked, ms) with the variant's dotted overrides on the default config."""
     rows = []
     for name in (names or ALL_NAMES):
         meta = json.load(open(FIXTURES / f"{name}.json"))
         npz = np.load(FIXTURES / f"{name}.npz")
-        s = meta["settings"]
-        ticks = [a for a in meta.get("annotations", []) if a.get("verdict") == "correct" and a.get("event", {}).get("type", "speech") in ("speech", "beeps")]
-        bads = [a for a in meta.get("annotations", []) if a.get("verdict") in ("remove", "incorrect") and a.get("event", {}).get("type", "speech") in ("speech", "beeps")]
-        cut = meta.get("implicitCorrectBefore")         # v26.2.14: the user's rule: reviewing a later item marks the earlier unreviewed ones correct
-        if cut is not None:
-            seen = [a["t"] for a in meta.get("annotations", []) if a.get("kind") == "verdict"]
-            stored = next((v for k, v in meta.items() if k.startswith("systemEvents")), [])
-            ticks += [{"t": e["t"], "event": e} for e in stored if e["type"] in ("speech", "beeps") and e["t"] < cut
-                      and (e["type"] != "beeps" or str(e.get("kind", "")).startswith("collision")) and not any(abs(e["t"] - x) <= 0.7 for x in seen)]
+        ticks, bads = verdict_events(meta)
         for i, w in enumerate(meta["windows"]):
-            cfg = collisions.apply_overrides(col.load_config(), {"collision": overrides}, "collision")
-            wcfg = worldmap.load_config()
-            st = col.resolve_settings(cfg, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"], projection=s.get("projection"),
-                                      distance_source=s.get("distanceSource", "ground"), user_height_m=s.get("userHeightM"),
-                                      camera_location=s.get("cameraLocation"), camera_side=s.get("cameraSide"),
-                                      object_distance=s.get("objectDistance"), use_horizon=s.get("useHorizon"))
-            motion = {"t": npz[f"w{i}_mt"], "dx": npz[f"w{i}_mdx"], "dy": npz[f"w{i}_mdy"]}
-            if f"w{i}_mresid" in npz.files:
-                motion["resid"] = npz[f"w{i}_mresid"]
-            depth = None
-            if f"w{i}_depth" in npz.files:
-                dm = meta["depth"]
-                depth = {"t": npz[f"w{i}_t"], "depth": npz[f"w{i}_depth"], "units": dm["units"], "anchor": dm["anchor"]}
-            sens = fixture_sensors(npz) if any(k.startswith("sensors_") for k in npz.files) else None
-            t0 = time.perf_counter()
-            doc, ev = col.run_collision(npz[f"w{i}_grids"], npz[f"w{i}_t"], meta["classNames"], cfg, st, motion, depth, worldmap_config=wcfg,
-                                        sensors=sens)
-            ms = (time.perf_counter() - t0) * 1000.0 / max(1, len(npz[f"w{i}_t"]))
-            evs = ev["events"]
+            doc, evs, ms = replay_window(meta, npz, i, overrides)
             lo, hi = doc["frames"][0]["t"], doc["frames"][-1]["t"]
             sp = [e for e in evs if e["type"] == "speech" and e["text"]]
             bp = [e for e in evs if e["type"] == "beeps" and str(e.get("kind", "")).startswith("collision")]

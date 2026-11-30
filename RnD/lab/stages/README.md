@@ -17,6 +17,7 @@ pass and the world-map pass. May import `lab.store` only (`BOUNDARIES.toml`: `ma
 | `collision.py` | `_build_worldmap`, `collision_pass` | `analysis.*` |
 | `worldmap.py` | `worldmap_pass` | `analysis.worldmap_pass` |
 | `birdseye.py` | `birdseye_pass`, `birdseye_phase`, `birdseye_path`, `birdseye_weights_path` | `analysis.birdseye_*` (v26.4.5) |
+| `decision.py` | `status`, `retrain`, `weights_path`, `base_path`, `decision_dir` | the decision head's Retrain (v26.4.8, CPU; CONTRACTS 8 `/api/decision`); imports `tools/decision/{tuning,extract_rows}.py` like `birdseye.py` imports `tools/birdseye` |
 | `reference.py` | `build_reference(run_id, report, model_factory, reader_factory)`, `window_starts`, `reference_dir`, `doc_path`, `ModelLike` (v26.4.0, new) | none |
 
 `analysis` deletes these names and forwards each to its home through `lab/_forward.py`, so

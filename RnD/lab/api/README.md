@@ -27,3 +27,5 @@ The REST endpoints of the Lab as FastAPI `APIRouter`s (v26.3.0 p5-06). Handler b
   rebinds the router's global. Code that must see a patch reads it as a module attribute (`rundata._hz_cache`).
 - May import `lab.jobs`, `lab.stages`, `lab.store`, `lab.features` and the flat legacy modules (BOUNDARIES.toml); nothing imports `lab.api` but `lab.server`.
 - HTTP behaviour (paths, status codes, bodies) is unchanged.
+
+- `decision.py` (v26.4.8): `GET /api/decision`, `POST /api/decision/retrain` (CONTRACTS 8). Reads the Lab's reviews (`lab.reviews`) and hands them to the job.

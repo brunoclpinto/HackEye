@@ -133,3 +133,13 @@ def _no_tracks_weights(tmp_path_factory):
     mp.setenv("HACKEYE_TRACKS_WEIGHTS", str(tmp_path_factory.getbasetemp() / "no-tracks-weights.pt"))
     yield
     mp.undo()
+
+
+# v26.4.8: ``decision.model: learned`` reads the weights of ``HACKEYE_DECISION_WEIGHTS`` (default /models/Decision-HackEye26.4.pt); the
+# tests never see the real weights (the pass falls back to the rule decision without them). The head's own tests set the variable.
+@pytest.fixture(autouse=True)
+def _no_decision_weights(tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HACKEYE_DECISION_WEIGHTS", str(tmp_path_factory.getbasetemp() / "no-decision-weights.pt"))
+    yield
+    mp.undo()
