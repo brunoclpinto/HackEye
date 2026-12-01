@@ -12,10 +12,20 @@ public actor CameraControllerIphone: CameraController {
   
   public init() async {
     let devices = allLocalVideoCameras()
-    for device in devices {
-      await device.setFormatAndFPS(fps: 30)
-      cameras.append(await CameraIphone(device: device))
+    let lidar = lidarCamera()
+    if let lidar {
+      // The Lab wants this list (spec section 5).
+      lidar.lidarFormatsReport().forEach { print($0) }
     }
+    for device in devices {
+      // Only the Wide entry can record with LiDAR (the LiDAR device pairs the wide camera with the sensor).
+      let isWide = device.deviceType == .builtInWideAngleCamera
+      cameras.append(await CameraIphone(device: device, lidarDevice: isWide ? lidar : nil))
+    }
+  }
+
+  private func lidarCamera() -> AVCaptureDevice? {
+    AVCaptureDevice.default(.builtInLiDARDepthCamera, for: .video, position: .back)
   }
   
   private func allLocalVideoCameras() -> [AVCaptureDevice] {

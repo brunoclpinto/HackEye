@@ -114,10 +114,14 @@ public protocol Camera: Actor {
   var name: String {get}
   var zoom: String {get}
   
-  func connect(nextFrame: @escaping (CIImage) -> Void) async
+  /// Connects and delivers every `CameraEvent` to `events`, on the camera's own queue (not the main actor).
+  func connect(events: @escaping @Sendable (CameraEvent) -> Void) async
   func disconnect() async
   func start() async
   func stop() async
+
+  /// The active capture configuration, available once connected. Nil for cameras without a feed.
+  func captureInfo() -> CameraCaptureInfo?
   
   func stateUpdates() -> AsyncStream<CameraState> 
 }

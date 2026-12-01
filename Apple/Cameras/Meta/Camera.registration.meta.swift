@@ -29,7 +29,9 @@ public actor CameraMetaRegistration: Camera {
 
   // MARK: - Camera protocol
 
-  public func connect(nextFrame: @escaping (CIImage) -> Void) async {
+  public func captureInfo() -> CameraCaptureInfo? { nil }
+
+  public func connect(events: @escaping @Sendable (CameraEvent) -> Void) async {
     setState(.connected)
   }
 

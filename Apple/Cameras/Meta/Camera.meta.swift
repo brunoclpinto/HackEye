@@ -10,37 +10,6 @@ import MWDATCore
 import MWDATCamera
 internal import UIKit
 
-// MARK: - FrameGate
-
-/// Thread-safe gate that allows only one frame through at a time.
-/// While a frame is being processed, all subsequent frames are discarded.
-private nonisolated final class FrameGate: @unchecked Sendable {
-  private var processing = false
-  private let lock = NSLock()
-
-  /// Returns `true` if no frame is currently being processed,
-  /// and atomically marks the gate as busy.
-  func tryEnter() -> Bool {
-    lock.lock()
-    defer { lock.unlock() }
-    guard !processing else { return false }
-    processing = true
-    return true
-  }
-
-  func leave() {
-    lock.lock()
-    processing = false
-    lock.unlock()
-  }
-
-  func reset() {
-    lock.lock()
-    processing = false
-    lock.unlock()
-  }
-}
-
 // MARK: - CameraMeta
 
 public actor CameraMeta: Camera {
@@ -65,10 +34,7 @@ public actor CameraMeta: Camera {
 
   // Monitoring
   private var deviceMonitorTask: Task<Void, Never>?
-  private var nextFrameCallback: ((CIImage) -> Void)?
-
-  /// Discards incoming frames while one is still being processed downstream.
-  private let frameGate = FrameGate()
+  private var eventsCallback: (@Sendable (CameraEvent) -> Void)?
 
   init(wearables: WearablesInterface) {
     self.wearables = wearables
@@ -78,7 +44,7 @@ public actor CameraMeta: Camera {
 
   // MARK: - Connect
 
-  public func connect(nextFrame: @escaping (CIImage) -> Void) async {
+  public func connect(events: @escaping @Sendable (CameraEvent) -> Void) async {
     switch state {
       case
           .connected,
@@ -94,7 +60,7 @@ public actor CameraMeta: Camera {
         break
     }
     setState(.connecting)
-    nextFrameCallback = nextFrame
+    eventsCallback = events
 
     // 1 — Check / request camera permission.
     do {
@@ -137,7 +103,7 @@ public actor CameraMeta: Camera {
 
     // 5 — Set up runtime observers.
     setupDeviceSessionObservers(session)
-    setupStreamObservers(stream, nextFrame: nextFrame)
+    setupStreamObservers(stream, events: events)
 
     // 6 — Start device monitoring for disconnect/reconnect.
     startDeviceMonitoring()
@@ -298,24 +264,15 @@ public actor CameraMeta: Camera {
     }
   }
 
-  private func setupStreamObservers(_ stream: StreamSession, nextFrame: @escaping (CIImage) -> Void) {
+  private func setupStreamObservers(_ stream: StreamSession, events: @escaping @Sendable (CameraEvent) -> Void) {
     streamStateToken = stream.statePublisher.listen { [weak self] sdkState in
       Task { [weak self] in
         await self?.handleStreamSessionState(sdkState)
       }
     }
-    let gate = self.frameGate
+    // Every frame goes out: consumers return at once and work on their own queue.
     videoToken = stream.videoFramePublisher.listen { videoFrame in
-      guard gate.tryEnter() else { return }
-      guard
-        let image = videoFrame.makeUIImage(),
-        let ciImage = CIImage(image: image)
-      else {
-        gate.leave()
-        return
-      }
-      nextFrame(ciImage)
-      gate.leave()
+      events(.frame(CameraFrame(sampleBuffer: videoFrame.sampleBuffer, hostTime: HostClock.now())))
     }
     streamErrorToken = stream.errorPublisher.listen { [weak self] sdkError in
       Task { [weak self] in
@@ -406,13 +363,12 @@ public actor CameraMeta: Camera {
   private func teardown() async {
     deviceMonitorTask?.cancel()
     deviceMonitorTask = nil
-    nextFrameCallback = nil
+    eventsCallback = nil
     await cancelAllTokens()
     await streamSession?.stop()
     streamSession = nil
     deviceSession?.stop()
     deviceSession = nil
-    frameGate.reset()
   }
 
   private func cancelAllTokens() async {
@@ -442,5 +398,24 @@ public extension CameraMeta {
   private func setState(_ newState: CameraState) {
     state = newState
     stateContinuations.forEach { $0.yield(newState) }
+  }
+}
+
+/// Feed description
+public extension CameraMeta {
+  /// The glasses stream as configured in `addStream`. Nil until the stream session exists.
+  func captureInfo() -> CameraCaptureInfo? {
+    guard let streamSession else { return nil }
+    let config = streamSession.streamSessionConfig
+    let size = config.resolution.videoFrameSize
+    return CameraCaptureInfo(
+      source: .meta, deviceType: "metaGlasses", position: "glasses",
+      uniqueID: deviceSelector.activeDevice ?? "unknown",
+      formatW: Int(size.width), formatH: Int(size.height),
+      fieldOfViewDeg: nil, geometricDistortionCorrection: nil,
+      stabilization: "unknown", zoom: nil, hdr: nil, colorSpace: nil,
+      intrinsicsDelivery: false, fps: Double(config.frameRate),
+      orientation: nil, rotationAppliedDeg: 0, hasDepth: false
+    )
   }
 }

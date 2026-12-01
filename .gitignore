@@ -71,4 +71,6 @@ media/
 # R&D (Linux rig, see RnD/README.md)
 debug/
 models/
+# ...but not the app's Swift sources (git ignores case on macOS, so `models/` also matched them)
+!Apple/Models/
 __pycache__/
