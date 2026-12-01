@@ -75,16 +75,12 @@ struct CameraView: View {
         else {
           return
         }
-        await camera.connect { [weak viewModel] image in
-          guard let viewModel else { return }
-          Task {
-            await viewModel.processFrame(image)
-          }
-        }
+        await camera.connect(events: viewModel.hub.sink)
       }
     }
     .onDisappear {
       Task {
+        await viewModel.endCapture()
         await viewModel.camera.device?.disconnect()
         viewModel.stopObservingState()
       }
@@ -109,6 +105,10 @@ struct CameraView: View {
     .onChange(of: scenePhase) {
       switch scenePhase {
         case .background, .inactive:
+          if scenePhase == .background, viewModel.state == .started, !viewModel.camera.isRegistration {
+            // The camera cannot run in the background: end the recording like the Stop button.
+            Task { await viewModel.performAction() }
+          }
           if let brightness = savedBrightness {
             UIScreen.main.brightness = brightness
           }
