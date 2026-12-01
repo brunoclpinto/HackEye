@@ -1,6 +1,6 @@
 """The features of one (frame, item) row (v26.4.8): the columns of the decision rows and what the head reads.
 
-``FEATURES`` are the raw columns written by ``tools/decision/extract_rows.py`` (``X`` of the row files) and computed in the pass by
+``FEATURES`` are the raw columns written by ``learned/decision/extract_rows.py`` of HackEye-Models (``X`` of the row files) and computed in the pass by
 ``item_features`` from the same sources: the item's ``hazards.json`` entry (``h``), the frame's ``ego`` dict, the item's world
 track of the previous frame (``w``, a ``worldTracks`` row) and the number of frames the track was seen before (``age``). A missing
 value is NaN. ``model_input`` turns the raw vector into the net's input: each column standardised with the training mean / std

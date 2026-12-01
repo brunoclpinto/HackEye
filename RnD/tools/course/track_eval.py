@@ -1,10 +1,12 @@
-"""Score causal world tracks against the offline track labels (v26.4.6 S1).
+"""Helper of ``course_eval.py`` (a copy of the v26.4.6 tracking evaluation kept here so the course scorer is self-contained;
+the tracking-head training tools live in HackEye-Models ``learned/tracking``).
 
-    tools/tracking/eval.sh [--split test val train] [--rec ...] [--json out.json] [--obs-dir D] [--labels-dir D]
-    python tools/tracking/track_eval.py --obs-dir ~/media/hackeye/tracking/obs-v1 --labels-dir .../labels-v1 --split test
-    python tools/tracking/track_eval.py --hazards <collision dir with hazards.json + worldmap.npz> --labels FILE.npz
+Score causal world tracks against the offline track labels (v26.4.6 S1).
 
-The causal run is an ``obs-v1`` file (``tools/tracking/extract_obs.py``) or a collision directory (``hazards.json``). The
+    python tools/course/track_eval.py --obs-dir ~/media/hackeye-models/learned/tracking/obs-v1 --labels-dir .../labels-v1 --split test
+    python tools/course/track_eval.py --hazards <collision dir with hazards.json + worldmap.npz> --labels FILE.npz
+
+The causal run is an ``obs-v1`` file (``tools/course/extract_obs.py``) or a collision directory (``hazards.json``). The
 labels are ``labels-v1/<rec>.npz`` (``engine.tracking.offline``). Recordings of one split are pooled.
 
 * A world track is matched to the label object that holds most of its *seen* frames (the image track of the frame -> its
@@ -36,7 +38,7 @@ from typing import Any
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import extract_obs  # noqa: E402
+import extract_obs
 
 BANDS_M = (0.0, 5.0, 10.0, 15.0, 20.0)
 HORIZONS_S = (1.0, 2.0, 3.0)

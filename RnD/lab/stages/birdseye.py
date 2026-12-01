@@ -1,19 +1,18 @@
 """The bird's-eye refiner layer of a collision run (v26.4.5, S2): ``collisions/<cid>/birdseye.npz`` (CPU torch).
 
-``birdseye_pass(run_id, cid)`` runs the small top-down network of ``tools/birdseye/model.py`` on every world-map
+``birdseye_pass(run_id, cid)`` runs the small top-down network of ``engine.birdseye.net`` on every world-map
 frame of the run's collision run (causal: ``engine.birdseye.stack_frames`` reads only frames <= i, the same code that
 built the training set) and stores, per frame, ``kind`` ``(N, 200, 200)`` uint8 (255 unknown / 1 surface / 2 object,
 the coding of the reference score), ``pObject`` and ``pKnown`` (uint8 = 255 x probability) and ``t``. It never touches
 the GPU queue. The layer is shown in the World map panel and scored (``mapRefined``); the collision pass does not read
 it. It runs after the world-map pass when the weights exist (``HACKEYE_BIRDSEYE_WEIGHTS``, default
-``/models/BirdsEye-HackEye26.4-736.pt``); ``birdseye_phase`` is that call and never raises (a failure is logged, the
-run stays as it was).
+``/hackeye-models/BirdsEye-HackEye26.4.5-736.pt``); ``birdseye_phase`` is that call and never raises (a failure is
+logged, the run stays as it was).
 """
 
 from __future__ import annotations
 
 import os
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -22,9 +21,8 @@ import numpy as np
 
 from lab.store import runs, util
 
-DEFAULT_WEIGHTS = "/models/BirdsEye-HackEye26.4-736.pt"
+DEFAULT_WEIGHTS = "/hackeye-models/BirdsEye-HackEye26.4.5-736.pt"
 BATCH = 8
-_TOOLS = Path(__file__).resolve().parents[2] / "tools"
 _cache: dict[str, Any] = {}
 
 
@@ -40,9 +38,7 @@ def birdseye_path(run_id: str, cid: str) -> Path:
 
 def _model(path: Path) -> tuple[Any, dict[str, Any], Any]:
     """``(net, thresholds, birdseye.model module)`` of the weights file, cached by path and mtime (CPU)."""
-    if str(_TOOLS) not in sys.path:
-        sys.path.insert(0, str(_TOOLS))
-    from birdseye import model as bm
+    from engine.birdseye import net as bm
 
     key = f"{path}:{path.stat().st_mtime_ns}"
     if _cache.get("key") != key:

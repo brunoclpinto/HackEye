@@ -11,18 +11,22 @@ resolution, constant memory), so the tuning never holds the cells themselves.
 Kinds are coded as in the reference score: 255 unknown, 1 surface, 2 object.
 """
 
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import numpy.typing as npt
 import torch
 from torch import nn
-from torch.nn import functional as F  # noqa: N812
+from torch.nn import functional as F
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 UNKNOWN, SURFACE, OBJECT = 255, 1, 2
 SIZE = 200
@@ -36,8 +40,8 @@ Arr = npt.NDArray[Any]
 
 __all__ = [
     "BANDS_M",
-    "BirdsEyeNet",
     "IN_CH",
+    "BirdsEyeNet",
     "choose_thresholds",
     "confusion_by_band",
     "count_histograms",
@@ -83,7 +87,9 @@ def to_input(x: torch.Tensor) -> torch.Tensor:
 
 def quantise(stack: Arr) -> Arr:
     """Float stack channels (0..1) -> the dataset's uint8 (what the model was trained on)."""
-    q: Arr = np.clip(np.rint(np.asarray(stack, dtype=np.float32)[..., :STACK_CH, :, :] * 255.0), 0, 255).astype(np.uint8)
+    q: Arr = np.clip(np.rint(np.asarray(stack, dtype=np.float32)[..., :STACK_CH, :, :] * 255.0), 0, 255).astype(
+        np.uint8
+    )
     return q
 
 
@@ -265,8 +271,10 @@ def choose_thresholds(
                     ok_k &= (sg["refKnownObjIoU"] or 0.0) >= bk
                 cands.append((tk, to, s, ok_s, ok_k))
 
-        def pick(cs: list[tuple[float, float, dict[str, Any], bool, bool]]) -> tuple[float, float, dict[str, Any], bool, bool]:
-            return max(cs, key=lambda c: (c[2]["objIoU"] or 0.0, c[2]["refKnownObjIoU"] or 0.0))
+        def pick(
+            cs: list[tuple[float, float, dict[str, Any], bool, bool]],
+        ) -> tuple[float, float, dict[str, Any], bool, bool]:
+            return max(cs, key=lambda cand: (cand[2]["objIoU"] or 0.0, cand[2]["refKnownObjIoU"] or 0.0))
 
         both = [c for c in cands if c[3] and c[4]]
         surf = [c for c in cands if c[3]]
@@ -285,7 +293,9 @@ def choose_thresholds(
 # ---- checkpoints ----------------------------------------------------------------------------------------------------
 
 
-def save_checkpoint(path: Path, net: BirdsEyeNet, thresholds: dict[str, Any], extra: dict[str, Any] | None = None) -> str:
+def save_checkpoint(
+    path: Path, net: BirdsEyeNet, thresholds: dict[str, Any], extra: dict[str, Any] | None = None
+) -> str:
     """Write the release file (state dict on CPU, config, thresholds); returns its sha256."""
     state = {k: v.detach().cpu() for k, v in net.state_dict().items()}
     torch.save({"state": state, "config": net.config(), "thresholds": thresholds, "extra": extra or {}}, path)

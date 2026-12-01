@@ -1,4 +1,4 @@
-"""The student's on-disk dataset (written by ``tools/student/build_dataset.py``) and its torch ``Dataset``.
+"""The student's on-disk dataset (HackEye-Models ``learned/student/build_dataset.py``) and its torch ``Dataset``.
 
 Layout of ``<root>`` (``/student/<name>`` in the tools' container):
 

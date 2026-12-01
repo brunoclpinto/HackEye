@@ -9,6 +9,7 @@ Each stage is the verbatim block of ``run_collision`` between two boundaries of 
 from __future__ import annotations
 
 import math
+import os
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -43,7 +44,6 @@ from engine.core.groundgeom import (
 from engine.core.log import (
     log as _log,
 )
-from engine.core.paths import find_common_dir
 from engine.core.settings import (
     HORIZON_HOLD_S,
     MIN_TRACK_AGE_S,
@@ -246,6 +246,9 @@ from engine.worldtracks import tracks as wt_mod
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+# v26.4.10: the learned walking speed is a release of HackEye-Models (``HACKEYE_STEPS_MODEL`` overrides); a missing file = ``rule``.
+DEFAULT_STEPS_MODEL = "/hackeye-models/Steps-HackEye26.4.4.json"
+
 
 @dataclass(frozen=True)
 class Stage:
@@ -281,7 +284,7 @@ def _fused_pose(s: RunState) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     speed: Any = None
     if want == "learned":
         try:
-            model = pos_steps.load_model(find_common_dir() / "config" / "steps.json")
+            model = pos_steps.load_model(os.environ.get("HACKEYE_STEPS_MODEL") or DEFAULT_STEPS_MODEL)
             h = s.settings.user_height_m
             h = float(h) if h is not None else float((s.config.get("body") or {}).get("defaultUserHeightM", 1.78))
             x = pos_steps.window_features(

@@ -16,13 +16,13 @@ depth teacher is the v26.4 reference, not DA2. Plan: `docs/plans/v26.4.2.md`. Ma
 | `labels.py` | `letterbox_geometry`, `source_to_rect`, `source_plane`, `build_range_map`, `apply_range_map`, `View`, `landscape_view`, `portrait_view`, `portrait_x0s`, `render_view`, `sample_grid`, `range_to_cm` / `cm_to_range`, `range_to_z` (ray range -> planar z through the equidistant lens, used when the collision pass loads a student `depth.npz`), `band_index`, `band_weights`, `merge_lut` | pure geometry and label maths: the reference's rectified range grid mapped onto the landscape input through the equidistant lens (nearest pixel, invalid outside the rectified crop / source / content, beyond 25 m, no value); portrait windows as an isotropic affine view of the landscape input (a view pixel keeps the ray of the landscape pixel it shows); inverse-frequency range-band weights (mean 1 over valid pixels, capped 10x, empty band 0); the 124 -> 48 class merge |
 | `data.py` | `StudentDataset`, `OrientedBatchSampler`, `read_index`, `views_of` | the on-disk cache and its torch `Dataset` (`ds[(i, view)]`, view = `landscape` / `portrait-left` / `-center` / `-right`); batches share one orientation |
 
-## Dataset cache (`tools/student/build_dataset.py`, `/student/<name>/`)
+## Dataset cache (HackEye-Models `learned/student/build_dataset.py`, `/student/<name>/`)
 `meta.json`, `index.jsonl`, `images/<id>.jpg` (letterboxed 1280x736 input), `labels/<id>.npz` (`rng` uint16 cm on the landscape label grid, 0 = invalid, one
 cell per 2 input pixels = 640x368; `teacher` uint8 class map), `gt/<id>.png` (curated mask merged to 48 classes, 255 ignore).
 Cells on person / rider / vehicle / animal / ego-vehicle / sky (the teacher's class map) are invalid in the range label. Splits by
 recording: test = Chest-center-0004, Head-center-0001, Chest-center-0002. `bandWeights` come from the train items only.
 
-## Tools (`tools/student/`, run through `tools/student/run.sh`, a one-off `docker run --gpus all` of `hackeye-rnd`)
+## Tools (HackEye-Models `learned/student/`, run through `learned/student/run.sh`, a one-off `docker run --gpus all` of `hackeye-rnd`)
 - `build_dataset.py`: reference library + recordings -> cache (teacher M-1280 run here), plus the curated HackEye26.1-124 frames.
 - `train.py`: bf16 AMP, cosine LR with warm-up, resumable; LR backbone / seg head 1e-5, depth head 1e-3; first epoch backbone + seg head frozen.
   Landscape batches (70 %) and portrait-window batches (30 %). Teacher distillation online (frozen M-1280 forward on the same input).
@@ -33,17 +33,17 @@ recording: test = Chest-center-0004, Head-center-0001, Chest-center-0002. `bandW
 - `export_coreml.py`: **one** Core ML package for both orientations (enumerated input shape 1280x736 default / 736x1280) with **INT8** weights (linear symmetric, per channel; fp16 activations; mlprogram, iOS 16), as the user chose on 2026-11-29; `--precision fp16` as a fallback. ONNX (fp32, per shape) for parity checks. `--int8-sim-out` writes a checkpoint with the same INT8 weight round trip, so `evaluate.py` scores what the phone runs.
 
 ## Release
-`Student-HackEye26.4-48-736` (run `s1`, 2026-11-29): `HackEye/models/Student-HackEye26.4-48-736-int8.mlpackage` (tracked, 13 MB) and
-`models/Student-HackEye26.4-48-736.pt` (local). Results and known issues: `docs/DECISIONS.md` v26.4.2.
+`Student-HackEye26.4.2-48-736` (run `s1`, 2026-11-29; released as v26.4.2): `Student-HackEye26.4.2-48-736-int8.mlpackage` (tracked in the HackEye-Models repo, `models/`, 13 MB) and
+`Student-HackEye26.4.2-48-736.pt` (same folder, local, mounted at `/hackeye-models`). HackEye's own `models/` no longer holds them. Results and known issues: `docs/DECISIONS.md` v26.4.2.
 
 ## Core ML export, what works where
 `coremltools` is not in the `hackeye-rnd` image and must not be added to it. On Linux, inside the one-off container only:
 
-    STUDENT_PIP="coremltools onnx numpy==2.2.5" tools/student/run.sh export_coreml.py --weights /student/runs/<run>/weights.pt \
+    STUDENT_PIP="coremltools onnx numpy==2.2.5" learned/student/run.sh export_coreml.py --weights /student/runs/<run>/weights.pt \
         --out /student/export --format both
 
 (the `numpy==2.2.5` pin matters: coremltools 9 fails to convert the attention block with the numpy that pip would otherwise pull in).
-It writes `Student-HackEye26.4-48-736-int8.mlpackage` (input `image`, RGB, scale 1/255, shape 1280x736 or 736x1280; outputs `seg`
+It writes `Student-HackEye26.4.2-48-736-int8.mlpackage` (input `image`, RGB, scale 1/255, shape 1280x736 or 736x1280; outputs `seg`
 logits at 1/8 and `depth` metres at 1/4) plus the ONNX. Conversion works on Linux but a `.mlpackage` can only be **run** on a Mac. On the Mac:
 1. copy the `.mlpackage` (or the `.onnx` and run `pip install coremltools onnx` + `coremltools.converters.convert("x.onnx", ...)` if the Linux conversion is unavailable);
 2. open it in Xcode (Performance tab, "Generate performance report" on the A14 iPhone) or load it with `MLModel` and time `prediction`;

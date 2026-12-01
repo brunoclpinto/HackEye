@@ -1,4 +1,4 @@
-"""tools/tracking/course_eval.py on a hand-made scene (v26.4.7 S1): a crossing walker on course, one passing at 2 m."""
+"""tools/course/course_eval.py on a hand-made scene (v26.4.7 S1): a crossing walker on course, one passing at 2 m."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-TOOLS = Path(__file__).resolve().parents[2] / "tools" / "tracking"
+TOOLS = Path(__file__).resolve().parents[2] / "tools" / "course"
 sys.path.insert(0, str(TOOLS))
 
 import course_eval as ce  # noqa: E402

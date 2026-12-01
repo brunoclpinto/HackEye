@@ -48,6 +48,9 @@ DEPTH_W, DEPTH_H = 120, 68  # stored depth map size (CONTRACTS depth.npz)
 DEPTH_MIN_REL = 1e-3  # floor for relative depth (non-finite / <= 0 become nan)
 DEPTH_MIN_M, DEPTH_MAX_M = 0.1, 200.0  # clip range for metric depth (metres)
 DEFAULT_MODEL = os.environ.get("HACKEYE_LAB_DEFAULT_MODEL", "Yolo26m-sem-HackEye26.1-48-1280.pt")
+# v26.4.10: /hackeye-models also holds the other learned models (bird's-eye refiner, tracking head, decision head):
+# not segmentation models, never offered in the seg-model picker. Yolo*-sem-* and Student-* (the student) are.
+NON_SEG_MODEL_PREFIXES = ("BirdsEye-", "Tracks-", "Decision-", "Steps-")
 MODEL_DIRS = [
     (Path(os.environ.get("HACKEYE_MODELS_DIR", "/models")), "*.pt"),
     (Path(os.environ.get("HACKEYE_RELEASES_DIR", "/hackeye-models")), "*HackEye*.pt"),

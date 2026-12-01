@@ -10,14 +10,14 @@ this one.
 models/
   detector.pt        bus detector (yolo26s), from YOLO-HackEye
   segmentation.pt     Mapillary Vistas v2.0 124-class semantic seg (yolo26s-sem), from HackEye-Models
-  Student-HackEye26.4-48-736.pt               v26.4.2 perception student (seg + metric depth), from RnD/tools/student
-  Student-HackEye26.4-48-736-int8.mlpackage   its Core ML export for the phone (TRACKED in git, 13 MB; added with
-                                              `git add -f`, the folder is ignored)
 ```
 
-The student's Core ML package is the one exception to "weights are not in this repo": the user decided on 2026-11-29 ("go
-with INT8, one package for both orientations") that the gated INT8 package is small enough to commit. Only gated releases
-are committed; its `.pt` (58 MB) stays local. Results: `RnD/docs/DECISIONS.md` v26.4.2.
+Since v26.4.10 this folder no longer holds any v26.4 weights. The v26.4 learned models (perception student, walking-speed
+model, bird's-eye refiner, tracking head, decision head) are released from **HackEye-Models** `models/` under the names
+`Student-HackEye26.4.2-48-736.pt` (+ `-int8.mlpackage`, the Core ML package the phone runs, tracked there), `Steps-HackEye26.4.4.json`,
+`BirdsEye-HackEye26.4.5-736.pt`, `Tracks-HackEye26.4.6.pt`, `Decision-HackEye26.4.8.pt` (+ `-distilled.pt`, `-replay.npz`,
+`-report.json`). The Lab mounts that folder read-only at `/hackeye-models`; their training code, data and documentation live in
+HackEye-Models `learned/` (see its `learned/README.md`). Results: `RnD/docs/DECISIONS.md` v26.4.2 / .4 / .5 / .6 / .8.
 
 See `manifest.json` for source repos and expected shapes.
 

@@ -10,6 +10,7 @@ services:
     # if your host user isn't uid/gid 1000.
     user: "${UID:-1000}:${GID:-1000}"
     environment:
+      HACKEYE_MODELS_REPO: /hackeye-models-repo
       WANDB_MODE: disabled   # wandb is imported by UniDepth's code only; never let it log or phone home
     volumes:
       - .:/rnd
@@ -19,6 +20,9 @@ services:
       - ../common:/common
       # Base models (depth, ...), read-only: /home/megabeast/models.
       - ../../../models:/base-models:ro
+      # v26.4.10: released weights and the HackEye-Models training code (training tools import the engine from /rnd).
+      - ../../HackEye-Models/models:/hackeye-models:ro
+      - ../../HackEye-Models:/hackeye-models-repo:ro
     deploy:
       resources:
         reservations:
@@ -49,6 +53,7 @@ services:
       YOLO_CONFIG_DIR: /debug/lab/.ultralytics
       # wandb is imported by UniDepth's code only; never let it log or phone home.
       WANDB_MODE: disabled
+      HACKEYE_MODELS_REPO: /hackeye-models-repo
     volumes:
       - .:/rnd
       - ${HACKEYE_MEDIA_HOST_DIR:-../../../media/hackeye}:/media:ro
@@ -61,6 +66,8 @@ services:
       - ../../../models:/base-models:ro
       # Trained HackEye releases, selectable in the Lab's model picker.
       - ../../HackEye-Models/models:/hackeye-models:ro
+      # v26.4.10: the HackEye-Models code (learned/decision + learned/tracking) for the decision Retrain button.
+      - ../../HackEye-Models:/hackeye-models-repo:ro
     deploy:
       resources:
         reservations:

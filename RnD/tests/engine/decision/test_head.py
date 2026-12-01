@@ -125,14 +125,17 @@ def test_world_features_signed_by_side() -> None:
 
 
 def test_features_match_the_row_extraction_tool() -> None:
-    """The columns of ``tools/decision/extract_rows.py`` and the pass are one definition."""
+    """The columns of ``extract_rows.py`` (HackEye-Models ``learned/decision``) and the pass are one definition."""
     import importlib
+    import os
     import sys
     from pathlib import Path as P
 
-    tools = str(P(__file__).resolve().parents[3] / "tools" / "decision")
-    saved = list(sys.path)  # extract_rows puts tools/tracking (a ``replay``, a ``dataset``) at the front of sys.path
-    sys.path.insert(0, tools)
+    repo = P(os.environ.get("HACKEYE_MODELS_REPO", "/hackeye-models-repo")) / "learned"
+    if not (repo / "decision" / "extract_rows.py").is_file():
+        pytest.skip("the HackEye-Models repo is not mounted (HACKEYE_MODELS_REPO)")
+    saved = list(sys.path)  # extract_rows puts the tracking tools (``replay``, ``dataset``) at the front of sys.path
+    sys.path.insert(0, str(repo / "decision"))
     try:
         er = importlib.import_module("extract_rows")
     finally:

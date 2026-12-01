@@ -1,7 +1,7 @@
 """Score collision-course decisions against the offline course labels (v26.4.7 S1).
 
-    tools/tracking/course_eval.sh [--split test val train] [--rec ...] [--json out.json] [--per-rec]
-    python tools/tracking/course_eval.py --hazards <collision dir with hazards.json + worldmap.npz> --labels FILE.npz
+    tools/course/course_eval.sh [--split test val train] [--rec ...] [--json out.json] [--per-rec]
+    python tools/course/course_eval.py --hazards <collision dir with hazards.json + worldmap.npz> --labels FILE.npz
 
 The truth is ``engine.tracking.course``: for each labelled *mover* object (not static) and frame, whether the object's smoothed
 future path comes within ``beepLateralM`` (0.9 m) of the user's path within ``courseMaxSeconds`` (8 s). Two truths:
@@ -38,9 +38,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-import track_eval  # noqa: E402
+import track_eval
 
-from engine.tracking import course as course_mod  # noqa: E402
+from engine.tracking import course as course_mod
 
 BANDS_M = track_eval.BANDS_M
 SPLITS = track_eval.SPLITS

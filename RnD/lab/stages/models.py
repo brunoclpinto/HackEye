@@ -14,7 +14,7 @@ from typing import Any
 from lab.store import constants, runs, util
 from lab.store import requests as store_requests
 
-DEFAULT_STUDENT_WEIGHTS = "/models/Student-HackEye26.4-48-736.pt"
+DEFAULT_STUDENT_WEIGHTS = "/hackeye-models/Student-HackEye26.4.2-48-736.pt"
 DEFAULT_STUDENT_BASE = "/hackeye-models/Yolo26m-sem-HackEye26.1-48-1280.pt"
 
 

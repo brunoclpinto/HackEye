@@ -15,10 +15,10 @@
     "note": "Supersedes the earlier 19-class Cityscapes checkpoint (see common/config/safety_mapping.json). Loaded via Ultralytics' task='semantic' predict() path, not a raw-logit forward pass — verify with models/export.py before trusting it in the pipeline."
   },
   "student": {
-    "expectedFile": "Student-HackEye26.4-48-736.pt",
-    "coreml": "Student-HackEye26.4-48-736-int8.mlpackage (tracked in git, 13 MB: one mlprogram, enumerated input 1280x736 default / 736x1280, INT8 weights, fp16 activations, iOS 16)",
+    "expectedFile": "Student-HackEye26.4.2-48-736.pt (in HackEye-Models models/, mounted at /hackeye-models; no longer in this folder)",
+    "coreml": "Student-HackEye26.4.2-48-736-int8.mlpackage (tracked in the HackEye-Models repo, models/, 13 MB: one mlprogram, enumerated input 1280x736 default / 736x1280, INT8 weights, fp16 activations, iOS 16)",
     "role": "v26.4.2 perception student: 48-class seg (same taxonomy as the app model) + metric ray range, replacing seg + DA2-small on the phone",
-    "source": "RnD/tools/student (train.py run s1, 2026-11-29); training outputs in ~/media/hackeye/student/runs/s1",
+    "source": "HackEye-Models learned/student (train.py run s1, 2026-11-29); training outputs in ~/media/hackeye-models/learned/student/runs/s1",
     "sha256": "51b010fbbedd7e8fb2dd7df8de396e1495dbaf36ea2e7332dfc4791e2b36e4ca",
     "inputs": "image: RGB 0..255 (Core ML ImageType, scale 1/255)",
     "outputs": {

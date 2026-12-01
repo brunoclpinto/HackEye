@@ -80,7 +80,7 @@ DEFAULTS = {
     # else it falls back to "rule" and says so). assocMinP / assocPreGateChi2 0 = the values stored in the weights (40 for the pre-gate
     # when the training tools replay the rule tracker).
     "model": "rule",
-    "learnedWeights": "/models/Tracks-HackEye26.4.pt",
+    "learnedWeights": "/hackeye-models/Tracks-HackEye26.4.6.pt",
     "assocMinP": 0.0,
     "assocPreGateChi2": 0.0,
 }

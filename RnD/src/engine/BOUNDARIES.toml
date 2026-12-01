@@ -31,6 +31,7 @@ engine = []            # core imports nothing from engine but itself
 [models.decision]   # v26.4.8: numpy-only head (default imports: core + numpy)
 
 [models.birdseye]
+third_party = ["numpy", "scipy", "torch"]   # v26.4.10: net.py (the refiner network, run by the Lab pass) needs torch
 engine = ["engine.core", "engine.worldmap", "engine.reference"]   # v26.4.5: refiner inputs + labels
 
 [models.position]

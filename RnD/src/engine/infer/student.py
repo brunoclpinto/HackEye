@@ -4,8 +4,9 @@
 ``predict_range`` for the depth head. The two calls share one forward when they get the same letterboxed array object,
 so a run whose seg model and depth model are the student pays for one pass per frame.
 
-A student checkpoint is ``models/Student-*.pt`` (``{"state", "depthWidth"}``, see ``engine.student.model``); it holds
-the weights only, so the base architecture comes from an Ultralytics semantic checkpoint (``base_path``).
+A student checkpoint is ``Student-*.pt`` (HackEye-Models ``models/``; ``{"state", "depthWidth"}``, see
+``engine.student.model``); it holds the weights only, so the base architecture comes from an Ultralytics semantic
+checkpoint (``base_path``).
 """
 
 from __future__ import annotations

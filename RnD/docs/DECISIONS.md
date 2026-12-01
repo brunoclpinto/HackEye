@@ -1981,3 +1981,40 @@ Head-center-0001 has no true real-course episode (0 frames): I and W 0.34 false 
 6. **Items move by their own heading / speed dead reckoning**, not by the map's aligned pose.
 
 **Verification.** `tools/check.sh --files <v26.4.9 files> --full`: 2183 passed, with 2 failures in `test_tools_imports` (`tools/student/evaluate.py` imported `parse_size` from a bare `train`, which resolves to `tools/decision/train.py`). Fixed by keeping the helper local; those tests then passed (145). E2E 110/110. 0 drift at `keyframeEvery` 1 (quick equivalence test).
+
+## v26.4.10 — the v26.4 learned models move to HackEye-Models (plan [`plans/v26.4.10.md`](plans/v26.4.10.md); 2026-12-01, user "go for it"; `RnD/` + `common/` + `models/`; collision v26.2.14, 0 drift)
+
+**Why.** The user: "the current custom models created in hackeye lab 26.4 belong in hackeye-models repo. please move them there including documentation, steps taken, how to train ... since they are new models each model must respect the 26.x.x used for versioning. adjust hackeye lab paths to use hackeye-models as it should."
+
+**Decisions:**
+- **The split.** HackEye keeps what the Lab and the app *run*: the engine (model architectures and inference included), the Lab, the offline reference (stage 0, nothing trained), fixtures, the rule logic and its scorers. HackEye-Models (branch `v26.4`, `learned/<model>/`) owns what *trains* a model: dataset builders, training / evaluation / export tools and their tests, the training data, the released weights and the model docs (what it is, steps taken, how to train, results).
+- **Dependency direction.** HackEye-Models' training tools import the HackEye engine (HackEye `RnD/` mounted read-only at `/rnd` in the `hackeye-rnd` image). HackEye reads HackEye-Models only through read-only mounts: `/hackeye-models` (weights) and `/hackeye-models-repo` (code, for the decision Retrain button, `HACKEYE_MODELS_REPO`).
+- **Versions (user rule).** Each model is named with the full HackEye version it shipped in: `<Model>-HackEye<26.x.x>[-classes][-res]` (minor dropped only when 0, so `Yolo26m-sem-HackEye26.1-48-1280` keeps its name). A retrained release takes the version it ships in. Interpretation recorded in the mail: "26.x.x" = the shipping app version, not a per-model counter.
+
+| Model | Shipped in | Now (HackEye-Models `models/`, tracked) | Was |
+|---|---|---|---|
+| Perception student | v26.4.2 | `Student-HackEye26.4.2-48-736.pt` + `-int8.mlpackage` | `models/Student-HackEye26.4-48-736*` |
+| Walking speed (steps) | v26.4.4 | `Steps-HackEye26.4.4.json` | `common/config/steps.json` |
+| Bird's-eye refiner | v26.4.5 | `BirdsEye-HackEye26.4.5-736.pt` | `models/BirdsEye-HackEye26.4-736.pt` |
+| Tracking head | v26.4.6 | `Tracks-HackEye26.4.6.pt` | `models/Tracks-HackEye26.4.pt` |
+| Decision head | v26.4.8 | `Decision-HackEye26.4.8.pt` (+ `-distilled`, `-replay`, `-report`) | `models/Decision-HackEye26.4*` |
+
+**What changed (HackEye):**
+- `tools/{student,birdseye,decision,position}` and the model tools of `tools/tracking` left the repo (now HackEye-Models `learned/`), with their tests.
+- Run-time code the Lab imports moved into the engine: `tools/birdseye/model.py` → `engine/birdseye/net.py` (BOUNDARIES: birdseye may import torch), `tools/decision/tuning.py` → `engine/decision/tuning.py`; new tests `tests/engine/birdseye/test_net.py`, `tests/engine/decision/test_tuning.py`, shared rows helper `tests/decision_rows.py`.
+- The v26.4.7 course evaluation scores rule logic, so it stays: `tools/course/` (`course_eval.py`, `course_eval.sh`, `course_fixtures.py`, plus helper copies of `track_eval.py` / `extract_obs.py`; keep in step with HackEye-Models `learned/tracking`).
+- Defaults `/models/...` → `/hackeye-models/<versioned name>` (`collision.json` `worldTracks.learnedWeights`, `decision.weights`; Lab student weights). Steps model: `HACKEYE_STEPS_MODEL`, default `/hackeye-models/Steps-HackEye26.4.4.json`, missing → rule.
+- Seg-model picker hides non-seg releases (`BirdsEye-`, `Tracks-`, `Decision-`, `Steps-`).
+- Decision Retrain imports `extract_rows` + tracking modules from `$HACKEYE_MODELS_REPO/learned/{decision,tracking}`; mount missing → 503 with a message. Output stays Lab-local.
+- Compose: `/hackeye-models-repo` mount + env for `lab` and `rnd` (and staging / check composes).
+- Data: `~/media/hackeye/{student,birdseye,tracking,decision}` → `~/media/hackeye-models/learned/<model>`. `reference/` (the Lab's library) and `cost/` (keyframe runs of the rule logic) stay.
+
+**HackEye-Models side** (branch `v26.4` from `lab26.1`): `learned/` with per-model `run.sh` (shared `common.sh`), tests (`learned/test.sh`), READMEs per model, copies of the plans (v26.4, .2, .4, .5, .6, .8, .9) and DECISIONS entries in `learned/docs/`. Training never overwrites a release: plain runs write into their run dir, `--release <path>` writes a release and refuses an existing file.
+
+**Verification.** 0 drift: a learned-arm re-run of Chest-0004 0-454 (`worldTracks.model` + `decision.model` learned) before (c2, old paths) and after (c3) gives identical `events.json` and `birdseye.npz`; `hazards.json` differs only in the weight path strings, `worldmap.npz` only in `ms` timings and NaN entries of `agreePrior`. HackEye unit suite in the Lab container and `tools/check.sh --full` pass; HackEye-Models `learned/test.sh` 64 passed (student 8, birdseye 16, decision 22, position 7, tracking 11); E2E 110/110 after the bump.
+
+**Known / possible issues:**
+1. **`Apple/` not touched.** `Apple/HackEyeBenchmarks` names `Student-HackEye26.4-48-736-int8` from HackEye `models/`; the package is now `HackEye-Models/models/Student-HackEye26.4.2-48-736-int8.mlpackage` (Xcode prompt in the mail).
+2. **Cross-repo coupling.** HackEye-Models tools depend on the HackEye engine API at a given commit; a breaking engine change needs `learned/test.sh` re-run. The course helper copies in `tools/course/` can drift from `learned/tracking`.
+3. **Student `.pt` (58 MB) is now tracked** in HackEye-Models, per that repo's rule (releases tracked); GitHub warns above 50 MB.
+4. **Student epochs:** the v26.4.9 plan says the release had 4 epochs; DECISIONS v26.4.2 and the run log say 8. The model README uses 8.

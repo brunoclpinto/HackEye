@@ -26,9 +26,16 @@ def get_decision() -> dict[str, Any]:
 @router.post("/api/decision/retrain", status_code=202)
 def post_retrain() -> dict[str, Any]:
     """Rebuild the review rows (fixtures + the Lab's current reviews) and fine-tune from the distilled weights in a background
-    thread (CPU); 202 with the ``running`` document. 409 while a retrain runs, 404 without the distilled base weights."""
+    thread (CPU); 202 with the ``running`` document. 409 while a retrain runs, 404 without the distilled base weights, 503 without the HackEye-Models repo mount."""
     if not stage.base_path().is_file() or not stage.replay_path().is_file():
-        raise HTTPException(404, f"The retrain base {stage.base_path()} is missing (tools/decision/train.py writes it)")
+        raise HTTPException(
+            404,
+            f"The retrain base {stage.base_path()} is missing (learned/decision/train.py of HackEye-Models writes it)",
+        )
+    try:
+        stage.repo_tool_dirs()
+    except stage.ModelsRepoMissing as exc:
+        raise HTTPException(503, str(exc)) from None
     annotations = {rec: reviews.list_annotations(rec)["annotations"] for rec in reviews.recordings_with_reviews()}
     try:
         started: dict[str, Any] = jobs_decision.start_retrain(annotations)

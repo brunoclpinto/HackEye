@@ -125,7 +125,7 @@ def _no_birdseye_weights(tmp_path_factory):
     mp.undo()
 
 
-# v26.4.6: ``worldTracks.model: learned`` reads the weights of ``HACKEYE_TRACKS_WEIGHTS`` (default /models/Tracks-HackEye26.4.pt); the
+# v26.4.6: ``worldTracks.model: learned`` reads the weights of ``HACKEYE_TRACKS_WEIGHTS`` (default /hackeye-models/Tracks-HackEye26.4.6.pt); the
 # tests never see the real weights (the head falls back to the rule filter without them). The learned head's own tests set the variable.
 @pytest.fixture(autouse=True)
 def _no_tracks_weights(tmp_path_factory):
@@ -135,7 +135,7 @@ def _no_tracks_weights(tmp_path_factory):
     mp.undo()
 
 
-# v26.4.8: ``decision.model: learned`` reads the weights of ``HACKEYE_DECISION_WEIGHTS`` (default /models/Decision-HackEye26.4.pt); the
+# v26.4.8: ``decision.model: learned`` reads the weights of ``HACKEYE_DECISION_WEIGHTS`` (default /hackeye-models/Decision-HackEye26.4.8.pt); the
 # tests never see the real weights (the pass falls back to the rule decision without them). The head's own tests set the variable.
 @pytest.fixture(autouse=True)
 def _no_decision_weights(tmp_path_factory):

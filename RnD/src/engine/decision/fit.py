@@ -1,6 +1,6 @@
 """Fitting the decision head in numpy (v26.4.8): the fine-tune of the review folds and of the Lab's Retrain.
 
-The distillation on the Lab rows (hundreds of thousands) runs in torch on the GPU (``tools/decision/train.py``) and ends in the
+The distillation on the Lab rows (hundreds of thousands) runs in torch on the GPU (``learned/decision/train.py`` of HackEye-Models) and ends in the
 same layout; everything after it (a few thousand review rows) is this module: Adam on a masked, weighted binary cross entropy per
 output, an L2 pull towards the starting weights (``l2sp``, so the rules the head started from are not forgotten where the reviews
 say nothing), full-batch or mini-batch, seeded: the same inputs give the same weights. numpy only.

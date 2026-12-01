@@ -1,7 +1,7 @@
 """Learned head of the world tracks (v26.4.6): the association MLP and the path predictor, numpy inference only.
 
-The weights file (``models/Tracks-HackEye26.4.pt``) is a numpy ``.npz`` archive (pickle-free, ``allow_pickle=False``) kept
-under the ``.pt`` name of the plan: ``tools/tracking/train.py`` writes it, this module reads it. Imports only numpy and the
+The weights file (``Tracks-HackEye26.4.6.pt`` in HackEye-Models ``models/``) is a numpy ``.npz`` archive (pickle-free, ``allow_pickle=False``) kept
+under the ``.pt`` name of the plan: ``learned/tracking/train.py`` of HackEye-Models writes it, this module reads it. Imports only numpy and the
 stdlib (``engine/BOUNDARIES.toml``): the networks are tiny MLPs run as plain matrix products.
 
 * **Association** (``assoc_*``): a score ``p`` in (0, 1) for a (world track, new image observation) pair of one family.
@@ -12,7 +12,7 @@ stdlib (``engine/BOUNDARIES.toml``): the networks are tiny MLPs run as plain mat
   (``track_features``): the last 2 s of its causal positions in the ego frame, its velocity, the ego speed and turn rate,
   the family and a 32 x 32 patch (0.25 m) of the online map's kinds around it, pooled to 8 x 8 x 2.
 * **Map kinds** (``kind_grid``): the online world map as an 80 x 80 grid at 0.25 m in the ego frame (forward 0 .. 20 m, right
-  -10 .. +10 m), 0 unknown / ignored / mover, 1 surface, 2 object. ``tools/tracking/kinds.py`` stores the same grid for the
+  -10 .. +10 m), 0 unknown / ignored / mover, 1 surface, 2 object. ``learned/tracking/kinds.py`` stores the same grid for the
   training frames.
 """
 

@@ -2,7 +2,7 @@
 learned tracks). Per arm: speech / collision beeps, the user's correct ticks kept (same words within 0.7 s; beeps apart)
 and the wrong ones (remove / incorrect) still said.
 
-    cd /rnd && python tools/tracking/course_fixtures.py [--arms I,K2] [--stride N] [--json out.json]      (Lab container: needs /models for WL)
+    cd /rnd && python tools/course/course_fixtures.py [--arms I,K2] [--stride N] [--json out.json]      (Lab container: needs /hackeye-models for WL)
 
 v26.4.9: ``--stride N`` scores every N-th recorded frame (the plain low-rate arm: N = 2 is 3 fps, N = 3 is 2 fps); the arms K2 / K3 run the
 keyframe mode on every 2nd / 3rd tick (``perception.keyframeEvery``); ``--arms`` picks arms by name (default I, W, WL).

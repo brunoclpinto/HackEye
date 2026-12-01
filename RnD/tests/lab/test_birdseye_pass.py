@@ -1,7 +1,7 @@
 """lab.stages.birdseye + routes (v26.4.5, S2): the refiner layer of a collision run with a TINY untrained model (CPU only).
 
 The synthetic world map is the one of the reference-stage tests plus the layers the refiner reads; the weights file is a
-small random U-Net saved by ``tools/birdseye/model.py``."""
+small random U-Net saved by ``engine.birdseye.net``."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
-from birdseye import model as bm  # noqa: E402
+from engine.birdseye import net as bm  # noqa: E402
 
 from lab import analysis, collisions, server  # noqa: E402
 from tests.lab.test_reference_stage import RUN, _build, _lab_artifacts  # noqa: E402

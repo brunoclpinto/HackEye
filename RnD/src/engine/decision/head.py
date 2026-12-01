@@ -4,7 +4,7 @@ Outputs (logits): 0 **beep** (``Item.collision``), 1 **speak** (``Item.speak``),
 used by the training only; it is not read by the pass). Each of the first two has a threshold on its probability, stored in the
 weights' ``meta`` (``thresholds``) and overridable by the config.
 
-The weights file is a pickle-free numpy ``.npz`` archive kept under the ``.pt`` name of the plan, like ``Tracks-HackEye26.4.pt``:
+The weights file is a pickle-free numpy ``.npz`` archive kept under the ``.pt`` name of the plan, like ``Tracks-HackEye26.4.6.pt``:
 ``n``, ``w<i>`` / ``b<i>`` (ReLU between layers, linear output), ``mu`` / ``sd`` (the raw columns' mean / std) and ``meta`` (JSON).
 """
 

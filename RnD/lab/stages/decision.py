@@ -1,12 +1,14 @@
 """The decision head's Retrain step (v26.4.8, CPU): fine-tune the distilled weights on the review rows of today.
 
 ``status()`` reports the active weights (the release the pass reads), its date, its fold scores and the last retrain.
-``retrain(annotations)`` rebuilds the review rows -- the reviewed fixtures replayed under ``rule`` (``tools/decision/extract_rows.py``)
+``retrain(annotations)`` rebuilds the review rows -- the reviewed fixtures replayed under ``rule`` (``extract_rows.py`` of HackEye-Models ``learned/decision/``)
 plus the Lab's current reviews, mapped on the hazards / events of the collision run each verdict was made against -- fine-tunes from
-the distilled weights (``Decision-HackEye26.4-distilled.pt``, with its rehearsal sample ``-replay.npz``, both written by
-``tools/decision/train.py``), picks the thresholds, and writes ``<LAB_DIR>/decision/Decision-<stamp>.pt`` plus ``decision.json``.
+the distilled weights (``Decision-HackEye26.4.8-distilled.pt``, with its rehearsal sample ``-replay.npz``, both written by
+``learned/decision/train.py`` of HackEye-Models), picks the thresholds, and writes ``<LAB_DIR>/decision/Decision-<stamp>.pt`` plus ``decision.json``.
 Nothing is activated: point ``decision.weights`` (or ``HACKEYE_DECISION_WEIGHTS``) at the new file and set ``decision.model``
-``learned``. The same numpy fine-tune as the training tool (``tools/decision/tuning.py``); never the GPU.
+``learned``. The same numpy fine-tune as the training tool (``engine.decision.tuning``); never the GPU. ``extract_rows`` and the tracking modules it needs are imported from the
+HackEye-Models repo mounted read-only at ``HACKEYE_MODELS_REPO`` (default ``/hackeye-models-repo``); without that mount the Retrain
+answers 503 (``ModelsRepoMissing``) and ``status()`` still works.
 """
 
 # ruff: noqa: E501
@@ -34,9 +36,28 @@ from lab.store import collision_docs, recordings, util
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-DEFAULT_WEIGHTS = "/models/Decision-HackEye26.4.pt"
+DEFAULT_WEIGHTS = "/hackeye-models/Decision-HackEye26.4.8.pt"
 _ROOT = Path(__file__).resolve().parents[2]
 _TOOLS = _ROOT / "tools"
+
+
+class ModelsRepoMissing(RuntimeError):
+    """The HackEye-Models repo (``learned/decision`` + ``learned/tracking``) is not mounted: Retrain cannot run."""
+
+
+def models_repo() -> Path:
+    return Path(os.environ.get("HACKEYE_MODELS_REPO", "/hackeye-models-repo"))
+
+
+def repo_tool_dirs() -> tuple[Path, Path]:
+    """``(learned/decision, learned/tracking)`` of the HackEye-Models repo; raises ModelsRepoMissing when either is not there."""
+    dec, trk = models_repo() / "learned" / "decision", models_repo() / "learned" / "tracking"
+    if not (dec / "extract_rows.py").is_file() or not trk.is_dir():
+        raise ModelsRepoMissing(
+            f"The HackEye-Models repo is not mounted at {models_repo()} (learned/decision/extract_rows.py): "
+            "the decision Retrain needs it (HACKEYE_MODELS_REPO, compose mount ../../HackEye-Models:/hackeye-models-repo:ro)"
+        )
+    return dec, trk
 
 
 def weights_path() -> Path:
@@ -117,11 +138,12 @@ def status() -> dict[str, Any]:
 # ----------------------------------------------------------------------------------------------------- rows
 @contextlib.contextmanager
 def _tool_paths() -> Iterator[None]:
-    """The tool directories on ``sys.path`` for the duration of the block only (``tools/tracking`` has a ``replay`` and a ``dataset``
+    """The tool directories on ``sys.path`` for the duration of the block only (HackEye-Models ``learned/tracking`` has a ``replay`` and a ``dataset``
     that must not shadow the tests' own modules afterwards)."""
+    dec, trk = repo_tool_dirs()
     saved = list(sys.path)
     try:
-        for p in (_TOOLS / "decision", _TOOLS, _TOOLS / "tracking", _ROOT / "src"):
+        for p in (dec, _TOOLS, trk, _ROOT / "src"):
             if str(p) not in sys.path:
                 sys.path.insert(0, str(p))
         import engine.decision  # noqa: F401  (load the real src/engine before tests/ shadows it)
@@ -138,7 +160,7 @@ def _tools() -> tuple[Any, Any, Any]:
     """``(extract_rows, collision_score, tuning)``."""
     with _tool_paths():
         er = importlib.import_module("extract_rows")
-        tu = importlib.import_module("tuning")
+        tu = importlib.import_module("engine.decision.tuning")
         cs = importlib.import_module("collision_score")
     return er, cs, tu
 
@@ -198,7 +220,7 @@ def retrain(annotations: dict[str, list[dict[str, Any]]], report: Any = None) ->
     base, replay_file = base_path(), replay_path()
     if not base.is_file() or not replay_file.is_file():
         raise FileNotFoundError(
-            f"the retrain base {base} / {replay_file} is missing (tools/decision/train.py writes them)"
+            f"the retrain base {base} / {replay_file} is missing (learned/decision/train.py of HackEye-Models writes them)"
         )
     rep = report or (lambda _f: None)
     t0 = time.time()

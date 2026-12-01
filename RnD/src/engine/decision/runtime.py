@@ -1,6 +1,6 @@
 """The ``decision`` pass settings: ``model`` ``rule`` | ``learned``, the weights and the thresholds (v26.4.8).
 
-``learned`` reads ``HACKEYE_DECISION_WEIGHTS`` (the per-fold weights of ``tools/decision/fold_eval.py``, and the tests' way to
+``learned`` reads ``HACKEYE_DECISION_WEIGHTS`` (the per-fold weights of ``learned/decision/fold_eval.py`` of HackEye-Models, and the tests' way to
 see no weights) before ``decision.weights``. Without a readable file the pass falls back to ``rule`` and says why in
 ``fallback`` (also logged). Heads are cached by path and mtime.
 """
@@ -23,7 +23,7 @@ __all__ = ["DEFAULTS", "WEIGHTS_ENV", "DecisionPass", "settings"]
 
 DEFAULTS: dict[str, Any] = {
     "model": "rule",
-    "weights": "/models/Decision-HackEye26.4.pt",
+    "weights": "/hackeye-models/Decision-HackEye26.4.8.pt",
     "thresholds": {"beep": 0.0, "speak": 0.0},
 }
 _HEADS: dict[str, DecisionHead] = {}

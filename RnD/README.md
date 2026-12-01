@@ -151,6 +151,12 @@ speed up as a collision gets closer).
 
 **v26.3.0 work in progress:** the Lab logic is being split into `src/engine/<model>/` -- worker rules in `src/engine/README.md`, gate command `tools/check.sh`.
 
+**HackEye-Models mounts (v26.4.10):** the Lab (and the `rnd` / check containers) mount `../../HackEye-Models/models` read-only at `/hackeye-models`
+(released weights: the segmentation releases, the perception student, the walking-speed model, the bird's-eye refiner, the tracking and decision heads) and
+`../../HackEye-Models` read-only at `/hackeye-models-repo` (env `HACKEYE_MODELS_REPO`; only the decision Retrain button imports code from it,
+`learned/decision` + `learned/tracking`; without it Retrain answers 503). The v26.4 learned models' training tools, data, runs and documentation live
+in HackEye-Models `learned/`, not here; `tools/course/` keeps the world-course scorer (a rule scorer) and `tools/collision_score.py` the fixture scorer.
+
 ## Staging Lab (modular worktree)
 
 A second Lab (`compose.staging.yaml`, project `rnd-modular`, `127.0.0.1:8775`) built from the

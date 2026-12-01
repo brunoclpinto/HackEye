@@ -1,6 +1,6 @@
 """Perception student (v26.4.2): one network, two heads (48-class seg + ray-range depth) on the production input.
 
-Training / evaluation / export tools live in ``tools/student/``; see README.md here.
+Training / evaluation / export tools live in HackEye-Models ``learned/student/``; see README.md here.
 """
 
 from __future__ import annotations

@@ -81,7 +81,7 @@ The rules below used to be sections of the Lab contract. Section references (`§
 
 ## Offline tracks (`offline.py`, v26.4.6)
 
-Pure numpy (+ scipy `linkage` / `fcluster`), non-causal, nothing here feeds a decision; no new field written. Tools: `tools/tracking/extract.sh` (Lab runs -> `~/media/hackeye/tracking/obs-v1/<rec>.npz`, format in the docstring of `tools/tracking/extract_obs.py`), `tools/tracking/labels.sh` (obs + reference library -> `labels-v1/<rec>.npz` + `manifest.json`), `tools/tracking/track_eval.py` (scores a causal run against the labels).
+Pure numpy (+ scipy `linkage` / `fcluster`), non-causal, nothing here feeds a decision; no new field written. Tools (HackEye-Models `learned/tracking/`, not in this repo): `extract.sh` (Lab runs -> `~/media/hackeye-models/learned/tracking/obs-v1/<rec>.npz`, format in the docstring of `extract_obs.py`), `labels.sh` (obs + reference library -> `labels-v1/<rec>.npz` + `manifest.json`), `track_eval.py` (scores a causal run against the labels). `tools/course/` here keeps a self-contained copy of `track_eval.py` / `extract_obs.py` for the course scorer.
 
 | name | purpose |
 |---|---|
@@ -125,7 +125,7 @@ Lookup of the object of a hazard row `(frame, trackId)`: the segment with `segTr
 
 ## Course labels (`course.py`, v26.4.7)
 
-Pure numpy, non-causal, nothing here feeds a decision. Tools: `tools/tracking/course_eval.sh` (`course_eval.py`) scores a run's collision decisions against these labels; `~/media/hackeye/tracking/baseline-course-v1.json` holds the v26.4.6 baseline.
+Pure numpy, non-causal, nothing here feeds a decision. Tools: `tools/course/course_eval.sh` (`course_eval.py`, in this repo: it scores the world-course rule, not a trained model) scores a run's collision decisions against these labels; `~/media/hackeye-models/learned/tracking/baseline-course-v1.json` holds the v26.4.6 baseline.
 
 **Definition.** For a labelled *mover* object (not `objStatic`) and a frame at time `t0`: take the object's smoothed path (`sX`, `sY` of `labels-v1`, interpolated) and the user's real path (the reference pose `track.npz`, `xy`, interpolated) over `s` in `[0, horizon_s]`, sampled every `step_s` (0.1 s). The true closest approach is `min_s |object(t0+s) - user(t0+s)|` (centre to centre, m) and `closest_s` its `s`.
 

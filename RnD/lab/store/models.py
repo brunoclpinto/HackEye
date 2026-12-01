@@ -15,7 +15,9 @@ def list_models() -> list[dict[str, Any]]:
     paths: list[Path] = []
     for directory, pattern in constants.MODEL_DIRS:
         if directory.is_dir():
-            paths += sorted(directory.glob(pattern))
+            paths += sorted(
+                p for p in directory.glob(pattern) if not p.name.startswith(constants.NON_SEG_MODEL_PREFIXES)
+            )
     releases = [p for p in paths if "HackEye" in p.name]
 
     # Newest app release first: versioned names ("...HackEye26.1-48-1280") by version, then

@@ -6,7 +6,8 @@ mount. A ridge regression maps them to the **step length** (speed / cadence, the
 the walking speed is cadence x step length. A standing user (the stationary flag) has speed 0; an unknown cadence has an
 unknown speed (nan), which `fill_speed` holds for a few seconds like the dead reckoner does.
 
-About ten numbers (``common/config/steps.json``) so the phone can run it. Pure numpy.
+About ten numbers (the ``Steps-HackEye26.4.4.json`` release of HackEye-Models, read from
+``HACKEYE_STEPS_MODEL``) so the phone can run it. Pure numpy.
 """
 
 from __future__ import annotations
@@ -142,7 +143,7 @@ def raw_coefficients(model: dict[str, Any]) -> tuple[F64, float]:
 
 
 def make_model(fit: dict[str, Any], **meta: Any) -> dict[str, Any]:
-    """The ``steps.json`` document: the fit plus the feature names, the step clamp and free metadata."""
+    """The steps model document (``Steps-*.json``): the fit plus the feature names, the step clamp and free metadata."""
     return {
         "features": list(FEATURES),
         "windowS": WINDOW_S,

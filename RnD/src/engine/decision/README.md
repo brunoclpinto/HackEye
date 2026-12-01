@@ -1,6 +1,6 @@
 # engine/decision -- the learned beep / speak decision (v26.4.8)
 
-Rows and labels for the decision head. This section is the **row format** (W1, `tools/decision/extract_rows.py`); the model, the
+Rows and labels for the decision head. This section is the **row format** (W1, `learned/decision/extract_rows.py` of HackEye-Models); the model, the
 pass and the Lab route are W2's and are described below it once they exist.
 
 ## Row format: `rows-v1`
@@ -95,9 +95,9 @@ remove / incorrect) plus the `added` events become item labels. Only the matched
 ### Usage
 
 ```
-tools/decision/extract_rows.sh prep      # obs-v2 + labels-v2 from the S0 runs (decision/runs.tsv)
-tools/decision/extract_rows.sh lab       # rows-v1/lab/<rec>.npz
-tools/decision/extract_rows.sh reviews   # rows-v1/reviews.npz
+learned/decision/extract_rows.sh prep      # obs-v2 + labels-v2 from the S0 runs (decision/runs.tsv)
+learned/decision/extract_rows.sh lab       # rows-v1/lab/<rec>.npz
+learned/decision/extract_rows.sh reviews   # rows-v1/reviews.npz
 ```
 
 Row extraction reads `hazards.json` / `events.json` of `runs/<id>/collisions/c1/`; the labels of `labels-v2` are built from the same
@@ -114,10 +114,11 @@ runs, so frame indices agree.
 
 | module | name | purpose |
 |---|---|---|
-| `features.py` | `FEATURES`, `N_FEATURES`, `N_INPUT`, `item_features`, `world_fields`, `world_index`, `image_course`, `model_input`, `column_stats` | the 36 raw columns of a row (one definition for the row files and the pass; `tests/engine/decision/test_head.py` pins it to `tools/decision/extract_rows.py`) and the net's input |
+| `features.py` | `FEATURES`, `N_FEATURES`, `N_INPUT`, `item_features`, `world_fields`, `world_index`, `image_course`, `model_input`, `column_stats` | the 36 raw columns of a row (one definition for the row files and the pass; `tests/engine/decision/test_head.py` pins it to `learned/decision/extract_rows.py` of HackEye-Models (skipped when the repo is not mounted)) and the net's input |
 | `head.py` | `DecisionHead`, `load_head`, `write_weights`, `head_from_params`, `OUTPUTS` | the MLP, numpy inference, weights archive |
 | `fit.py` | `init_params`, `adam_fit`, `forward`, `weighted_bce`, `HIDDEN` | masked, weighted BCE fit with Adam and an L2 pull to the start (L2-SP), numpy (the fine-tune and the Lab's Retrain) |
 | `runtime.py` | `DecisionPass`, `settings`, `DEFAULTS`, `WEIGHTS_ENV` | the `decision` config group: model, weights, thresholds, fallback, the per-track age counter |
+| `tuning.py` | `danger`, `lab_targets`, `review_targets`, `make_replay`, `finetune`, `choose_thresholds`, `balanced`, `review_counts`, `FT`, ... | v26.4.10 (moved here from the old tools folder): the numpy fine-tune, rehearsal sample and thresholds shared by the HackEye-Models training tool (`learned/decision/train.py`) and the Lab's Retrain (`lab/stages/decision.py`) |
 
 ## The network
 
@@ -125,7 +126,7 @@ runs, so frame indices agree.
 - **MLP:** 72 -> 64 -> 32 -> 3 with ReLU, **6,851 parameters** (27 KB as float32). Outputs (logits): **beep** (`Item.collision`), **speak** (`Item.speak`), **course** (auxiliary: the offline course label, used by the training only; the pass ignores it).
 - **Thresholds** on the probability of beep and speak, stored in the weights' `meta.thresholds`; `decision.thresholds` overrides an entry that is not 0.
 - **Cost:** one small matrix product per frame over the danger items (about 20 us on the CPU for a handful of items); the features cost one `hazard_dict` per danger item. Nothing in the pass touches the GPU. Numbers measured on the A14 are the user's.
-- **Weights file** `models/Decision-HackEye26.4.pt`: a numpy `.npz` (pickle-free) under the plan's `.pt` name: `n`, `w<i>`, `b<i>`, `mu`, `sd`, `meta` (JSON: `features`, `nFeatures`, `outputs`, `thresholds`, `kind` distilled | fold | final | retrain, `version`, `stamp`, `heldOutFold`, `reviewRows`, `ft`). A feature-layout mismatch fails the load (the pass then falls back to `rule`). Next to it: `Decision-HackEye26.4-distilled.pt` (the start of every fine-tune), `-replay.npz` (the rehearsal sample) and `-report.json` (the training report with the fold scores).
+- **Weights file** `Decision-HackEye26.4.8.pt` (HackEye-Models `models/`): a numpy `.npz` (pickle-free) under the plan's `.pt` name: `n`, `w<i>`, `b<i>`, `mu`, `sd`, `meta` (JSON: `features`, `nFeatures`, `outputs`, `thresholds`, `kind` distilled | fold | final | retrain, `version`, `stamp`, `heldOutFold`, `reviewRows`, `ft`). A feature-layout mismatch fails the load (the pass then falls back to `rule`). Next to it: `Decision-HackEye26.4.8-distilled.pt` (the start of every fine-tune), `-replay.npz` (the rehearsal sample) and `-report.json` (the training report with the fold scores).
 
 ## The pass (`decision.model`)
 
@@ -133,18 +134,18 @@ runs, so frame indices agree.
 - `learned`: at the **end of the roles stage** (`motion_roles`, after `assign_role`, the solid / lane-part mutes and the standing mute) the head decides `collision` and `speak` of **every item whose role is `danger`**. The role and the urgency stay the rules' (an item the head silences keeps `urgency: final`; the speech policy reads `collision`, so it does not get the final call). Other roles are never touched. Missing or unreadable weights: `rule`, with the reason in `hazards.json` `decisionSettings.fallback` and in the log (`hackeye.decision`). `HACKEYE_DECISION_WEIGHTS` overrides `decision.weights`.
 - **Same features as the rows:** the item's `hazard_dict` (the exact entry `hazards.json` gets, rounded as written), the frame's `ego` dict (`speedMps` rounded to 2 decimals, `stationary`), the item's world track of the **previous** frame (`wt_rows`, set by the world-tracks stage and read one frame later, as `roles.courseSource world` does) and `ageFrames` (`DecisionPass.seen`, frames the image track was in the output before; counted for every item every frame). One difference remains by construction: the roles stage runs before the later `tracking_jump_final` / confirmation stages, so a field those stages change in the same frame (rare) is the earlier value.
 
-## Training (`tools/decision/train.py`, GPU one-off container)
+## Training (HackEye-Models `learned/decision/train.py`, GPU one-off container; the tuning functions are `engine.decision.tuning`)
 
 ```
-tools/decision/run.sh --gpu train.py [--rows /decision/rows-v1] [--out /decision/runs/d1] [--release /models/Decision-HackEye26.4.pt]
-tools/decision/run.sh fold_eval.py [--weights-dir /decision/runs/d1] [--final]        (CPU: replays every reviewed fixture)
+learned/decision/run.sh --gpu train.py [--rows /decision/rows-v1] [--out /decision/runs/d1] [--release /hackeye-models/Decision-HackEye26.4.8.pt]
+learned/decision/run.sh fold_eval.py [--weights-dir /decision/runs/d1] [--final]        (CPU: replays every reviewed fixture)
 ```
 
 1. **Distillation** (torch, GPU): the danger rows (`yDanger == 1`) of the train recordings. Targets: the rules' `yCollision` (beep) and `ySpeak` (speak); `cCourse` (the course label, where known) is the auxiliary output at half weight. Adam 2e-3, batch 2048, the epoch with the lowest validation loss on the val recordings. Standardisation from the train rows.
 2. **Review fine-tune, leave one fixture out** (numpy, `engine.decision.fit`): the review rows' labels become targets (`rBeep` -> beep, `rSpeak` -> speak, mask 0 where there is no review of that kind); the negative review rows of each output are **weighted up to the weight of its positives** (reviews are mostly "correct": 122 beep positives against 9 negatives on the danger rows; unbalanced, the fine-tune never learns the verdicts that remove something; no free parameter, `tuning.balanced`); a **rehearsal sample** of 4,000 stratified train rows with the rules' decisions (weight 0.3) and an **L2-SP pull** (3e-3) to the distilled weights keep the head from forgetting the rules where the reviews say nothing. 150 epochs of full-batch Adam (2e-3). One model per fixture (trained on the other fixtures) -> `fold-<fixture>.pt`, then `final.pt` on all of them (the release). The hyperparameters are fixed in `tuning.FT` and were **not** tuned on the held-out folds.
 3. **Thresholds:** per output the grid value (0.20 .. 0.80 by 0.05) with the best F1 on the validation recordings (against the rules' decisions) averaged with the F1 on the review rows the model trained on; never the held-out fixture.
 4. `report.json`: the distillation's agreement with the rules on val, per fold the held-out review rows' tally (verdict correct and kept / remove or incorrect and still said, head vs rule) and the pooled tally. These are **row-level** (one row = the matched item at the reviewed moment); the gate is the replay below.
-5. `fold_eval.py` is the gate's measure: each reviewed fixture replayed under `rule` and under `learned` with its fold's weights (`HACKEYE_DECISION_WEIGHTS`), counting like `tools/tracking/course_fixtures.py` (correct ticks kept = same words within 0.7 s, beeps apart; wrong ones still said), pooled, with the three gate conditions printed.
+5. `fold_eval.py` is the gate's measure: each reviewed fixture replayed under `rule` and under `learned` with its fold's weights (`HACKEYE_DECISION_WEIGHTS`), counting like `tools/course/course_fixtures.py` (correct ticks kept = same words within 0.7 s, beeps apart; wrong ones still said), pooled, with the three gate conditions printed.
 
 ## Retrain in the Lab
 

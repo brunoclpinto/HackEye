@@ -1,6 +1,6 @@
 # engine/birdseye -- inputs and labels of the bird's-eye refiner (v26.4.5)
 
-Pure numpy. The shared input code of the refiner (`tools/birdseye/` trains it, `lab/stages/birdseye.py` runs it, the phone will
+Pure numpy (`inputs.py`; `net.py`, the refiner network, also needs torch). The shared input code of the refiner (HackEye-Models `learned/birdseye/` trains it, `lab/stages/birdseye.py` runs it, the phone will
 too): the same channels everywhere. Imports `engine.core`, `engine.worldmap`, `engine.reference`. Plan: `docs/plans/v26.4.5.md`.
 
 **Fields written:** none.
@@ -18,15 +18,15 @@ too): the same channels everywhere. Imports `engine.core`, `engine.worldmap`, `e
 Channel layout (20): `0-5` frame i, `6-11` t - 1 s, `12-17` t - 2 s, `18` forward, `19` right; each frame: 0 unknown, 1 surface,
 2 object, 3 conf, 4 surface layer present, 5 object layer present. Left-right flip = flip the width axis and negate channel 19.
 
-Dataset: `tools/birdseye/build_dataset.py` (`tools/birdseye/dataset.sh`) writes `~/media/hackeye/birdseye/ds-v1/<rec>.npz`
+Dataset: `learned/birdseye/build_dataset.py` (`learned/birdseye/dataset.sh`) of HackEye-Models writes `~/media/hackeye-models/learned/birdseye/ds-v1/<rec>.npz`
 (`x` uint8 `(N, 18, 200, 200)`, `y` uint8 `(N, 200, 200)`, `t`, `wmT`, `meta`) and `manifest.json` (split by recording).
 
 ## Model, training and the Lab layer (S2, W2)
 
-`tools/birdseye/model.py`: `BirdsEyeNet`, a 4-level U-Net (24-48-96-192, 1.02 M parameters, 6.6 GFLOPs per map) on the 20 input channels (the 18 stored
+`net.py` (v26.4.10: moved here from the old tools folder, the Lab runs it): `BirdsEyeNet`, a 4-level U-Net (24-48-96-192, 1.02 M parameters, 6.6 GFLOPs per map) on the 20 input channels (the 18 stored
 channels / 255 plus the two coordinate channels, recomputed). Heads: `kind` (2 logits, surface vs object, weighted CE on the cells the reference knows,
 per-band 1/sqrt(frequency) class weights) and `known` (1 logit, BCE on all cells). Per-band rule: unknown when `p(known) < tau_known`, else object when
 `p(object) >= tau_obj`, else surface; the thresholds are chosen on val (`train.py`, `--thresholds-only` to redo it): every val recording keeps the online
 map's surface agreement (within 0.01) and reference-known object IoU, and the object IoU is maximised. `train.py` / `evaluate.py` run through
-`tools/birdseye/run.sh` (GPU, `~/media/hackeye/birdseye` at `/birdseye`). Release weights: `models/BirdsEye-HackEye26.4-736.pt` (local, not committed).
+`learned/birdseye/run.sh` of HackEye-Models (GPU, `~/media/hackeye-models/learned/birdseye` at `/birdseye`). Release weights: `BirdsEye-HackEye26.4.5-736.pt` in HackEye-Models `models/` (local, not committed).
 The Lab layer is `lab/stages/birdseye.py` (CONTRACTS 5.1, routes in 8).

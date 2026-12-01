@@ -60,14 +60,14 @@ The learned walking speed (`ego.speedModel` `learned`). Pure numpy, causal, abou
 | `WINDOW_S` | constant (2.0) | the causal feature window (s) |
 | `window_features` | function | per frame: cadence, bob RMS along gravity, sway RMS, accel-norm std, gyro RMS, user height, mount head (0/1), from the IMU only |
 | `ridge_fit` / `ridge_predict` | functions | standardised ridge regression (mean / scale stored) |
-| `make_model` / `load_model` | functions | the `steps.json` document (features, mean, scale, coef, intercept, `stepRangeM`, training list, LORO score) |
+| `make_model` / `load_model` | functions | the steps model document (`Steps-*.json`) (features, mean, scale, coef, intercept, `stepRangeM`, training list, LORO score) |
 | `predict_step` | function | step length (m), clamped to `stepRangeM` |
 | `walking_speed` | function | cadence x step; 0 when stationary; nan when the cadence is unknown |
 | `fill_speed` | function | holds the last known speed for 5 s |
 | `loro_splits` / `segment_speed_ratios` | functions | leave-one-recording-out splits and the 10 s speed-ratio score |
 
-**Model file:** `common/config/steps.json`, fitted by `tools/position/train_steps.py` on the stage 0 reference speed of 14 library recordings. Excluded from training: Chest-center-0004, Head-center-0002 and the 1080p recordings (v26.4.0 issues). The target is the step length (reference speed / cadence).
+**Model file:** `Steps-HackEye26.4.4.json` in HackEye-Models `models/` (read from `HACKEYE_STEPS_MODEL`, default `/hackeye-models/Steps-HackEye26.4.4.json`; missing = `rule`), fitted by `learned/position/train_steps.py` on the stage 0 reference speed of 14 library recordings. Excluded from training: Chest-center-0004, Head-center-0002 and the 1080p recordings (v26.4.0 issues). The target is the step length (reference speed / cadence).
 
-**Tools:** `tools/position/build_steps_dataset.py` (the dataset), `train_steps.py` (LORO + fit), `pose_eval.py` (sensor-only pose of the variants against every library reference). All run in the Lab container.
+**Tools** (HackEye-Models `learned/position/`): `build_steps_dataset.py` (the dataset), `train_steps.py` (LORO + fit), `pose_eval.py` (sensor-only pose of the variants against every library reference). All run in the Lab container.
 
 **Invariant:** the user-height weight is 0 today, because every recording uses the 1.78 m default. It becomes meaningful once recordings from other users come in.

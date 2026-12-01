@@ -1,7 +1,9 @@
-"""Extract the tracking observations of the v26.4.5 Lab runs (v26.4.6 S1): one ``obs-v1/<rec>.npz`` per run.
+"""Helper of ``track_eval.py`` / ``course_eval.py`` (``extract_doc``); a copy of the v26.4.6 extraction, whose CLI is run through
+HackEye-Models ``learned/tracking``.
 
-    tools/tracking/extract.sh [--rec Chest-center-0004 ...] [--force]        (CPU, a one-off docker run; /media is read-only)
-    python tools/tracking/extract_obs.py --out DIR --runs-dir DIR --runs-tsv FILE [--rec ...] [--force]
+Extract the tracking observations of the v26.4.5 Lab runs (v26.4.6 S1): one ``obs-v1/<rec>.npz`` per run.
+
+    python tools/course/extract_obs.py --out DIR --runs-dir DIR --runs-tsv FILE [--rec ...] [--force]
 
 Source: ``<run>/collisions/c1/hazards.json`` (frames, hazards, worldTracks) and ``worldmap.npz`` (the pose of the Lab's
 ``_WorldMemory``, which the world tracks use). The Lab runs are wiped by a version bump, these files are what survives.
@@ -197,9 +199,9 @@ def extract_run(run_dir: Path, rec: str, cid: str = "c1") -> dict[str, Any]:
         "classNames": run.get("classNames"),
         "settings": doc.get("settings"),
         "worldTracksSettings": doc.get("worldTracksSettings"),
-        "frames": int(len(arrays["t"])),
-        "hazardRows": int(len(arrays["hFrame"])),
-        "worldTrackRows": int(len(arrays["wFrame"])),
+        "frames": len(arrays["t"]),
+        "hazardRows": len(arrays["hFrame"]),
+        "worldTrackRows": len(arrays["wFrame"]),
     }
     arrays["meta"] = np.array(json.dumps(meta))
     return arrays
