@@ -119,6 +119,11 @@
 			path = HackEyeBenchmarks;
 			sourceTree = "<group>";
 		};
+		B3CF00000000000000000001 /* Workflows */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Workflows;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -192,6 +197,7 @@
 			children = (
 				B3D0000300000001A0000001 /* Domain */,
 				B3AE000300000001AE000001 /* WorkflowEngine */,
+				B3CF00000000000000000001 /* Workflows */,
 				B30E1C942F56F913006F2FA1 /* Helpers */,
 			);
 			path = Models;
@@ -304,6 +310,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				B32C5F762F4CE5B800DC01E1 /* HackEye */,
+				B3CF00000000000000000001 /* Workflows */,
 			);
 			name = HackEye;
 			packageProductDependencies = (
@@ -674,6 +681,8 @@
 				INFOPLIST_FILE = HackEye/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Needed to connect to Meta AI Glasses";
 				INFOPLIST_KEY_NSCameraUsageDescription = "This app needs acce to the camera to process frames in real-time for visual impairement assistance.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "HackEye records your walking path with Capture feed, for the HackEye Lab.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "HackEye records your movement with Capture feed, for the HackEye Lab.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -714,6 +723,8 @@
 				INFOPLIST_FILE = HackEye/Info.plist;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Needed to connect to Meta AI Glasses";
 				INFOPLIST_KEY_NSCameraUsageDescription = "This app needs acce to the camera to process frames in real-time for visual impairement assistance.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "HackEye records your walking path with Capture feed, for the HackEye Lab.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "HackEye records your movement with Capture feed, for the HackEye Lab.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

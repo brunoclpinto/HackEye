@@ -30,9 +30,8 @@ class CameraViewModel: ObservableObject {
     self.camera = camera
   }
   
-  /// Frame sink for the camera feed. No processing pipeline is wired in yet.
-  func processFrame(_ frame: CIImage) async {
-  }
+  /// Fans the camera feed out to the active workflows (docs/plans/v26.1.1.md).
+  let hub = FeedWorkflowHub()
   
   func performAction() async {
     guard let device = camera.device else {
@@ -48,13 +47,31 @@ class CameraViewModel: ObservableObject {
     switch state {
       case .connected, .stopped:
         await device.start()
+        if
+          !camera.isRegistration,
+          CaptureSettings.current().enabled,
+          await device.state == .started
+        {
+          hub.setWorkflows([CaptureFeedWorkflow(settings: CaptureSettings.current())])
+          if let info = await device.captureInfo() {
+            await hub.start(camera: info)
+          }
+        } else {
+          hub.setWorkflows([])
+        }
       case .started:
+        await endCapture()
         await device.stop()
       default:
         break
     }
   }
   
+  /// Ends the recording, if any: finishes the files. Safe to call at any time.
+  func endCapture() async {
+    await hub.stop()
+  }
+
   func startObservingState() async {
     guard let camera = self.camera.device else { return }
     stateTask?.cancel()
@@ -63,6 +80,14 @@ class CameraViewModel: ObservableObject {
       for await state in await camera.stateUpdates() {
         self.state = state
         self.action = self.actionForState(state)
+        switch state {
+          case .stopping, .stopped, .disconnecting, .disconnected, .forceDisconnect:
+            // The camera stopped or was lost: finish the files (no-op when nothing records).
+            // Not on `.starting`: a late update could otherwise end a recording that just began.
+            await self.hub.stop()
+          default:
+            break
+        }
       }
     }
   }

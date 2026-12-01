@@ -7,23 +7,128 @@
 
 import AVFoundation
 import CoreImage
+internal import UIKit
+
+/// Readable name of a dropped-frame reason attachment (`FrameWasLate` becomes `frameWasLate`).
+nonisolated private func droppedReasonName(_ sampleBuffer: CMSampleBuffer) -> String {
+  guard
+    let reason = CMGetAttachment(
+      sampleBuffer, key: kCMSampleBufferAttachmentKey_DroppedFrameReason, attachmentModeOut: nil
+    ) as? String
+  else { return "unknown" }
+  if reason == kCMSampleBufferDroppedFrameReason_FrameWasLate as String { return "frameWasLate" }
+  if reason == kCMSampleBufferDroppedFrameReason_OutOfBuffers as String { return "outOfBuffers" }
+  if reason == kCMSampleBufferDroppedFrameReason_Discontinuity as String { return "discontinuity" }
+  return reason
+}
+
+/// The phone's current orientation, written by the camera actor and read by the delegates on the output queue.
+nonisolated private final class DeviceOrientationBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var current: VideoOrientation
+  
+  init(_ orientation: VideoOrientation) { current = orientation }
+  
+  var value: VideoOrientation {
+    get { lock.withLock { current } }
+    set { lock.withLock { current = newValue } }
+  }
+}
 
 nonisolated private final class IphoneCameraOutputDelegate: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
-  let nextFrame: ((CIImage) -> Void)
+  let events: @Sendable (CameraEvent) -> Void
+  /// The session's synchronization clock, to convert presentation times to host time.
+  let clock: CMClock?
+  /// The active capture device, read for `lensPosition` on every frame.
+  let device: AVCaptureDevice
+  let orientation: DeviceOrientationBox
   
-  init(nextFrame: @escaping (CIImage) -> Void) {
-    self.nextFrame = nextFrame
+  init(device: AVCaptureDevice, orientation: DeviceOrientationBox, clock: CMClock?, events: @escaping @Sendable (CameraEvent) -> Void) {
+    self.device = device
+    self.orientation = orientation
+    self.clock = clock
+    self.events = events
     super.init()
   }
   
   func captureOutput(_ output: AVCaptureOutput,
                      didOutput sampleBuffer: CMSampleBuffer,
                      from connection: AVCaptureConnection) {
-    guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+    let hostTime = HostClock.seconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer), on: clock)
+    events(.frame(CameraFrame(
+      sampleBuffer: sampleBuffer, hostTime: hostTime, lensPosition: Float(device.lensPosition),
+      deviceOrientation: orientation.value
+    )))
+  }
+
+  func captureOutput(_ output: AVCaptureOutput,
+                     didDrop sampleBuffer: CMSampleBuffer,
+                     from connection: AVCaptureConnection) {
+    let hostTime = HostClock.seconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer), on: clock)
+    events(.drop(hostTime: hostTime, reason: droppedReasonName(sampleBuffer)))
+  }
+}
+
+/// LiDAR device: video and depth arrive together through the synchronizer.
+nonisolated private final class IphoneCameraSyncDelegate: NSObject, AVCaptureDataOutputSynchronizerDelegate {
+  let events: @Sendable (CameraEvent) -> Void
+  let clock: CMClock?
+  let videoOutput: AVCaptureVideoDataOutput
+  let depthOutput: AVCaptureDepthDataOutput
+  /// The active capture device, read for `lensPosition` on every frame.
+  let device: AVCaptureDevice
+  let orientation: DeviceOrientationBox
+  
+  init(
+    device: AVCaptureDevice,
+    orientation: DeviceOrientationBox,
+    videoOutput: AVCaptureVideoDataOutput,
+    depthOutput: AVCaptureDepthDataOutput,
+    clock: CMClock?,
+    events: @escaping @Sendable (CameraEvent) -> Void
+  ) {
+    self.device = device
+    self.orientation = orientation
+    self.videoOutput = videoOutput
+    self.depthOutput = depthOutput
+    self.clock = clock
+    self.events = events
+    super.init()
+  }
+  
+  func dataOutputSynchronizer(_ synchronizer: AVCaptureDataOutputSynchronizer,
+                              didOutput synchronizedDataCollection: AVCaptureSynchronizedDataCollection) {
+    guard
+      let video = synchronizedDataCollection.synchronizedData(for: videoOutput)
+        as? AVCaptureSynchronizedSampleBufferData
+    else { return }
+    
+    if video.sampleBufferWasDropped {
+      let reason: String
+      switch video.droppedReason {
+        case .lateData: reason = "frameWasLate"
+        case .outOfBuffers: reason = "outOfBuffers"
+        case .discontinuity: reason = "discontinuity"
+        default: reason = "unknown"
+      }
+      events(.drop(hostTime: HostClock.seconds(video.timestamp, on: clock), reason: reason))
       return
     }
     
-    nextFrame(CIImage(cvPixelBuffer: pixelBuffer))
+    var depth: DepthFrame?
+    if
+      let synced = synchronizedDataCollection.synchronizedData(for: depthOutput)
+        as? AVCaptureSynchronizedDepthData,
+      !synced.depthDataWasDropped
+    {
+      depth = DepthFrame(depthData: synced.depthData, hostTime: HostClock.seconds(synced.timestamp, on: clock))
+    }
+    let sampleBuffer = video.sampleBuffer
+    let hostTime = HostClock.seconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer), on: clock)
+    events(.frame(CameraFrame(
+      sampleBuffer: sampleBuffer, hostTime: hostTime, depth: depth, lensPosition: Float(device.lensPosition),
+      deviceOrientation: orientation.value
+    )))
   }
 }
 
@@ -33,21 +138,41 @@ public actor CameraIphone: Camera {
   public let zoom: String
   
   private let device: AVCaptureDevice
+  /// The back LiDAR depth camera, for the Wide entry on a LiDAR iPhone.
+  private let lidarDevice: AVCaptureDevice?
+  /// The device the session runs on: `device`, or `lidarDevice` while Capture feed is on.
+  private var activeDevice: AVCaptureDevice
   private var session: AVCaptureSession?
   private var input: AVCaptureDeviceInput?
   private var output: AVCaptureVideoDataOutput?
   private var videoConnection: AVCaptureConnection?
-  private var delegate: IphoneCameraOutputDelegate?
+  private var depthOutput: AVCaptureDepthDataOutput?
+  private var synchronizer: AVCaptureDataOutputSynchronizer?
+  /// The video delegate, or the synchronizer delegate on the LiDAR device.
+  private var delegate: NSObject?
+  private var events: (@Sendable (CameraEvent) -> Void)?
+  private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+  private var rotationObservation: NSKeyValueObservation?
+  private var notificationTokens: [NSObjectProtocol] = []
+  /// The phone's current orientation, shared with the delegates to tag every frame.
+  private var orientationBox = DeviceOrientationBox(.portrait)
+  /// The last angle reported as `.orientationChanged` (or applied at connect), to avoid duplicates.
+  private var lastReportedAngle: CGFloat?
+  /// The back-camera angle for the phone's physical orientation; nil when flat or unknown.
+  private var deviceAngle: CGFloat?
+  private var generatingDeviceOrientation = false
   private let sessionQueue = DispatchQueue(label: "camera.session.queue")
   private var stateContinuations: [AsyncStream<CameraState>.Continuation] = []
   
-  init(device: AVCaptureDevice) async {
+  init(device: AVCaptureDevice, lidarDevice: AVCaptureDevice? = nil) async {
     self.device = device
+    self.lidarDevice = lidarDevice
+    self.activeDevice = device
     self.name = await device.deviceType.humanReadable
     self.zoom = await device.deviceType.zoom
   }
   
-  public func connect(nextFrame: @escaping (CIImage) -> Void) async {
+  public func connect(events: @escaping @Sendable (CameraEvent) -> Void) async {
     switch state {
       case
           .connected,
@@ -71,11 +196,18 @@ public actor CameraIphone: Camera {
       return
     }
     
+    let useLidar = lidarDevice != nil && CaptureSettings.current().enabled
+    let activeDevice = useLidar ? (lidarDevice ?? device) : device
+    self.activeDevice = activeDevice
+    activeDevice.configureForRecording(lidar: useLidar)
+    
     let session = AVCaptureSession()
+    // Keep the format chosen above; the default preset would replace it.
+    session.sessionPreset = .inputPriority
     session.beginConfiguration()
     
     guard
-      let input = try? AVCaptureDeviceInput(device: self.device),
+      let input = try? AVCaptureDeviceInput(device: activeDevice),
       session.canAddInput(input)
     else {
       session.commitConfiguration()
@@ -91,10 +223,6 @@ public actor CameraIphone: Camera {
       kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
     ]
     
-    let delegate = IphoneCameraOutputDelegate(nextFrame: nextFrame)
-    let outputQueue = DispatchQueue(label: "camera.stream.video.output.queue")
-    output.setSampleBufferDelegate(delegate, queue: outputQueue)
-    
     guard session.canAddOutput(output) else {
       session.commitConfiguration()
       await forceDisconnect()
@@ -103,21 +231,85 @@ public actor CameraIphone: Camera {
     }
     session.addOutput(output)
     
+    var depthOutput: AVCaptureDepthDataOutput?
+    if useLidar {
+      let depth = AVCaptureDepthDataOutput()
+      depth.isFilteringEnabled = false
+      depth.alwaysDiscardsLateDepthData = true
+      guard session.canAddOutput(depth) else {
+        session.commitConfiguration()
+        await forceDisconnect()
+        setState(.disconnected(.noOutput))
+        return
+      }
+      session.addOutput(depth)
+      depthOutput = depth
+    }
+    
     guard let connection = output.connection(with: .video) else {
       session.commitConfiguration()
       await forceDisconnect()
       setState(.disconnected(.noVideo))
       return
     }
-    connection.videoRotationAngle = 90
+    if connection.isVideoStabilizationSupported {
+      connection.preferredVideoStabilizationMode = .off
+    }
+    if connection.isCameraIntrinsicMatrixDeliverySupported {
+      connection.isCameraIntrinsicMatrixDeliveryEnabled = true
+    }
+    
+    // The connection stays in sensor orientation (angle 0) for the whole session: changing it while running
+    // stalls the pipeline. Frames are tagged with the phone's orientation instead. The coordinator can lag
+    // when the phone is already turned as the screen opens, so the physical orientation is tracked too.
+    if connection.isVideoRotationAngleSupported(0) {
+      connection.videoRotationAngle = 0
+    }
+    let physical = await MainActor.run { () -> UIDeviceOrientation in
+      UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+      return UIDevice.current.orientation
+    }
+    generatingDeviceOrientation = true
+    deviceAngle = Self.rotationAngle(for: physical)
+    let coordinator = AVCaptureDevice.RotationCoordinator(device: activeDevice, previewLayer: nil)
+    let angle = deviceAngle ?? coordinator.videoRotationAngleForHorizonLevelCapture
+    lastReportedAngle = angle
+    orientationBox = DeviceOrientationBox(VideoOrientation(rotationAngle: angle) ?? .portrait)
+    
+    // Depth stays in sensor orientation (rotated in software later).
+    if
+      let depthConnection = depthOutput?.connection(with: .depthData),
+      depthConnection.isVideoRotationAngleSupported(0)
+    {
+      depthConnection.videoRotationAngle = 0
+    }
+    
+    let outputQueue = DispatchQueue(label: "camera.stream.video.output.queue")
+    if let depthOutput {
+      let syncDelegate = IphoneCameraSyncDelegate(
+        device: activeDevice, orientation: orientationBox, videoOutput: output, depthOutput: depthOutput, clock: session.synchronizationClock, events: events
+      )
+      let synchronizer = AVCaptureDataOutputSynchronizer(dataOutputs: [output, depthOutput])
+      synchronizer.setDelegate(syncDelegate, queue: outputQueue)
+      self.synchronizer = synchronizer
+      self.delegate = syncDelegate
+    } else {
+      let videoDelegate = IphoneCameraOutputDelegate(device: activeDevice, orientation: orientationBox, clock: session.synchronizationClock, events: events)
+      output.setSampleBufferDelegate(videoDelegate, queue: outputQueue)
+      self.delegate = videoDelegate
+    }
     
     session.commitConfiguration()
     
     self.session = session
     self.input = input
     self.output = output
+    self.depthOutput = depthOutput
     self.videoConnection = connection
-    self.delegate = delegate
+    self.events = events
+    self.rotationCoordinator = coordinator
+    observeRotation(of: coordinator)
+    observeSession(session, events: events)
     
     setState(.connected)
   }
@@ -147,12 +339,27 @@ public actor CameraIphone: Camera {
       setState(.disconnected(.noSession))
       return
     }
+    rotationObservation?.invalidate()
+    rotationObservation = nil
+    rotationCoordinator = nil
+    if generatingDeviceOrientation {
+      generatingDeviceOrientation = false
+      await MainActor.run { UIDevice.current.endGeneratingDeviceOrientationNotifications() }
+    }
+    deviceAngle = nil
+    lastReportedAngle = nil
+    notificationTokens.forEach { NotificationCenter.default.removeObserver($0) }
+    notificationTokens = []
+    synchronizer?.setDelegate(nil, queue: nil)
+    synchronizer = nil
+    
     session.beginConfiguration()
     
     if let output {
       output.setSampleBufferDelegate(nil, queue: nil)
     }
     
+    if let depthOutput = self.depthOutput { session.removeOutput(depthOutput) }
     if let output = self.output { session.removeOutput(output) }
     if let input = self.input { session.removeInput(input) }
     
@@ -160,8 +367,10 @@ public actor CameraIphone: Camera {
     
     self.videoConnection = nil
     self.output = nil
+    self.depthOutput = nil
     self.input = nil
     self.delegate = nil
+    self.events = nil
     self.session = nil
     
     setState(.disconnected(nil))
@@ -261,5 +470,118 @@ private extension CameraIphone {
   private func forceDisconnect() async {
     state = .forceDisconnect
     _ = await disconnect()
+  }
+}
+
+/// Orientation and interruptions
+private extension CameraIphone {
+  func observeRotation(of coordinator: AVCaptureDevice.RotationCoordinator) {
+    rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelCapture, options: [.new]) {
+      [weak self] coordinator, _ in
+      let angle = coordinator.videoRotationAngleForHorizonLevelCapture
+      Task { await self?.rotationAngleChanged(angle) }
+    }
+  }
+  
+  func rotationAngleChanged(_ angle: CGFloat) {
+    reportAngle(angle)
+  }
+  
+  func deviceOrientationChanged(_ orientation: UIDeviceOrientation) {
+    guard let angle = Self.rotationAngle(for: orientation) else { return }
+    deviceAngle = angle
+    reportAngle(angle)
+  }
+  
+  /// Records a new angle from either source; updates the orientation and emits once per real change.
+  func reportAngle(_ angle: CGFloat) {
+    guard angle != lastReportedAngle else { return }
+    lastReportedAngle = angle
+    if let orientation = VideoOrientation(rotationAngle: angle) {
+      orientationBox.value = orientation
+      events?(.orientationChanged(hostTime: HostClock.now(), orientation: orientation))
+    }
+  }
+  
+  /// Back-camera rotation angle for a physical device orientation; nil for faceUp, faceDown, unknown.
+  static func rotationAngle(for orientation: UIDeviceOrientation) -> CGFloat? {
+    switch orientation {
+      case .portrait: return 90
+      case .landscapeLeft: return 0
+      case .portraitUpsideDown: return 270
+      case .landscapeRight: return 180
+      default: return nil
+    }
+  }
+  
+  func observeSession(_ session: AVCaptureSession, events: @escaping @Sendable (CameraEvent) -> Void) {
+    let center = NotificationCenter.default
+    notificationTokens.append(center.addObserver(
+      forName: UIDevice.orientationDidChangeNotification, object: nil, queue: nil
+    ) { [weak self] _ in
+      Task { @MainActor in
+        let orientation = UIDevice.current.orientation
+        await self?.deviceOrientationChanged(orientation)
+      }
+    })
+    notificationTokens.append(center.addObserver(
+      forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: nil
+    ) { note in
+      let raw = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int
+      let reason = raw.flatMap { AVCaptureSession.InterruptionReason(rawValue: $0) }
+      let name: String
+      switch reason {
+        case .videoDeviceNotAvailableInBackground: name = "videoDeviceNotAvailableInBackground"
+        case .audioDeviceInUseByAnotherClient: name = "audioDeviceInUseByAnotherClient"
+        case .videoDeviceInUseByAnotherClient: name = "videoDeviceInUseByAnotherClient"
+        case .videoDeviceNotAvailableWithMultipleForegroundApps:
+          name = "videoDeviceNotAvailableWithMultipleForegroundApps"
+        case .videoDeviceNotAvailableDueToSystemPressure: name = "videoDeviceNotAvailableDueToSystemPressure"
+        default: name = "unknown(\(raw.map(String.init) ?? "nil"))"
+      }
+      events(.interruption(hostTime: HostClock.now(), began: true, reason: name))
+    })
+    notificationTokens.append(center.addObserver(
+      forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: nil
+    ) { _ in
+      events(.interruption(hostTime: HostClock.now(), began: false, reason: "ended"))
+    })
+    notificationTokens.append(center.addObserver(
+      forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil
+    ) { note in
+      let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
+      events(.interruption(
+        hostTime: HostClock.now(), began: true, reason: "runtimeError: \(error?.localizedDescription ?? "unknown")"
+      ))
+    })
+  }
+}
+
+/// Feed description and orientation
+public extension CameraIphone {
+  func captureInfo() -> CameraCaptureInfo? {
+    guard let videoConnection else { return nil }
+    let format = activeDevice.activeFormat
+    let dims = format.videoDimensions
+    return CameraCaptureInfo(
+      source: .iphone,
+      deviceType: activeDevice.deviceType.captureName,
+      position: "back",
+      uniqueID: activeDevice.uniqueID,
+      formatW: Int(dims.width),
+      formatH: Int(dims.height),
+      fieldOfViewDeg: Double(format.videoFieldOfView),
+      geometricDistortionCorrection: activeDevice.isGeometricDistortionCorrectionSupported
+        ? activeDevice.isGeometricDistortionCorrectionEnabled : nil,
+      stabilization: "off",
+      zoom: Double(activeDevice.videoZoomFactor),
+      hdr: activeDevice.isVideoHDREnabled,
+      colorSpace: activeDevice.activeColorSpace.captureName,
+      intrinsicsDelivery: videoConnection.isCameraIntrinsicMatrixDeliveryEnabled,
+      fps: 30,
+      orientation: orientationBox.value,
+      rotationAppliedDeg: 0,
+      hasDepth: depthOutput != nil
+    )
   }
 }
