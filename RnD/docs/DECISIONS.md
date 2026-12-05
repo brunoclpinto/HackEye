@@ -2079,3 +2079,8 @@ The recordings come from the iOS app's Capture feed (`Apple/` v26.1.1, now in `m
 6. **Meta glasses:** VFR (about 7 fps) is analysed as CFR; no K and no LiDAR. Portrait recordings without `K` get no hfov default.
 7. **E2E:** the iPhone recording has few danger phrases in its first 120 s, so the E2E speech tests fall back to any speech event. The GoPro crosswalk assertions are guarded (`GOPRO_CROSSWALK_REC`).
 8. **GoPro media is gone:** the GoPro media tests skip, and the GoPro review fixtures still run (they are self-contained).
+
+**Process note (after the ship, 2026-12-05):**
+- Merging `main` into `v26.5` failed with add/add conflicts: `main` holds squash commits, so it shares no history with the milestone branch. The iOS commits were cherry-picked instead.
+- While the conflict was open, `RnD/VERSION` held conflict markers. The Lab's VersionWatcher took that as a version change and wiped the Lab (one fresh run lost, then re-created).
+- Rule from now on: cherry-pick between `main` and a milestone branch, never merge; and never leave `RnD/VERSION` mid-edit while the Lab is up.
