@@ -209,6 +209,23 @@ def _hfov(run_id: str, rec: dict[str, Any]) -> float:
     return float(v) if isinstance(v, (int, float)) and 10 < v < 180 else DEFAULT_HFOV
 
 
+def _lens(run_id: str) -> Any:
+    """v26.5.1: the calibrated ``Lens`` (``resolved.lens``, source K) of the run's first collision run that has one,
+    else None (the hfov-only conversion)."""
+    from lab import collisions
+
+    cdir = runs.run_dir(run_id) / "collisions"
+    for p in sorted(cdir.glob("*/collision.json")) if cdir.is_dir() else []:
+        try:
+            resolved = json.loads(p.read_text()).get("resolved", {})
+        except (OSError, ValueError):
+            continue
+        lens = collisions.lens_of(resolved)
+        if lens is not None:
+            return lens
+    return None
+
+
 def collision_scales(run_id: str, n: int) -> tuple[str, np.ndarray[Any, Any]] | None:
     """(collision id, per-frame ``ego.depthScale`` (NaN = null / missing) by frame index) of the run's newest collision
     run that has a ``hazards.json``, or None."""
@@ -253,9 +270,11 @@ def lidar_pass(run_id: str) -> dict[str, Any] | None:
         units = str(z["units"]) if "units" in z.files else "metric"
         kind = str(z["kind"]) if "kind" in z.files else "z"
     if kind == "range":
-        from engine.student.labels import range_to_z
+        from lab import collisions
 
-        depth = range_to_z(depth, doc["srcW"], doc["srcH"], _hfov(run_id, rec)).astype(np.float32)
+        depth = collisions.range_to_z(depth, doc["srcW"], doc["srcH"], _hfov(run_id, rec), _lens(run_id)).astype(
+            np.float32
+        )
     aligned = units == "relative"
     body = score(depth, times, reader, aligned)
     sc = None if aligned else collision_scales(run_id, len(times))

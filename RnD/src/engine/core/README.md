@@ -15,11 +15,29 @@ below gives the facade name; a leading `_` is the legacy private alias.
 | `log` | function | stderr line with the `[collision] ` prefix | `collision._log` |
 | `warn_once` | function | `log` a message once per process | `collision._warn_once` |
 
+## lens.py  (v26.5.1)
+
+| name | kind | purpose | legacy |
+|---|---|---|---|
+| `Lens` | frozen dataclass | `fx, fy, cx, cy, w, h, model` (`"pinhole"` / `"equidistant"`), optional radial `distortion` table (stored, unused); the one description of the camera lens | new |
+| `Lens.from_hfov` | classmethod | the hfov-only lens of today, bit for bit: equidistant `f = w / hfov_rad`, pinhole `f = (w/2) / tan(hfov/2)`, principal point `(w/2, h/2)` | new |
+| `Lens.from_K` / `from_dict` / `to_dict` | classmethods / method | a calibrated lens; `to_dict("K")` is `resolved.lens` | new |
+| `Lens.scaled_to(grid_w, grid_h, window, pad)` | method | K through the window, resize (per axis) and letterbox pad | new |
+| `Lens.ray(col, row, roll)` / `project(xn, yn, roll)` | methods | pixel position (centres at +0.5) <-> camera ray `(xn, yn, 1)`; exact inverses; nan for equidistant rays past 89 deg | new |
+| `Lens.bearing_deg(x)` / `bearing_range_deg()` | methods | horizontal bearing of a column on the principal row (an off-centre principal point shifts it) / the image edges | new |
+| `Lens.hfov_deg` / `vfov_deg` | properties | field of view through the principal row / column | new |
+| `Lens.range_to_z(range_map)` | method | planar z of a ray-range map spanning the image | new |
+| `lens_for(lens, hfov_deg, projection, w, h)` | function | `lens` scaled to the `w` x `h` grid, or the hfov-only lens when None | new |
+
+`Lens.from_hfov` keeps its `hfov_hint` (not part of the identity) so `bearing_deg` / `hfov_deg` return the old closed forms and
+the 0-drift gate holds; a lens from K has none. `engine.reference.rectify` and `engine.student.labels` still run on
+hfov + equidistant (TODO v26.5.2: the references are rebuilt on iPhone lenses).
+
 ## clock.py
 
 | name | kind | purpose | legacy |
 |---|---|---|---|
-| `bearing_deg` | function | pixel column -> bearing deg (+ right); rectilinear or fisheye | `collision.bearing_deg` |
+| `bearing_deg` | function | pixel column -> bearing deg (+ right); rectilinear or fisheye; `lens=` (v26.5.1) = `Lens.bearing_deg` | `collision.bearing_deg` |
 | `clock_from_bearing` | function | bearing -> whole clock hour (9..12..3), clamped to +-90 deg | `collision.clock_from_bearing` |
 | `clock_quarter` | function | bearing -> quarter-hour index (-12..12) | `collision.clock_quarter` |
 | `clock_text` | function | quarter index -> spoken clock ("12", "12:15", "11:45") | `collision.clock_text` |
@@ -32,9 +50,9 @@ below gives the facade name; a leading `_` is the legacy private alias.
 |---|---|---|---|
 | `Box` | dataclass | top-left origin box (`x1, y1, x2, y2`), `w`, `h`, `area` (matches Box.swift) | `collision.Box`, `geometry.Box` |
 | `iou` | function | intersection over union of two `Box` (0 if degenerate) | `geometry.iou`, `collision.iou` |
-| `focal_px` | function | focal length in grid pixels, `(W/2) / tan(hfov/2)` | `collision.focal_px` |
+| `focal_px` | function | focal length in grid pixels, `(W/2) / tan(hfov/2)`; a calibrated pinhole `lens=` gives its `fx` (v26.5.1) | `collision.focal_px` |
 | `ground_distance_m` | function | pinhole ground distance from the bottom-edge row (None above horizon) | `collision.ground_distance_m` |
-| `lateral_m` | function | pinhole sideways offset `(x - 0.5) * W * d / f` | `collision.lateral_m` |
+| `lateral_m` | function | pinhole sideways offset `((x - 0.5) * W - cx_off) * d / f` (`cx_off` = principal point minus the centre, 0 = centred; v26.5.1) | `collision.lateral_m` |
 | `steps_to` | function | `distance / step length` | `collision.steps_to` |
 | `round_opt` | function | `round(float(v), nd)`, None passes through | `collision._r` |
 
@@ -65,7 +83,7 @@ below gives the facade name; a leading `_` is the legacy private alias.
 | `DISTANCE_SOURCES` | constant | `("ground", "depth")` | `collision.DISTANCE_SOURCES` |
 | `OBJECT_DISTANCES` | constant | `("depth", "ground-contact", "ground+depth")` | `collision.OBJECT_DISTANCES` |
 | `SIDE_SIGN` | constant | `left -> -1`, `center -> 0`, `right -> +1` | `collision.SIDE_SIGN` |
-| `CollisionSettings` | dataclass | resolved camera, body and distance settings (field order pinned) | `collision.CollisionSettings` |
+| `CollisionSettings` | dataclass | resolved camera, body and distance settings (field order pinned); `lens` (v26.5.1) = a calibrated `Lens` or None (= the hfov-only lens) | `collision.CollisionSettings` |
 | `resolve_projection` | function | `rectilinear` / `fisheye` pass through; None or auto -> fisheye from HFOV 100 deg | `collision.resolve_projection` |
 | `resolve_settings` | function | config + explicit values -> `CollisionSettings` (mount preset, or body mode when `camera_location` / `user_height_m` is given) | `collision.resolve_settings` |
 
@@ -110,7 +128,7 @@ the p2 memory / Phase 3 worldmap work.
 
 | name | kind | purpose | legacy |
 |---|---|---|---|
-| `Geometry` | class | lens and camera: grid size, HFOV, projection, camera height, roll | `groundfuse.Geometry` |
+| `Geometry` | class | lens and camera: grid size, `lens` (`Lens`; the old `(gh, gw, hfov, projection, cam_h)` signature builds the hfov-only one, `Geometry.from_lens` takes one), camera height, roll | `groundfuse.Geometry` |
 | `pitch` | function | camera pitch (rad) implied by the horizon row | `groundfuse._pitch` |
 | `ray_dir` | function | normalised camera ray (x right, y down, z forward) of a grid position; nan for fisheye rays behind | `groundfuse.ray_dir` |
 | `ground_z` | function | z-depth of the floor point seen at a grid position for a flat floor | `groundfuse.ground_z` |
@@ -118,7 +136,7 @@ the p2 memory / Phase 3 worldmap work.
 | `ground_pixel` | function | exact inverse of `ground_point`: floor point -> grid position | `groundfuse.ground_pixel` |
 | `lateral_at` | function | right offset (m) of a pixel's ray at a forward distance | `groundfuse.lateral_at` |
 | `ground_m` | function | ground ray in depth metres (`ref * ground_z`), optional 1-sigma | `groundfuse.ground_m` |
-| `FrameGeo` | dataclass | everything derived from the horizon, shared by one frame's items (field order pinned) | `collision._FrameGeo` |
+| `FrameGeo` | dataclass | everything derived from the horizon, shared by one frame's items (field order pinned; `cam` = the grid's `Lens`, v26.5.1) | `collision._FrameGeo` |
 | `frame_geometry` | function | build `FrameGeo`: danger lane, dilated walking region, floor mask, lens geometry for fisheye | `collision._frame_geometry` |
 | `walking_axis_offset_m` | function | lateral offset (m) of the walking axis from settings; the one place the lane direction is decided | `collision._walking_axis_offset_m` |
 | `ground_dist` | function | forward distance (m) of a bottom-edge pixel; None at or above the horizon | `collision._ground_dist` |
@@ -173,6 +191,6 @@ Only the functions below read config. Paths are relative to the config dict pass
   (`mod.log` would become the function). Import them from the submodule. No name is exported by two core modules.
 - **Import side effect.** Importing any `engine.core.*` module runs the package `__init__`, which imports `classes`
   (numpy) and `groundgeom` (scipy). Core therefore always loads numpy and scipy.
-- **No cycles.** Internal edges: `classes -> log`, `settings -> log`, `config -> paths`, `groundgeom -> geom` (and
-  `settings` under TYPE_CHECKING), `types -> clock` (and `geom` under TYPE_CHECKING). `log`, `clock`, `geom`, `paths`,
-  `pose`, `distfuse` import no core module.
+- **No cycles.** Internal edges: `classes -> log`, `settings -> log`, `config -> paths`, `groundgeom -> geom, lens` (and
+  `settings` under TYPE_CHECKING), `settings -> lens` (TYPE_CHECKING), `types -> clock` (and `geom` under TYPE_CHECKING).
+  `log`, `clock` (`lens` under TYPE_CHECKING), `geom` (same), `lens`, `paths`, `pose`, `distfuse` import no core module at run time.

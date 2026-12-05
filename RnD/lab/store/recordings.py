@@ -194,13 +194,13 @@ def _group_key(path: Path) -> tuple[str, int]:
 # --- folder recordings of the HackEye app (v26.5.0, rule 4) ---------------------------------------------
 
 _header_cache: dict[tuple[str, float, int], dict[str, Any] | None] = {}
-_HEADER_FRAME_LINES = 600  # the first frame line (with K) comes within the first lines of the file
 
 
 def read_header(telemetry: Path) -> dict[str, Any] | None:
-    """The first line of a ``.telemetry.jsonl`` (type ``header``) plus ``_K``: the first frame line's ``K`` ([fx,
-    fy, cx, cy]) when there is one. None when the file is unreadable or its first line is no header. Cached per
-    (path, mtime, size)."""
+    """The first line of a ``.telemetry.jsonl`` (type ``header``) plus ``_K``: the MEDIAN ``K`` ([fx, fy, cx, cy]) of
+    every frame line (v26.5.1: the same K the run's Lens is built from, ``egosignals.iphone.lens_from``, so the header's
+    default hfov and the Lens agree; the first frame's K alone differs by up to 1 deg of hfov, the focus breathes in the
+    first frames). None when the file is unreadable or its first line is no header. Cached per (path, mtime, size)."""
     try:
         st = telemetry.stat()
     except OSError:
@@ -214,19 +214,26 @@ def read_header(telemetry: Path) -> dict[str, Any] | None:
             first = json.loads(f.readline())
             if isinstance(first, dict) and first.get("type") == "header":
                 header = first
-                for _ in range(_HEADER_FRAME_LINES):
-                    line = f.readline()
-                    if not line:
-                        break
+                ks: list[list[float]] = []
+                for line in f:
                     if '"frame"' not in line:
                         continue
                     try:
                         d = json.loads(line)
                     except ValueError:
-                        break
-                    if d.get("type") == "frame" and isinstance(d.get("K"), list) and len(d["K"]) == 4:
-                        header["_K"] = [float(v) for v in d["K"]]
-                        break
+                        continue  # a truncated last line
+                    k = d.get("K") if isinstance(d, dict) and d.get("type") == "frame" else None
+                    if isinstance(k, list) and len(k) == 4:
+                        try:
+                            ks.append([float(v) for v in k])
+                        except (TypeError, ValueError):
+                            continue
+                if ks:
+                    header["_K0"] = list(ks[0])  # the first frame's K: v26.5.0's default (``_legacy_header_hfov``)
+                    arr = np.array(ks, dtype=float)
+                    arr = arr[np.isfinite(arr).all(axis=1)]
+                    if len(arr):
+                        header["_K"] = [float(v) for v in np.median(arr, axis=0)]
     except (OSError, ValueError):
         header = None
     _header_cache[key] = header
@@ -547,6 +554,19 @@ def _header_defaults_of(rec_id: str) -> dict[str, Any]:
     return {}
 
 
+def _legacy_header_hfov(rec_id: str) -> float | None:
+    """v26.5.1: the header hfov of v26.5.0 (from the FIRST frame's K) of a recording, or None. A settings file saved
+    with it unchanged holds a number the user never chose; the header default (the median K's) replaces it."""
+    for rec in scan_recordings():
+        if rec["id"] == rec_id:
+            tele = rec.get("telemetry")
+            header = read_header(Path(tele)) if tele else None
+            if not header or not header.get("_K0"):
+                return None
+            return _hfov_from_header({"_K": header["_K0"]}, int(rec["width"]), int(rec["height"]))
+    return None
+
+
 # a stored value that means "not chosen": the header default shows through (v26.5.0)
 _UNSET = {"hfovDeg": None, "userHeightM": None, "cameraLocation": None, "projection": "auto"}
 
@@ -585,6 +605,10 @@ def get_settings(rec_id: str, default_mount: str) -> dict[str, Any]:
     for k in defaults:
         if k in stored and not (k in hd and k in _UNSET and stored[k] == _UNSET[k]):
             out[k] = stored[k]
+    saved = stored.get("hfovDeg")
+    if "hfovDeg" in hd and saved not in (None, hd["hfovDeg"]) and saved == _legacy_header_hfov(rec_id):
+        # v26.5.1: the v26.5.0 default (first frame's K), never typed: the header's shows through
+        out["hfovDeg"] = hd["hfovDeg"]
     return out
 
 

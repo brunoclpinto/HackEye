@@ -140,6 +140,62 @@ def test_frame_reader_locate(video: dict[str, Any]) -> None:
     assert r._locate(5.0) == (1, 0)
 
 
+GAP_TIMES = [0.0, 0.1, 0.2, 0.3, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1]  # a 0.2 s hole after the 4th frame (a drop)
+
+
+def test_frame_reader_frame_times_map_an_index_to_its_own_time(video: dict[str, Any]) -> None:
+    import numpy as np
+
+    from lab.stages.frames import _FrameReader
+
+    r = _FrameReader(video, frame_times=np.array(GAP_TIMES))
+    assert r.frame_t is not None
+    assert [r._locate(t) for t in (0.0, 0.29, 0.31, 0.44, 0.46, 0.6, 1.1)] == [(0, 0), (0, 3), (0, 3), (0, 3), (0, 4), (0, 4), (0, 9)]
+    assert r._locate(1.14) == (0, 9)
+    assert r._locate(1.2) == (1, 0)  # past the last frame: the end
+    # reading: every tick gets the frame at its own time, not index / fps
+    a = r.read(0.3)
+    b = r.read(0.6)
+    c = r.read(0.7)
+    assert a is not None and b is not None and c is not None
+    assert (a[0], b[0], c[0]) == (0.3, 0.6, 0.7)
+    assert int(a[1].sum()) == FRAME_SUMS[3]
+    assert int(b[1].sum()) == FRAME_SUMS[4]  # index 4 shows at 0.6 s, where index / fps would say 0.4 s
+    assert int(c[1].sum()) == FRAME_SUMS[5]
+    d = r.read(0.45)  # the hole: a tick inside it takes the nearest frame; the same frame as the neighbour's tick
+    assert d is not None and d[0] in (0.3, 0.6)
+    assert r.read(5.0) is None
+    r.close()
+
+
+def test_frame_reader_frame_times_drive_the_motion_track(video: dict[str, Any]) -> None:
+    import numpy as np
+
+    from lab.stages.frames import _FrameReader
+
+    r = _FrameReader(video, motion_end=0.65, frame_times=np.array(GAP_TIMES))
+    for t in (0.0, 0.1, 0.2, 0.3, 0.6):
+        assert r.read(t) is not None
+    r.finish_motion()
+    assert r.motion_track()["t"].tolist() == [0.0, 0.1, 0.2, 0.3, 0.6]  # frame 5 (0.7 s) is past motion_end
+
+
+def test_frame_reader_ignores_frame_times_that_do_not_fit_the_file(video: dict[str, Any]) -> None:
+    import numpy as np
+
+    from lab.stages.frames import _FrameReader
+
+    assert _FrameReader(video, frame_times=np.array(GAP_TIMES[:-1])).frame_t is None  # 9 times for 10 frames
+    assert _FrameReader(video, frame_times=np.array([0.0] * 10)).frame_t is None  # not increasing
+    assert _FrameReader(video, frame_times=None).frame_t is None
+    two = {**video, "chapters": video["chapters"] * 2}
+    assert _FrameReader(two, frame_times=np.arange(20) / 10.0).frame_t is None  # one file only
+    # without them the mapping is index / fps, as before
+    r = _FrameReader(video)
+    assert r._locate(0.46) == (0, 5)
+    assert r.read(0.4)[0] == 0.4  # type: ignore[index]
+
+
 def test_frame_reader_motion_track(video: dict[str, Any]) -> None:
     from lab.stages.frames import _FrameReader
 

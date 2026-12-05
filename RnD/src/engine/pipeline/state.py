@@ -57,6 +57,8 @@ class RunState:
     source: Any = None
     projection: Any = None
     depth_rays: Any = None
+    k_lens: Any = None
+    lens: Any = None
     depth_t: Any = None
     depth_maps: Any = None
     anchor_mode: Any = None
@@ -94,6 +96,11 @@ class RunState:
     cad_s: Any = None
     stat_s: Any = None
     use_gps: Any = None
+    walk_on: Any = None
+    mobile: Any = None
+    walk_psi: Any = None
+    walk_valid: Any = None
+    walk_info: Any = None
     hcum_s: Any = None
     gst: Any = None
     ego: Any = None
@@ -211,6 +218,9 @@ class FrameState:
     stat: Any = None
     j: Any = None
     pitch_now: Any = None
+    walk_yaw: Any = None
+    walk_src: Any = None
+    ground_visible: Any = None
     roll_now: Any = None
     walk_cadence: Any = None
     _roll: Any = None

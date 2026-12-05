@@ -177,6 +177,7 @@ ATTRS = [
     "thin_range",
     "thin_rearm_s",
     "travel_steps",
+    "walk_yaw",
     "world",
     "zone_classes",
     "zone_half",

@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from engine.core.lens import Lens
 
 __all__ = ["Box", "focal_px", "ground_distance_m", "iou", "lateral_m", "round_opt", "steps_to"]
 
@@ -41,8 +45,10 @@ def iou(a: Box, b: Box) -> float:
     return inter / union
 
 
-def focal_px(grid_w: float, hfov_deg: float) -> float:
-    """Focal length in grid pixels: (W / 2) / tan(hfov / 2)."""
+def focal_px(grid_w: float, hfov_deg: float, lens: Lens | None = None) -> float:
+    """Focal length in grid pixels: (W / 2) / tan(hfov / 2); a calibrated pinhole ``lens`` (v26.5.1): its ``fx``."""
+    if lens is not None and lens.model == "pinhole":
+        return lens.fx
     return (grid_w / 2.0) / math.tan(math.radians(hfov_deg) / 2.0)
 
 
@@ -55,9 +61,10 @@ def ground_distance_m(
     return camera_height_m * f_px / ((y_norm - horizon_y) * grid_h)
 
 
-def lateral_m(x_norm: float, distance_m: float, grid_w: float, f_px: float) -> float:
-    """Sideways offset in metres (+ = right): (x - 0.5) * W * d / f."""
-    return (x_norm - 0.5) * grid_w * distance_m / f_px
+def lateral_m(x_norm: float, distance_m: float, grid_w: float, f_px: float, cx_off_px: float = 0.0) -> float:
+    """Sideways offset in metres (+ = right): ((x - 0.5) * W - off) * d / f. ``cx_off_px`` = principal point minus the
+    image centre (v26.5.1; 0 = the centred pinhole of today)."""
+    return ((x_norm - 0.5) * grid_w - cx_off_px) * distance_m / f_px
 
 
 def steps_to(distance_m: float, step_length_m: float) -> float:

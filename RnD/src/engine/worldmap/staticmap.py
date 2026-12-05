@@ -61,6 +61,9 @@ class StaticMap(BlockedMixin):
     clipped / leaves the bottom of the image is followed on in the map (``ghost``): its cells are looked up
     again at the dead-reckoned position until they are passed or decayed."""
 
+    walk_yaw: float = 0.0  # v26.5.1: the walking axis right of the pose axis, degrees (see ``set_walk_yaw``)
+    _wfwd: Any = None
+    _wright: Any = None
     classes: Any
     conf: Any
     solid: Any
@@ -85,8 +88,10 @@ class StaticMap(BlockedMixin):
     ) -> None:
         roles = config["roles"]
         wcfg = wcfg if wcfg is not None else wmod.load_config()
+        k_lens = getattr(settings, "lens", None)  # v26.5.1: a calibrated lens (source K) reaches the map observer
         wsettings = {
             "hfovDeg": settings.hfov_deg,
+            **({"lens": k_lens.to_dict("K")} if k_lens is not None and projection != "fisheye" else {}),
             "cameraHeightM": settings.camera_height_m,
             "lateralOffsetM": lat_off,
             "projection": projection,
@@ -101,8 +106,13 @@ class StaticMap(BlockedMixin):
         self.cell = ob.cell
         self.step_len = step_len
         # the corridor the map judges
-        self.corr_full = (ob.fwd > 0.0) & (np.abs(ob.right) <= lane_half + float(roles.get("mapCorridorMarginM", 0.0)))
+        self.corr_margin = float(roles.get("mapCorridorMarginM", 0.0))
+        self.corr_full = (ob.fwd > 0.0) & (np.abs(ob.right) <= lane_half + self.corr_margin)
         self.lane_half = lane_half
+        # v26.5.1 (walking frame): the cells' forward / right metres relative to the WALKING axis (the pose frame
+        # rotated by ``walk_yaw`` degrees, + = the walking direction is right of the camera axis); the pose arrays at 0
+        self.walk_yaw = 0.0
+        self._wfwd = self._wright = None
         self.min_conf = int(math.ceil(float(roles.get("mapMinConf", 0.7)) * 255.0 - 1e-9))  # noqa: RUF046
         # the image already confirmed the item
         self.ghost_conf = int(math.ceil(float(roles.get("mapGhostMinConf", 0.3)) * 255.0 - 1e-9))  # noqa: RUF046
@@ -191,6 +201,38 @@ class StaticMap(BlockedMixin):
             near = (fwd > 0.0) & (fwd <= self.obs_reach) & (np.abs(right) <= self.lane_half + 1.0)
             self.obs_widths.append((t, float(right[near].max() - right[near].min()) if near.sum() >= 2 else 0.0))
             self.obs_widths = [w for w in self.obs_widths if w[0] >= t - self.obs_recent_s - 1e-9]
+
+    @property
+    def wfwd(self) -> Any:
+        """Forward metres of every cell along the walking axis (the pose axis while ``walk_yaw`` is 0)."""
+        return self.ob.fwd if self._wfwd is None else self._wfwd
+
+    @property
+    def wright(self) -> Any:
+        """Right metres of every cell across the walking axis (the pose axis while ``walk_yaw`` is 0)."""
+        return self.ob.right if self._wright is None else self._wright
+
+    def set_walk_yaw(self, deg: float) -> None:
+        """v26.5.1 (``ego.walkingFrame``): the corridor and the "ahead" tests of the map follow the walking axis,
+        ``deg`` degrees right of the camera axis (the lane centre line is rotated about the body). 0 = today's."""
+        deg = float(deg)
+        if deg == self.walk_yaw:
+            return
+        self.walk_yaw = deg
+        ob = self.ob
+        if deg:
+            c, s_ = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+            self._wfwd, self._wright = ob.fwd * c + ob.right * s_, ob.right * c - ob.fwd * s_
+        else:
+            self._wfwd = self._wright = None
+        self.corr_full = (self.wfwd > 0.0) & (np.abs(self.wright) <= self.lane_half + self.corr_margin)
+
+    def rotate_to_walk(self, fwd: Any, right: Any) -> tuple[Any, Any]:
+        """(forward, right) of pose-frame points relative to the walking axis (unchanged at ``walk_yaw`` 0)."""
+        if not self.walk_yaw:
+            return fwd, right
+        c, s_ = math.cos(math.radians(self.walk_yaw)), math.sin(math.radians(self.walk_yaw))
+        return fwd * c + right * s_, right * c - fwd * s_
 
     def _index_cells(self) -> None:
         """The solid / ghost-solid / wall-solid masks of the current snapshot (``classes``, ``conf``) and pose."""
@@ -486,7 +528,7 @@ class StaticMap(BlockedMixin):
         m = self.solid & self.corr_full
         if not m.any():
             return None
-        fwd = np.where(m, self.ob.fwd, np.inf)
+        fwd = np.where(m, self.wfwd, np.inf)
         k = np.unravel_index(int(np.argmin(fwd)), fwd.shape)
         d = float(fwd[k])
         return {

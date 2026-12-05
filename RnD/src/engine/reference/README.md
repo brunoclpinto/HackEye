@@ -7,6 +7,8 @@ and `engine.core` (`paths`, for the config). The GPU model is `engine.infer.refe
 
 **Fields written:** none.
 
+TODO (v26.5.2): `rectify` still takes `hfov` + the equidistant lens; the references are rebuilt on iPhone lenses (`engine.core.lens.Lens`) in v26.5.2.
+
 ## Conventions
 Pixel centres on integer coordinates (`cv2.remap`); camera frame x right, y down, z forward; poses are 4x4 camera-to-world;
 planes `n . x + d = 0` (unit `n`); kinds 1 surface, 2 object, 3 mover, 255 unknown; ground frame z = up, x = the first forward

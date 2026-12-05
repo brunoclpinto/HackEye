@@ -7,6 +7,7 @@ lazily (it imports `analysis`).
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from typing import Any
 
@@ -108,6 +109,21 @@ def collision_pass(
             motion = {"t": z["t"], "dx": z["dx"], "dy": z["dy"]}
             if "resid" in z.files:  # analysisVersion 3: residual flow, the stationary-user signal (v26.1.11)
                 motion["resid"] = z["resid"]
+    sens = recordings.sensors_for(
+        doc["request"]["recording"]
+    )  # v26.2.11: GoPro telemetry (None: no gpmd stream = v26.2.10 behaviour)
+    # v26.5.1: the recording's calibrated lens (telemetry K scaled to the run's grid); GoPro / no K: the hfov-only lens
+    rec = recordings.get_recording(doc["request"]["recording"]) or {}
+    k_lens = collisions.source_lens(
+        sens,
+        settings.hfov_deg,
+        settings.projection,
+        grids.shape[2],
+        grids.shape[1],
+        header_hfov=(rec.get("headerDefaults") or {}).get("hfovDeg"),
+    )
+    if k_lens is not None:
+        settings = dataclasses.replace(settings, lens=k_lens)
     depth = None  # runs without a depth model have no depth.npz
     if (out / "depth.npz").exists():
         with np.load(out / "depth.npz") as z:
@@ -122,9 +138,9 @@ def collision_pass(
                 anchor = "per-frame" if units == "relative" else "none"
             depth_arr = z["depth"]
             if "kind" in z.files and str(z["kind"]) == "range":  # v26.4.3 student: ray range -> planar z
-                from engine.student.labels import range_to_z
-
-                depth_arr = range_to_z(depth_arr, doc["srcW"], doc["srcH"], settings.hfov_deg).astype(depth_arr.dtype)
+                depth_arr = collisions.range_to_z(
+                    depth_arr, doc["srcW"], doc["srcH"], settings.hfov_deg, settings.lens
+                ).astype(depth_arr.dtype)
             depth = {"t": z["t"], "depth": depth_arr, "units": units, "anchor": anchor}
     cid = job.cid if job is not None else collisions.allocate(run_id)
     cdir = collisions.collision_dir(run_id, cid)
@@ -133,9 +149,6 @@ def collision_pass(
         extra: dict[str, Any] = (
             {"window": window} if window is not None else {}
         )  # full-frame runs call exactly as before
-        sens = recordings.sensors_for(
-            doc["request"]["recording"]
-        )  # v26.2.11: GoPro telemetry (None: no gpmd stream = v26.2.10 behaviour)
         if sens is not None:
             extra["sensors"] = sens
         routes = ego_sources(sens)  # rule 1: host IMU for the body signals; None for GoPro (output unchanged)

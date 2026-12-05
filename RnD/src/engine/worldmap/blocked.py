@@ -24,6 +24,10 @@ class BlockedMixin:
     conf: Any
     ob: Any
     lane_half: float
+    walk_yaw: float
+    wfwd: Any
+    wright: Any
+    rotate_to_walk: Callable[[Any, Any], tuple[Any, Any]]
     min_conf: Any
     obs_widths: Any
     obs_min_w_frames: Any
@@ -73,18 +77,20 @@ class BlockedMixin:
 
         kind = None
         wmask = wall_lut[self.classes] & conf_ok
-        share, m = lane_share(ob.fwd[wmask], ob.right[wmask], float(bcfg.get("aheadM", 3.0)))
+        # v26.5.1: the lane tests and the blockage position are relative to the walking axis (the pose axes at 0)
+        share, m = lane_share(self.wfwd[wmask], self.wright[wmask], float(bcfg.get("aheadM", 3.0)))
         reach = float(bcfg.get("aheadM", 3.0))
         pf = pr = np.zeros(0)
         omask = None
         if share >= float(bcfg.get("widthFrac", 0.7)):
             kind = "wall"
-            ef, er = ob.fwd[wmask], ob.right[wmask]
+            ef, er = self.wfwd[wmask], self.wright[wmask]
         else:
             reach = float(ocfg.get("aheadM", 6.5))
             omask = obs_lut[self.classes] & conf_ok
             pf, pr = self.recent_obstacle_points()  # type: ignore[assignment]
-            ef, er = np.concatenate([ob.fwd[omask], pf]), np.concatenate([ob.right[omask], pr])
+            pfw, prw = self.rotate_to_walk(pf, pr)
+            ef, er = np.concatenate([self.wfwd[omask], pfw]), np.concatenate([self.wright[omask], prw])
             share, m = lane_share(ef, er, reach)
             if share >= float(ocfg.get("widthFrac", 0.5)):
                 kind = "obstacle"
@@ -97,7 +103,7 @@ class BlockedMixin:
         block_q = clock_quarter(math.degrees(math.atan2(cr, cf)))
         # the label: the walkable class under the user (the lane 0.5-2 m ahead, majority)
         lab = "sidewalk"
-        under = (ob.fwd > 0.5) & (ob.fwd <= 2.0) & (np.abs(ob.right) <= lane_half) & walk_lut[self.classes]
+        under = (self.wfwd > 0.5) & (self.wfwd <= 2.0) & (np.abs(self.wright) <= lane_half) & walk_lut[self.classes]
         if under.any():
             ids, cnt = np.unique(self.classes[under], return_counts=True)
             lab = (bcfg.get("walkableLabels") or {}).get(self._names[int(ids[int(np.argmax(cnt))])], lab)
@@ -147,9 +153,10 @@ class BlockedMixin:
             if abs(ang) < 1e-6:
                 continue
             a = math.radians(ang)
+            a_pose = math.radians(ang + self.walk_yaw)  # the ray in the pose frame (the angle is walking-frame)
             k = np.arange(1, int(8.0 / ob.cell))
-            rr = np.rint(ob.orow - math.cos(a) * k).astype(np.int64)
-            cc = np.rint(ob.oc + math.sin(a) * k).astype(np.int64)
+            rr = np.rint(ob.orow - math.cos(a_pose) * k).astype(np.int64)
+            cc = np.rint(ob.oc + math.sin(a_pose) * k).astype(np.int64)
             ok = (rr >= 0) & (rr < ob.size) & (cc >= 0) & (cc < ob.size)
             if not ok.all():
                 k, rr, cc = k[ok], rr[ok], cc[ok]
@@ -178,7 +185,7 @@ class BlockedMixin:
         if best is None:
             return {**out, "free": None}
         clear, ang = best  # type: ignore[assignment]
-        a = math.radians(ang)
+        a = math.radians(ang + self.walk_yaw)  # the pose-frame ray of the walking-frame angle
         cq = clock_quarter(ang)  # type: ignore[arg-type]
         j_end = max(0, int(clear / ob.cell) - 1)
         end_r, end_c = (

@@ -135,6 +135,9 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         self.ego_u: float | None = (
             None  # our ground speed (m/s), None = unknown (no prediction); set by the driver each frame
         )
+        self.walk_yaw = (
+            0.0  # v26.5.1: the walking axis, degrees right of the camera axis (set by the driver each frame)
+        )
         self.pred_stats = {"phrases": 0, "changed": 0, "dropped": 0}
         mo = config.get("motion") or {}  # v26.2.14: movers by their own motion (see _OwnMotion)
         self.motion_on = bool(mo.get("enabled", False))
@@ -170,7 +173,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         if self.pred_max_adv > 0 and f0 - f > self.pred_max_adv:
             f = f0 - self.pred_max_adv  # (the cap moves the item along its line of approach only)
         bearing = math.degrees(math.atan2(r, f))
-        cq = clock_quarter(bearing)
+        cq = clock_quarter(bearing - self.walk_yaw)  # the spoken clock is relative to the walking axis (v26.5.1)
         if self.pred_clock_hold > 0 and abs(cq - it.clock_q) > self.pred_clock_hold:  # type: ignore[operator]  # clock_q is set in __post_init__
             cq = it.clock_q  # type: ignore[assignment]  # (set in __post_init__)  # no swing across the dial: "pole at 1:15" for a pole that is dead ahead
             bearing = it.bearing
@@ -180,7 +183,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             distance_m=f,
             lateral_m=r,
             bearing=bearing,
-            clock=clock_from_bearing(bearing),
+            clock=clock_from_bearing(bearing - self.walk_yaw),
             clock_q=cq,
             clock_text=clock_text(cq),
             steps=max(steps, self.pred_min_steps),

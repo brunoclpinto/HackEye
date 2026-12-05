@@ -106,6 +106,8 @@ everything else is `s`. Line numbers refer to the pre-conversion `run.py` (p4-02
 | `source` | s | 308 | setup |
 | `projection` | s | 309 | setup |
 | `depth_rays` | s | 313 | setup |
+| `k_lens` | s | 350 | setup |
+| `lens` | s | 396 | setup |
 | `depth_t` | s | 314 | setup |
 | `depth_maps` | s | 314 | setup |
 | `anchor_mode` | s | 315 | setup |
@@ -440,3 +442,4 @@ Frames are processed in order; every state below carries over from frame to fram
 ### 7.11d v26.2.12 collision rules — defaults of the pass
 
 - **Defaults = c2:** `source.mode` `map`, `ego.headingSource` `imu`, `horizon.source` `fused`, `ego.cadenceSource` `imu` (without sensors the heading / cadence / horizon fall back to the image ones as before); `tones.speechRate` 1.25. **Heading label:** `imu` (and `auto`) is the gyro heading WITH the slow GPS course pull (`ego.gps.course`), so `settings.headingSource` reads `imu+gps` once >= 1 GPS update was applied (`settings.gpsUpdates`); the new value `gyro` is the pure gyro heading (label `imu`, `gpsUpdates` 0).
+- **v26.5.1 (walking frame, device heading):** `ego.headingSource` `device` = the phone's fused attitude (label `device`; `auto` picks it only with `ego.autoHeading` `device`, shipped `imu`); `ego.walkingFrame` `camera` (ships; `auto` = on for a phone, `ego.gps.mobileCourse` false keeps the GPS course pull off on a phone: `s.walk_on`, `s.walk_psi` / `s.walk_valid` from `imu.walking_yaw`, config `ego.walkYaw`) / `camera`. Per frame `f.walk_yaw` (psi_w, degrees right of the camera axis), `f.walk_src`, `f.ground_visible`: the lane (`frame_geometry(walk_yaw_deg)`), the map corridor (`StaticMap.set_walk_yaw`), every item's clock and pan (`_walk_clock`, end of `tracking_coast`) and the predictive phrases (`policy.walk_yaw`) follow the walking axis; `ego.walkYawDeg` / `walkYawSource` and `settings.walkingFrame` are written only with `auto`, `ego.groundVisibleFromM` for every mobile rig (GoPro output unchanged). `lab/CONTRACTS.md` 7.3d.

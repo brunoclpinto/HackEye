@@ -12,6 +12,7 @@ import numpy.typing as npt
 from scipy import ndimage
 
 from engine.core.geom import ground_distance_m, lateral_m
+from engine.core.lens import Lens
 
 if TYPE_CHECKING:
     from engine.core.settings import CollisionSettings
@@ -26,11 +27,13 @@ __all__ = [
     "ground_m",
     "ground_pixel",
     "ground_point",
+    "ground_visible_from_m",
     "ground_z",
     "lateral_at",
     "lateral_of",
     "pitch",
     "ray_dir",
+    "walking_axis",
     "walking_axis_offset_m",
 ]
 
@@ -50,41 +53,41 @@ class Geometry:
     """Lens + camera: grid size, HFOV, projection ("fisheye" equidistant or "rectilinear"), camera height (m, without
     any gait scale)."""
 
-    def __init__(self, gh: int, gw: int, hfov_deg: float, projection: str, cam_h: float):
-        self.gh, self.gw, self.hfov = gh, gw, float(hfov_deg)
-        self.fisheye, self.cam_h = projection == "fisheye", float(cam_h)
-        self.f_eq = gw / math.radians(self.hfov)
-        self.f_pin = (gw / 2.0) / math.tan(math.radians(self.hfov) / 2.0)
+    def __init__(self, gh: int, gw: int, hfov_deg: float, projection: str, cam_h: float, lens: Lens | None = None):
+        """The old signature builds the hfov-only ``Lens``; ``lens`` (v26.5.1, a ``Lens`` of the ``gw`` x ``gh`` grid)
+        replaces it. Every ray and projection goes through ``self.lens``."""
+        self.gh, self.gw = gh, gw
+        self.lens = (
+            lens
+            if lens is not None
+            else Lens.from_hfov(hfov_deg, "fisheye" if projection == "fisheye" else "rectilinear", gw, gh)
+        )
+        self.hfov = float(hfov_deg) if lens is None else self.lens.hfov_deg
+        self.fisheye, self.cam_h = self.lens.model == "equidistant", float(cam_h)
+        self.f_eq = self.lens.fx if self.fisheye else gw / math.radians(self.hfov)
+        self.f_pin = self.lens.fx if not self.fisheye else (gw / 2.0) / math.tan(math.radians(self.hfov) / 2.0)
         # v26.2.11 (``ego.rollCorrect``): the camera roll (rad, + = right side down) the geometry undoes; set per frame
         self.roll = 0.0
+
+    @classmethod
+    def from_lens(cls, lens: Lens, cam_h: float) -> Geometry:
+        """A geometry of the grid ``lens`` describes (``lens.w`` x ``lens.h`` cells)."""
+        projection = "fisheye" if lens.model == "equidistant" else "rectilinear"
+        return cls(int(lens.h), int(lens.w), lens.hfov_deg, projection, cam_h, lens)
 
 
 def pitch(geo: Geometry, horizon: float) -> float:
     """The camera pitch (rad, + = looking down) the horizon row implies: the ray of the horizon row on the centre
     column is level."""
-    off = geo.gh / 2.0 - horizon * geo.gh
-    return off / geo.f_eq if geo.fisheye else math.atan(off / geo.f_pin)
+    off = geo.lens.cy - horizon * geo.gh
+    return off / geo.lens.fy if geo.fisheye else math.atan(off / geo.lens.fy)
 
 
 def ray_dir(geo: Geometry, row_b: _F, col_c: _F) -> _FF:
     """(xn, yn): the normalised camera ray (x right, y down, z = 1 along the optical axis) of grid position
     (``row_b`` row coordinate, ``col_c`` column coordinate, floats, pixel centres at +0.5): the equidistant
     fisheye's or the pinhole's. nan where a fisheye ray points (almost) sideways or backwards."""
-    row_b, col_c = np.broadcast_arrays(np.asarray(row_b, dtype=np.float64), np.asarray(col_c, dtype=np.float64))
-    px, py = col_c - geo.gw / 2.0, row_b - geo.gh / 2.0
-    if geo.roll:  # the pixel as a level camera would see it
-        cr, sr = math.cos(geo.roll), math.sin(geo.roll)
-        px, py = px * cr - py * sr, px * sr + py * cr
-    if geo.fisheye:
-        r = np.hypot(px, py)
-        theta = r / geo.f_eq
-        ct = np.cos(theta)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            k = np.where(r > 0, np.tan(theta) / np.maximum(r, 1e-12), 1.0 / geo.f_eq)
-        xn, yn = k * px, k * py
-        ok = ct > 1e-3
-        return np.where(ok, xn, np.nan), np.where(ok, yn, np.nan)
-    return px / geo.f_pin, py / geo.f_pin
+    return geo.lens.ray(col_c, row_b, geo.roll)
 
 
 def ground_z(geo: Geometry, row_b: _F, col_c: _F, horizon: float, cam_h: float | None = None) -> _A:
@@ -123,17 +126,8 @@ def ground_pixel(geo: Geometry, fwd: _F, right: _F, horizon: float, cam_h: float
     with np.errstate(divide="ignore", invalid="ignore"):
         ok = z > 1e-6
         xn, yn = np.where(ok, right / z, np.nan), np.where(ok, y / z, np.nan)
-        if geo.fisheye:
-            rho = np.hypot(xn, yn)
-            r = np.arctan(rho) * geo.f_eq
-            k = np.where(rho > 0, r / np.maximum(rho, 1e-12), geo.f_eq)
-            px, py = k * xn, k * yn
-        else:
-            px, py = xn * geo.f_pin, yn * geo.f_pin
-    if geo.roll:  # back into the rolled camera's image
-        cr, sr = math.cos(geo.roll), math.sin(geo.roll)
-        px, py = px * cr + py * sr, -px * sr + py * cr
-    return py + geo.gh / 2.0, px + geo.gw / 2.0
+    col, row = geo.lens.project(xn, yn, geo.roll)
+    return row, col
 
 
 def lateral_at(geo: Geometry, row_b: _F, col_c: _F, fwd: _F, horizon: float) -> _A:
@@ -183,17 +177,50 @@ class FrameGeo:
     lateral_offset_m: float = 0.0
     # v26.2.7: the lens ground geometry of a fisheye run (None = the pinhole formulas, exact there)
     lens: Geometry | None = None
+    # v26.5.1: the camera lens of the grid (None = the hfov-only maths, principal point at the centre)
+    cam: Lens | None = None
+    # v26.5.1 (walking frame): the walking axis relative to the camera axis, degrees, + = right (0 = along the camera)
+    walk_yaw_deg: float = 0.0
 
 
-def walking_axis_offset_m(settings: CollisionSettings, heading_deg: float | None = None) -> float:
+def walking_axis_offset_m(settings: CollisionSettings, walk_yaw_deg: float | None = None) -> float:
     """Lateral position (m, + = right) of the camera relative to the body centre line that the danger lane,
-    the collision-course test and the reported laterals are centred on.
-
-    The ONE place the lane's direction is decided. Today the lane runs straight along the camera's optical axis,
-    shifted by the mounting side offset. With head or glasses mounting the camera heading differs from the
-    walking direction when the head turns; a body heading (IMU) is meant to replace this (``heading_deg`` is the
-    future hook: the body-vs-camera yaw), and only this function has to change."""
+    the collision-course test and the reported laterals are centred on. The offset is a mount property; the walking
+    direction (``walk_yaw_deg``) rotates the lane about the body but does not move it (see ``walking_axis``)."""
     return float(getattr(settings, "lateral_offset_m", 0.0))
+
+
+def walking_axis(settings: CollisionSettings, walk_yaw_deg: float | None = None) -> tuple[float, float]:
+    """(lateral offset m, yaw degrees) of the walking axis: the ONE place the lane's direction is decided.
+
+    The lane centre line passes the body centre line, ``lateral_offset_m`` (+ = right) from the camera, and runs along
+    the walking direction, ``walk_yaw_deg`` right of the camera axis (v26.5.1, ``ego.walkingFrame``: the smoothed GPS
+    course minus the camera heading; 0 or None = along the camera axis, the GoPro behaviour and the fallback)."""
+    return walking_axis_offset_m(settings), float(walk_yaw_deg or 0.0)
+
+
+def ground_visible_from_m(
+    lens: Lens, pitch_deg: float | None, camera_height_m: float, walk_yaw_deg: float = 0.0
+) -> float | None:
+    """v26.5.1 (user Q2: the harness tilt and position vary): the distance (m) along the walking axis where the
+    picture's lowest row meets the ground, from the live tilt, the lens and the camera height; None when that ray does
+    not reach the ground (looking up) or the tilt is unknown.
+
+    The centre of the bottom edge (``lens.ray(cx, h)``) points ``alpha = atan(yn)`` below the optical axis; the axis is
+    ``pitch_deg`` above the horizon (+ = looking up, gravity pitch), so the ray is ``alpha - pitch`` below the horizon
+    and meets the ground ``H / tan(alpha - pitch)`` ahead along the camera heading; the point of the walking axis that
+    the same row sees (the ground line ``walk_yaw_deg`` right of the camera heading) is ``1 / cos(yaw)`` further."""
+    if pitch_deg is None or not math.isfinite(pitch_deg) or camera_height_m <= 0.0:
+        return None
+    _xn, yn = lens.ray(lens.cx, lens.h)
+    alpha = math.degrees(math.atan(float(yn)))
+    if not math.isfinite(alpha):
+        return None
+    depression = alpha - float(pitch_deg)
+    if depression <= 0.5:
+        return None
+    d = camera_height_m / math.tan(math.radians(depression))
+    return d / math.cos(math.radians(walk_yaw_deg)) if walk_yaw_deg else d
 
 
 def frame_geometry(
@@ -209,13 +236,28 @@ def frame_geometry(
     projection: str = "rectilinear",
     lateral_offset_m: float = 0.0,
     lens_ground: bool = True,
+    cam: Lens | None = None,
+    walk_yaw_deg: float = 0.0,
 ) -> FrameGeo:
     rows_bottom = (np.arange(gh) + 1.0) / gh
     below = rows_bottom > horizon + 1e-9
     # half width of the lane in px at each row = lane_half * f / distance
     half_px = np.where(below, lane_half_m * (rows_bottom - horizon) * gh / camera_height_m, -1.0)
-    col_c = np.arange(gw) + 0.5 - gw / 2.0
-    if lateral_offset_m:
+    col_c = np.arange(gw) + 0.5 - (gw / 2.0 if cam is None else cam.cx)
+    if walk_yaw_deg:
+        # v26.5.1: the lane runs along the walking axis, ``walk_yaw_deg`` right of the camera axis: the body centre
+        # line (x_cam = z tan(yaw) - offset at forward distance z) is a constant f tan(yaw) px right of the offset
+        # line, and the lane's half width, measured across the walking axis, is half / cos(yaw) across the columns
+        yaw = math.radians(walk_yaw_deg)
+        fx = f if cam is None else cam.fx
+        shift_px = (
+            np.where(below, lateral_offset_m * (rows_bottom - horizon) * gh / camera_height_m, 0.0)
+            if lateral_offset_m
+            else np.zeros(gh)
+        )
+        centre = col_c[None, :] + shift_px[:, None] - fx * math.tan(yaw)
+        lane = np.abs(centre) <= (half_px / math.cos(yaw))[:, None]
+    elif lateral_offset_m:
         # body lateral = camera lateral + offset; lane = |body lateral| <= half:
         # its centre sits -offset*f/d px from the axis
         shift_px = np.where(below, lateral_offset_m * (rows_bottom - horizon) * gh / camera_height_m, 0.0)
@@ -239,7 +281,9 @@ def frame_geometry(
     # formulas: their gait scale k, fitted on pinhole closings, already absorbs the lens factor; correcting the distance
     # as well would apply it twice.)
     lens = (
-        Geometry(gh, gw, hfov_deg, projection, camera_height_m) if (projection == "fisheye" and lens_ground) else None
+        Geometry(gh, gw, hfov_deg, projection, camera_height_m, cam)
+        if (projection == "fisheye" and lens_ground)
+        else None
     )
     return FrameGeo(
         gh,
@@ -256,6 +300,8 @@ def frame_geometry(
         floor,
         lateral_offset_m,
         lens,
+        cam,
+        float(walk_yaw_deg or 0.0),
     )
 
 
@@ -274,7 +320,9 @@ def lateral_of(geo: FrameGeo, row: float, col: float, dist: float) -> float:
     """Camera-axis lateral (m, + right) of the pixel ``col`` at forward distance ``dist``; ``row`` = its bottom edge
     (row coordinate). v26.2.7: through the lens on a fisheye run, the pinhole formula on a rectilinear one."""
     if geo.lens is None:
-        return lateral_m((col + 0.5) / geo.gw, dist, geo.gw, geo.f)
+        return lateral_m(
+            (col + 0.5) / geo.gw, dist, geo.gw, geo.f, 0.0 if geo.cam is None else geo.cam.cx - geo.gw / 2.0
+        )
     return float(lateral_at(geo.lens, row, col + 0.5, dist, geo.horizon))
 
 

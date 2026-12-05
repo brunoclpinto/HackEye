@@ -131,6 +131,22 @@ def auto_stationary(flow_stat: Arr, imu_stat: Arr) -> tuple[Arr, str]:
     return imu_stat, "imu"
 
 
+def is_mobile(sens: dict[str, Any] | None) -> bool:
+    """A mobile rig: the sensors come with the phone's host IMU (``imu.host``, an iPhone telemetry file). GoPro GPMF has
+    no such marker (``ego.walkingFrame`` "auto" stays off there)."""
+    imu_d = (sens or {}).get("imu")
+    return isinstance(imu_d, dict) and bool(imu_d.get("host"))
+
+
+def heading_device(source: str, sser: dict[str, Any], ego_cfg: dict[str, Any]) -> bool:
+    """v26.5.1: does ``ego.headingSource`` pick the phone's fused attitude (``sser["heading_dev"]`` exists)? "device"
+    always; "auto" per the measurement behind the choice (``ego.autoHeading``: "device" or "imu"); "imu" / "gyro"
+    never."""
+    if source == "device":
+        return True
+    return source == "auto" and str(ego_cfg.get("autoHeading", "imu")) == "device"
+
+
 def sensor_heading(sser: dict[str, Any], stat: Arr | None, ego_cfg: dict[str, Any]) -> None:
     """Fill ``sser`` with the gyro heading (bias from the stationary spans of ``stat``) and its GPS-corrected twin."""
     icfg = ego_cfg.get("imu") or {}
@@ -143,3 +159,9 @@ def sensor_heading(sser: dict[str, Any], stat: Arr | None, ego_cfg: dict[str, An
         off, ginfo = imu.gps_course_offset(sser["s"], mt, h, g)
         sser["heading_gps"] = h + off
         info["gpsUpdates"] = ginfo["updates"]
+    # v26.5.1: the phone's fused attitude (CoreMotion q / headingDeg): "device" heading, plus its absolute twin (the
+    # walking frame)
+    dev = imu.device_heading_series(sser["s"], mt, icfg)
+    if dev is not None:
+        sser["heading_dev"], sser["heading_dev_abs"] = dev[0], dev[1]
+        info["deviceHeading"] = dev[2]

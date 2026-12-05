@@ -113,6 +113,146 @@ def heading_series(
     return h - h[0] if len(h) else h, {"biasDegPerS": round(float(np.degrees(np.median(bias))), 4), "biasSource": src}
 
 
+def attitude_heading(q: Any) -> Arr:
+    """Heading of the camera axis (deg, + = clockwise seen from above = a right turn, same sign as ``heading_series``),
+    one value per attitude sample ``q`` ((N, 4) x y z w, CoreMotion ``attitude.quaternion``), NaN where unusable.
+
+    CoreMotion's quaternion rotates a device vector into the reference frame (checked on the recording:
+    ``R^T (0, 0, -1)`` equals the device-frame gravity). The reference frame is right handed with z up, so the
+    heading is clockwise from its x axis (magnetic north for ``xMagneticNorthZVertical``). The back camera looks along
+    the device's -z, so the camera axis in the reference frame is ``-R[:, 2]``: ``f_x = -2 (xz + yw)``,
+    ``f_y = -2 (yz - xw)`` and the heading is ``-atan2(f_y, f_x)``. Unusable: a non-finite or non-unit quaternion, or
+    a camera axis within ~15 deg of the vertical (the horizontal part of the axis below 0.25)."""
+    q = np.asarray(q, dtype=float).reshape(-1, 4)
+    x, y, z, w = q.T
+    with np.errstate(invalid="ignore"):
+        ok = np.isfinite(q).all(axis=1) & (np.abs(np.linalg.norm(q, axis=1) - 1.0) < 0.1)
+        fx = -2.0 * (x * z + y * w)
+        fy = -2.0 * (y * z - x * w)
+        ok &= np.hypot(fx, fy) >= 0.25
+        h = -np.degrees(np.arctan2(fy, fx))
+    return np.where(ok, h, np.nan)
+
+
+def device_heading_series(
+    s: dict[str, Any], times: Any, cfg: dict[str, Any] | None = None
+) -> tuple[Arr, Arr, dict[str, Any]] | None:
+    """v26.5.1 (``ego.headingSource`` "device"): the heading from the phone's own fused attitude, at ``times``.
+
+    Returns (relative heading: deg, 0 at the first time, + = right turn, unwrapped, "only changes are used"; absolute
+    heading: the same series with the first sample's value kept, clockwise from the attitude reference frame's x axis,
+    NOT wrapped; info {"source": "q" | "headingDeg", "usable": fraction}) or None when the sensors carry neither the
+    quaternion ``q`` nor CoreMotion's ``headingDeg`` (GoPro). The quaternion is preferred; ``headingDeg`` (-1 / NaN =
+    invalid) is the fallback. The same video-lag ``timeOffsetS`` as the gyro heading is applied."""
+    t = s.get("heading_t")
+    if t is None or len(t) < 2:
+        return None
+    t = np.asarray(t, dtype=float)
+    src, h = "q", None
+    if "q" in s and len(s["q"]) == len(t):
+        h = attitude_heading(s["q"])
+    if h is None or np.isfinite(h).mean() < 0.5:
+        raw = np.asarray(s.get("heading", np.full(len(t), np.nan)), dtype=float)
+        if len(raw) != len(t):
+            return None
+        raw = np.where(raw >= 0.0, raw, np.nan)
+        src, h = "headingDeg", raw
+    ok = np.isfinite(h)
+    if ok.mean() < 0.5:
+        return None
+    t, h = t[ok], np.degrees(np.unwrap(np.radians(h[ok])))
+    off = float((cfg or {}).get("timeOffsetS", 0.0))
+    times = np.asarray(times, dtype=float)
+    ha = np.interp(times + off, t, h)
+    if not len(ha):
+        return None
+    return ha - ha[0], ha, {"source": src, "usable": round(float(ok.mean()), 3)}
+
+
+def walking_yaw(
+    s: dict[str, Any], times: Any, heading_abs: Any, cfg: dict[str, Any] | None = None
+) -> tuple[Arr, Arr, dict[str, Any]]:
+    """v26.5.1 (``ego.walkingFrame``, user Q1: the lane, "ahead" and the spoken clock follow the WALKING direction).
+    psi_w(t) = the walking direction relative to the camera axis, degrees, + = the walking direction is to the right of
+    where the camera looks (an item at camera bearing b is at b - psi_w from the walking axis).
+
+    Sign test: a camera yawed 10 deg LEFT of the walking direction looks along heading H - 10 while the user walks along
+    course H, so course - heading = +10 = psi_w; the item dead ahead in the walking direction (camera bearing +10) is
+    at 10 - 10 = 0 deg, clock 12.
+
+    ``heading_abs`` = the camera heading in the same sense as the GPS course (clockwise from north), on ``times``: only
+    ABSOLUTE headings give a psi_w (the device attitude; a gyro heading starts at 0 so its constant offset to the
+    course is not separable from psi_w). The course is the chord of the good fixes (fix >= ``minFix``, DOP <=
+    ``maxDop``; DOP = hAcc / 5) over ``courseWindowS``, taken when the user covered >= ``courseMinTravelM`` at >=
+    ``courseMinSpeedMps`` and the heading turned < ``courseMaxTurnDeg`` meanwhile (as ``gps_course_offset``). Its
+    residual to the camera heading at the chord's middle is an observation made available at the chord's end ``T``
+    (causal); the estimate at ``T`` is the circular median of the observations of the last ``windowS`` seconds when
+    there are at least ``minObs``, clamped to +-``clampDeg``, and is held for ``holdS`` seconds. Before the first
+    estimate and after the hold it is 0 with ``valid`` False.
+
+    Returns (psi_w per ``times``, valid per ``times`` (bool), info {"observations", "estimates", "medianDeg",
+    "iqrDeg"})."""
+    c = cfg or {}
+    times = np.asarray(times, dtype=float)
+    heading_abs = np.asarray(heading_abs, dtype=float)
+    zero, no = np.zeros(len(times)), np.zeros(len(times), dtype=bool)
+    info: dict[str, Any] = {"observations": 0, "estimates": 0, "medianDeg": 0.0, "iqrDeg": 0.0}
+    if "gps" not in s or len(s.get("gps_t", ())) < 10 or len(times) < 2:
+        return zero, no, info
+    good = gps_good(s, int(c.get("minFix", 3)), float(c.get("maxDop", 2.0)))
+    if good.sum() < 20:
+        return zero, no, info
+    gt = s["gps_t"]
+    x, y = gps_xy(s)
+    w = float(c.get("courseWindowS", 8.0))
+    min_tr, min_sp = float(c.get("courseMinTravelM", 6.0)), float(c.get("courseMinSpeedMps", 0.6))
+    max_turn = float(c.get("courseMaxTurnDeg", 25.0))
+    win_s, min_obs = float(c.get("windowS", 30.0)), int(c.get("minObs", 8))
+    clamp, hold = float(c.get("clampDeg", 25.0)), float(c.get("holdS", 120.0))
+    min_fixes = _min_course_fixes(gt, w)
+    obs_t: list[float] = []
+    obs_r: list[float] = []
+    for T in np.arange(max(gt[0], times[0]) + w, min(gt[-1], times[-1]), 1.0):
+        m = good & (gt > T - w) & (gt <= T)
+        if m.sum() < min_fixes:
+            continue
+        idx = np.flatnonzero(m)
+        dx, dy = x[idx[-1]] - x[idx[0]], y[idx[-1]] - y[idx[0]]
+        dist, span = math.hypot(dx, dy), gt[idx[-1]] - gt[idx[0]]
+        if dist < min_tr or span <= 0 or dist / span < min_sp:
+            continue
+        hw = np.interp([T - w, T - w / 2.0, T], times, heading_abs)
+        if not np.isfinite(hw).all() or abs(float(wrap_deg(hw[2] - hw[0]))) > max_turn:
+            continue
+        obs_t.append(float(T))
+        obs_r.append(float(wrap_deg(math.degrees(math.atan2(dx, dy)) - hw[1])))
+    info["observations"] = len(obs_t)
+    if not obs_t:
+        return zero, no, info
+    ot, orr = np.asarray(obs_t), np.asarray(obs_r)
+    est_t: list[float] = []
+    est_v: list[float] = []
+    for k in range(len(ot)):
+        lo = np.searchsorted(ot, ot[k] - win_s, side="right")
+        r = orr[lo : k + 1]
+        if len(r) < min_obs:
+            continue
+        m0 = math.degrees(math.atan2(np.sin(np.radians(r)).mean(), np.cos(np.radians(r)).mean()))
+        est_t.append(float(ot[k]))
+        est_v.append(float(max(-clamp, min(clamp, m0 + float(np.median(wrap_deg(r - m0)))))))
+    info["estimates"] = len(est_t)
+    if not est_t:
+        return zero, no, info
+    et, ev = np.asarray(est_t), np.asarray(est_v)
+    k = np.searchsorted(et, times, side="right") - 1
+    valid = (k >= 0) & (times - et[np.maximum(k, 0)] <= hold)
+    psi = np.where(valid, ev[np.maximum(k, 0)], 0.0)
+    if valid.any():
+        info["medianDeg"] = round(float(np.median(psi[valid])), 2)
+        info["iqrDeg"] = round(float(np.percentile(psi[valid], 75) - np.percentile(psi[valid], 25)), 2)
+    return psi, valid, info
+
+
 def gravity_angles(s: dict[str, Any], cfg: dict[str, Any] | None = None) -> tuple[Arr, Arr, Arr]:
     """(accel times, pitch deg, roll deg) from the low-passed accelerometer. pitch + = looking up, roll + = right side
     down; the mount offset is in the values (the pass calibrates against the image horizon at the start)."""
@@ -171,6 +311,7 @@ def gps_xy(s: dict[str, Any]) -> tuple[Arr, Arr]:
 def crop(s: dict[str, Any], t0: float, t1: float) -> dict[str, Any]:
     """The sensors restricted to [t0, t1] (each stream by its own ``*_t``)."""
     groups = {
+        "attitude": ("heading", "heading_t", "q"),  # v26.5.1: the phone's fused attitude (absent for GoPro)
         "gyro": ("gyro", "gyro_t"),
         "accl": ("accl", "accl_t"),
         "gps": ("gps", "gps_t", "gps_fix", "gps_dop", "gps_utc"),
@@ -192,6 +333,14 @@ def crop(s: dict[str, Any], t0: float, t1: float) -> dict[str, Any]:
 
 def wrap_deg(d: Any) -> Arr:
     return (np.asarray(d) + 180.0) % 360.0 - 180.0
+
+
+def _min_course_fixes(gt: Arr, w: float) -> float:
+    """Good fixes a ``w``-second course chord needs: a quarter of the window at the GoPro's 18 Hz (as it always was);
+    a slow GPS (an iPhone, 1 Hz) needs 4 (v26.5.1: the 18 Hz literal made every window of a 1 Hz fix stream too
+    sparse, so the course correction never ran on a phone)."""
+    rate = 1.0 / float(np.median(np.diff(gt))) if len(gt) > 1 and float(np.median(np.diff(gt))) > 0 else 18.0
+    return 0.5 * w * 18 * 0.5 if rate >= 10.0 else max(4.0, 0.5 * w * rate * 0.5)
 
 
 def gps_course_offset(s: dict[str, Any], ht: Any, heading: Any, cfg: dict[str, Any]) -> tuple[Arr, dict[str, Any]]:
@@ -217,6 +366,7 @@ def gps_course_offset(s: dict[str, Any], ht: Any, heading: Any, cfg: dict[str, A
     min_tr, min_sp = float(cfg.get("courseMinTravelM", 6.0)), float(cfg.get("courseMinSpeedMps", 0.6))
     max_turn, reject = float(cfg.get("courseMaxTurnDeg", 25.0)), float(cfg.get("courseRejectDeg", 60.0))
     tau, init_n = float(cfg.get("courseTauS", 30.0)), int(cfg.get("courseInitN", 5))
+    min_fixes = _min_course_fixes(gt, w)
     _ups_t: list[float] = []
     ups_r: list[float] = []
     e: Any = None
@@ -225,7 +375,7 @@ def gps_course_offset(s: dict[str, Any], ht: Any, heading: Any, cfg: dict[str, A
     ev_t, ev_v = [], []
     for T in np.arange(max(gt[0], ht[0]) + w, min(gt[-1], ht[-1]), 1.0):
         m = good & (gt > T - w) & (gt <= T)
-        if m.sum() < 0.5 * w * 18 * 0.5:
+        if m.sum() < min_fixes:
             continue
         idx = np.flatnonzero(m)
         dx, dy = x[idx[-1]] - x[idx[0]], y[idx[-1]] - y[idx[0]]

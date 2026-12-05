@@ -11,7 +11,7 @@ and the trackers that decide surface changes and crosswalk enter / exit. Modules
 - `walking_region(grid, ids, config) -> Region | None` (`collision.walking_region`).
 - `smooth_bounds(prev, cur, alpha=0.5)` (`collision._smooth_bounds`): per-row EMA of region bounds.
 - `estimate_horizon(left, right, config, bounds=(0, 1)) -> float | None` (`collision.estimate_horizon`).
-- `HorizonGravity(cfg, gh, gw, hfov_deg, projection)` (`collision.HorizonGravity`): `update(t, pitch_deg, h_img, source)`.
+- `HorizonGravity(cfg, gh, gw, hfov_deg, projection, lens=None)` (`collision.HorizonGravity`): `update(t, pitch_deg, h_img, source)`.
 - `SurfaceTracker(cfg)` (`collision._SurfaceTracker`): `note_evidence(t)`, `update(t, group)`.
 - `CrosswalkTracker(cfg)` (`collision._CrosswalkTracker`): `update(t, fraction, stationary)`.
 - `seed_fraction(grid, class_id, seed_box) -> float` (`collision._seed_fraction`).

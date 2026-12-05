@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from engine.core.lens import Lens
 
 __all__ = [
     "bearing_deg",
@@ -14,9 +18,12 @@ __all__ = [
 ]
 
 
-def bearing_deg(x_norm: float, hfov_deg: float, projection: str = "rectilinear") -> float:
+def bearing_deg(x_norm: float, hfov_deg: float, projection: str = "rectilinear", lens: Lens | None = None) -> float:
     """Bearing, positive = right. Rectilinear (pinhole): atan((x - 0.5) * 2 * tan(hfov / 2));
-    fisheye (equidistant): (x - 0.5) * hfov."""
+    fisheye (equidistant): (x - 0.5) * hfov. With a calibrated ``lens`` (v26.5.1) its own principal point and focal
+    length (``Lens.bearing_deg``)."""
+    if lens is not None:
+        return lens.bearing_deg(x_norm)
     if projection == "fisheye":
         return (x_norm - 0.5) * hfov_deg
     t = math.tan(math.radians(hfov_deg) / 2.0)

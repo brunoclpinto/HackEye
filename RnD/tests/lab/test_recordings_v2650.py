@@ -185,6 +185,57 @@ def test_settings_default_from_the_header(media: Path) -> None:
         "cameraLocation", "cameraSide", "hfovDeg", "projection", "userHeightM"]
 
 
+def _with_frames(tele: Path, fxs: list[float], w: int = 64, h: int = 48) -> None:
+    """Replace the telemetry's frame lines by one per ``fxs`` entry (the focus breathes: fx changes frame to frame)."""
+    lines = [ln for ln in tele.read_text().splitlines() if '"frame"' not in ln]
+    for i, fx in enumerate(fxs):
+        lines.append(json.dumps({"type": "frame", "i": i, "t": 1.03 + i / 30, "K": [fx, fx, w / 2, h / 2]}))
+    tele.write_text("\n".join(lines) + "\n")
+
+
+def test_header_hfov_is_the_median_frame_k_not_the_first_one(media: Path) -> None:
+    # v26.5.1 (one source of truth): the Lab's Lens is built from the MEDIAN K of the frames, so the header default is too
+    tele = _make(media / "Chest-left-iphone-0020", "Chest-left-iphone-0020", lidar=False)
+    w = 64
+    fx = [FX * w / 3840 * 0.99] + [FX * w / 3840 * 1.01] * 4 + [FX * w / 3840 * 1.02]
+    _with_frames(tele, fx)
+    hdr = recordings.read_header(tele)
+    assert hdr is not None
+    assert hdr["_K"][0] == pytest.approx(float(np.median(fx)))
+    assert hdr["_K0"][0] == pytest.approx(fx[0])
+    hfov = _rec("Chest-left-iphone-0020")["headerDefaults"]["hfovDeg"]
+    assert hfov == round(math.degrees(2 * math.atan(w / (2 * float(np.median(fx))))), 1)
+    from engine.egosignals import iphone
+
+    lens = iphone.lens_from(hdr, np.array([[f, f, w / 2, 24.0] for f in fx]))
+    assert lens is not None
+    assert abs(lens["hfovDeg"] - hfov) < 0.05  # the header default and the Lens agree to the rounding
+
+
+def test_a_truncated_telemetry_still_gives_the_median(media: Path) -> None:
+    tele = _make(media / "Chest-left-iphone-0021", "Chest-left-iphone-0021", lidar=False)
+    _with_frames(tele, [20.0, 21.0, 22.0])
+    tele.write_text(tele.read_text() + '{"type": "frame", "i": 3, "t": 1.2, "K": [99')  # cut mid-line
+    hdr = recordings.read_header(tele)
+    assert hdr is not None
+    assert hdr["_K"][0] == 21.0
+
+
+def test_a_stored_settings_hfov_of_the_old_first_frame_default_is_not_a_user_value(media: Path) -> None:
+    # v26.5.0 saved the first frame's hfov with the settings; it was never typed, so the header's (median K) shows through
+    tele = _make(media / "Chest-left-iphone-0022", "Chest-left-iphone-0022", lidar=False)
+    w = 64
+    fx = [FX * w / 3840 * 0.97] + [FX * w / 3840 * 1.03] * 5
+    _with_frames(tele, fx)
+    new = _rec("Chest-left-iphone-0022")["headerDefaults"]["hfovDeg"]
+    old = round(math.degrees(2 * math.atan(w / (2 * fx[0]))), 1)
+    assert old != new
+    recordings.save_settings("Chest-left-iphone-0022", {"hfovDeg": old, "mount": "chest"})
+    assert recordings.get_settings("Chest-left-iphone-0022", "chest")["hfovDeg"] == new
+    recordings.save_settings("Chest-left-iphone-0022", {"hfovDeg": 75.0, "mount": "chest"})  # a typed value stays
+    assert recordings.get_settings("Chest-left-iphone-0022", "chest")["hfovDeg"] == 75.0
+
+
 def test_hfov_falls_back_to_the_lens_calibration_then_the_field_of_view(media: Path) -> None:
     lc = {"intrinsicMatrix": [[2714.2, 0, 1936.6], [0, 2714.2, 1087.6], [0, 0, 1]],
           "intrinsicMatrixReferenceDimensions": {"w": 3840, "h": 2160}}

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
 
 from engine.core.groundgeom import Geometry
+
+if TYPE_CHECKING:
+    from engine.core.lens import Lens
 
 
 def estimate_horizon(
@@ -53,8 +56,10 @@ class HorizonGravity:
     slow one.
     "gravity" = that sum; "fused" = the image horizon pulled toward it by ``gravityWeight``."""
 
-    def __init__(self, cfg: dict[str, Any], gh: int, gw: int, hfov_deg: float, projection: str):
-        geo = Geometry(gh, gw, hfov_deg, projection, 1.0)
+    def __init__(
+        self, cfg: dict[str, Any], gh: int, gw: int, hfov_deg: float, projection: str, lens: Lens | None = None
+    ):
+        geo = Geometry(gh, gw, hfov_deg, projection, 1.0, lens)
         self.rows_per_deg = (geo.f_eq if geo.fisheye else geo.f_pin) * math.pi / 180.0 / gh
         self.tau = float(cfg.get("levelTauS", 30.0))
         self.weight = float(cfg.get("gravityWeight", 0.5))

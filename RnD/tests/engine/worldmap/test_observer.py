@@ -104,11 +104,13 @@ def _check(got: dict[str, Any], want: dict[str, Any]) -> None:
 
 
 ATTRS_AFTER_INIT: list[str] = [
+    "cam",
     "cam_h",
     "cell",
     "cell_bin",
     "cell_range",
     "cfg",
+    "cx_off",
     "depth_rows",
     "depth_source",
     "f_px",

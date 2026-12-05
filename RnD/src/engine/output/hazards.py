@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -17,11 +18,16 @@ __all__ = ["hazard_dict", "hazard_json", "lane_polygon", "region_rows"]
 
 
 def lane_polygon(geo: FrameGeo, lane_half_m: float, far_distance_m: float) -> list[list[float]]:
+    yaw = getattr(geo, "walk_yaw_deg", 0.0)
+
     def half(y: float) -> float:
-        return lane_half_m * (y - geo.horizon) * geo.gh / geo.camera_height_m / geo.gw
+        h = lane_half_m * (y - geo.horizon) * geo.gh / geo.camera_height_m / geo.gw
+        return h / math.cos(math.radians(yaw)) if yaw else h
 
     def mid(y: float) -> float:
-        return 0.5 - geo.lateral_offset_m * (y - geo.horizon) * geo.gh / geo.camera_height_m / geo.gw
+        m = 0.5 - geo.lateral_offset_m * (y - geo.horizon) * geo.gh / geo.camera_height_m / geo.gw
+        # v26.5.1: the lane runs along the walking axis, ``yaw`` degrees right of the camera axis (f tan(yaw) px)
+        return m + geo.f * math.tan(math.radians(yaw)) / geo.gw if yaw else m
 
     y_far = min(1.0, geo.horizon + geo.camera_height_m * geo.f / (far_distance_m * geo.gh))
     y_far = max(y_far, geo.horizon)

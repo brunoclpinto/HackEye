@@ -1,6 +1,7 @@
 """Validation gates (a)-(e) of v26.5.0 W1 on an iPhone recording (telemetry + optional LiDAR).
 
     python tools/iphone_check.py [<recording dir or name>]      (default /media/Chest-left-iphone-0014 in the Lab container)
+    python tools/iphone_check.py --heading-ab [<recording>]     (v26.5.1: device vs gyro vs gyro+GPS against the GPS course; psi_w)
 
 Gates:
   (a) gravity unit from the mapped accel vs the mapped CoreMotion ``grav``: median angle < 3 deg;
@@ -152,7 +153,87 @@ def run(arg: str = DEFAULT) -> list[dict[str, Any]]:
     return rows
 
 
+def heading_ab(arg: str = DEFAULT, window_s: float = 60.0, h_acc_m: float = 10.0, min_speed: float = 0.8) -> list[dict[str, Any]]:
+    """v26.5.1 heading A/B: each heading source's change over ``window_s`` windows against the GPS course's change (fixes
+    with hAcc <= ``h_acc_m`` and speed >= ``min_speed``; GPS course unwrapped). Sources: ``device`` (CoreMotion
+    attitude), ``imu`` (gyro, no GPS), ``imu+gps`` (gyro + the slow GPS course correction), ``headingDeg`` (CoreMotion's
+    own heading, information). Rows: {source, n, median, p90, mean (signed), total turn} in degrees."""
+    tel_path, _ = files_of(arg)
+    s = iphone.extract(str(tel_path))
+    assert s is not None, "no IMU in the telemetry"
+    tel = iphone.read_telemetry(str(tel_path))
+    ego = _ego_cfg()
+    mt = s["frame_t"]
+    sser = series.sensor_series(s, None, mt, ego, 70.0)
+    assert sser is not None
+    series.sensor_heading(sser, sser["stat_imu"], ego)
+    t_v = float((tel["header"].get("video") or {}).get("firstFrameHostT", 0.0))
+    g = tel["gps"]
+    gk = (g["hAcc"] >= 0) & (g["hAcc"] <= h_acc_m) & (g["speed"] >= min_speed) & (g["course"] >= 0)
+    gtv, gc = g["t"][gk] - t_v, np.degrees(np.unwrap(np.radians(g["course"][gk])))
+    hd = np.degrees(np.unwrap(np.radians(np.where(s["heading"] >= 0, s["heading"], np.nan))))
+    srcs: dict[str, Any] = {"imu": sser["heading_imu"], "imu+gps": sser["heading_gps"]}
+    if "heading_dev" in sser:
+        srcs["device"] = sser["heading_dev"]
+    srcs["headingDeg"] = np.interp(mt, s["heading_t"], hd)
+    rows = []
+    for name in ("device", "imu", "imu+gps", "headingDeg"):
+        if name not in srcs:
+            continue
+        h = srcs[name]
+        errs, signed = [], []
+        for i in range(len(gtv)):
+            j = np.flatnonzero(np.abs(gtv - (gtv[i] + window_s)) < 5.0)
+            if not len(j):
+                continue
+            j0 = int(j[np.argmin(np.abs(gtv[j] - (gtv[i] + window_s)))])
+            hh = np.interp([gtv[i], gtv[j0]], mt, h)
+            d = float(imu.wrap_deg((hh[1] - hh[0]) - (gc[j0] - gc[i])))
+            errs.append(abs(d))
+            signed.append(d)
+        rows.append(
+            {
+                "source": name,
+                "n": len(errs),
+                "median": round(float(np.median(errs)), 1) if errs else None,
+                "p90": round(float(np.percentile(errs, 90)), 1) if errs else None,
+                "mean": round(float(np.mean(signed)), 1) if signed else None,
+                "turn": round(float(h[-1] - h[0]), 1),
+            }
+        )
+    return rows
+
+
+def walk_yaw_report(arg: str = DEFAULT) -> dict[str, Any]:
+    """v26.5.1: psi_w on the recording (median / IQR / min / max over the walk) with the phone's attitude heading."""
+    tel_path, _ = files_of(arg)
+    s = iphone.extract(str(tel_path))
+    assert s is not None
+    ego = _ego_cfg()
+    mt = s["frame_t"]
+    sser = series.sensor_series(s, None, mt, ego, 70.0)
+    assert sser is not None
+    series.sensor_heading(sser, sser["stat_imu"], ego)
+    psi, valid, info = imu.walking_yaw(sser["s"], mt, sser["heading_dev_abs"], {**ego["gps"], **ego.get("walkYaw", {})})
+    v = psi[valid]
+    return {
+        **info,
+        "validShare": round(float(valid.mean()), 3),
+        "min": round(float(v.min()), 1) if len(v) else None,
+        "max": round(float(v.max()), 1) if len(v) else None,
+        "p10": round(float(np.percentile(v, 10)), 1) if len(v) else None,
+        "p90": round(float(np.percentile(v, 90)), 1) if len(v) else None,
+    }
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) > 1 and argv[1] == "--heading-ab":
+        path = argv[2] if len(argv) > 2 else DEFAULT
+        print("source        n   median   p90   mean(signed)   whole-walk turn (deg)")
+        for r in heading_ab(path):
+            print(f"{r['source']:<12} {r['n']:>4} {r['median']:>7} {r['p90']:>6} {r['mean']:>10} {r['turn']:>14}")
+        print("walking yaw:", walk_yaw_report(path))
+        return 0
     rows = run(argv[1] if len(argv) > 1 else DEFAULT)
     w = max(len(r["what"]) for r in rows)
     for r in rows:

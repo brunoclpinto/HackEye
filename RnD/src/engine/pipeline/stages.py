@@ -23,6 +23,12 @@ from engine.core.classes import (
 )
 from engine.core.clock import (
     bearing_deg,
+    clock_from_bearing,
+    clock_quarter,
+    pan_from_bearing,
+)
+from engine.core.clock import (
+    clock_text as _clock_text,
 )
 from engine.core.geom import (
     Box,
@@ -39,8 +45,12 @@ from engine.core.groundgeom import (
     ground_dist as _ground_dist,
 )
 from engine.core.groundgeom import (
+    ground_visible_from_m,
+)
+from engine.core.groundgeom import (
     walking_axis_offset_m as _walking_axis_offset_m,
 )
+from engine.core.lens import Lens, lens_for
 from engine.core.log import (
     log as _log,
 )
@@ -94,6 +104,12 @@ from engine.egosignals.series import (
 )
 from engine.egosignals.series import (
     gps_at as _gps_at,
+)
+from engine.egosignals.series import (
+    heading_device as _heading_device,
+)
+from engine.egosignals.series import (
+    is_mobile as _is_mobile,
 )
 from engine.egosignals.series import (
     motion_series as _motion_series,
@@ -246,6 +262,8 @@ from engine.worldtracks import tracks as wt_mod
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from engine.core.types import Item
+
 # v26.4.10: the learned walking speed is a release of HackEye-Models (``HACKEYE_STEPS_MODEL`` overrides); a missing file = ``rule``.
 DEFAULT_STEPS_MODEL = "/hackeye-models/Steps-HackEye26.4.4.json"
 
@@ -342,7 +360,13 @@ def setup(
     s.times = np.asarray(s.times, dtype=float)
     s.n, s.gh, s.gw = s.grids.shape
     s.ids = resolve_class_ids(s.config, s.class_names)
-    s.f = focal_px(s.gw, s.settings.hfov_deg)
+    # v26.5.1: a calibrated lens (source K, pinhole) from the settings, scaled to the grid; None = the hfov-only maths
+    s.k_lens = getattr(s.settings, "lens", None)
+    if s.k_lens is not None and getattr(s.settings, "projection", "rectilinear") == "fisheye":
+        s.k_lens = None  # a K lens is a pinhole: never on a fisheye run
+    if s.k_lens is not None:
+        s.k_lens = lens_for(s.k_lens, s.settings.hfov_deg, "rectilinear", s.gw, s.gh)
+    s.f = focal_px(s.gw, s.settings.hfov_deg, s.k_lens)
     s.geo_cfg, s.roles, s.trk = s.config["geometry"], s.config["roles"], s.config["tracking"]
     s.lane_half = s.geo_cfg["laneHalfWidthM"]
     s.labels = s.config.get("spokenLabels", {})
@@ -386,6 +410,11 @@ def setup(
     # "pinhole". Depth models are trained on pinhole images; on 4929 pinhole rays nevertheless fitted worse (level
     # further from the reference, gait check 1.87 vs 1.40), so "lens" stays the default -- see DECISIONS v26.1.10 f-up 5.
     s.depth_rays = "rectilinear" if s.dist_cfg.get("depthRayModel", "lens") == "pinhole" else s.projection
+    s.lens = (
+        s.k_lens
+        if s.k_lens is not None
+        else Lens.from_hfov(s.settings.hfov_deg, "fisheye" if s.projection == "fisheye" else "rectilinear", s.gw, s.gh)
+    )
     s.depth_t = s.depth_maps = None
     s.anchor_mode = None
     if s.depth is not None:
@@ -433,7 +462,7 @@ def setup(
     s.item_lens_mode = str(s.dist_cfg.get("itemLens", "depth"))
     s.lens_all = s.item_lens_mode == "all" and s.source == "depth"
     s.item_lens = (
-        groundgeom.Geometry(s.gh, s.gw, s.settings.hfov_deg, s.projection, s.settings.camera_height_m)
+        groundgeom.Geometry(s.gh, s.gw, s.settings.hfov_deg, s.projection, s.settings.camera_height_m, s.lens)
         if s.projection == "fisheye" and s.item_lens_mode in ("depth", "all")
         else None
     )
@@ -443,7 +472,9 @@ def setup(
     s.gd_on = s.source == "depth" and s.depth is not None and s.obj_mode != "depth"
     s.corrector = s.hsig = s.surf_lut = None
     if s.gd_on:
-        s.gd_geo = groundgeom.Geometry(s.gh, s.gw, s.settings.hfov_deg, s.projection, s.settings.camera_height_m)
+        s.gd_geo = groundgeom.Geometry(
+            s.gh, s.gw, s.settings.hfov_deg, s.projection, s.settings.camera_height_m, s.lens
+        )
         s.corrector = Corrector(s.gd_cfg, s.gd_geo)
         s.hsig = HorizonSigma(s.gd_cfg, s.gh)
         s.surf_lut = (
@@ -488,13 +519,21 @@ def setup(
         else:  # auto
             s.stat_s, s.stationary_source = _auto_stationary(s.flow_stat, s.sser["stat_imu"])
         _sensor_heading(s.sser, s.stat_s, s.ego_cfg)
-        if s.h_src in ("auto", "imu", "gyro"):
+        if s.h_src in ("auto", "imu", "gyro", "device") and (
+            "heading_dev" in s.sser and _heading_device(s.h_src, s.sser, s.ego_cfg)
+        ):
+            # v26.5.1: the phone's own fused attitude (CoreMotion q / headingDeg): only its changes are used, unwrapped
+            s.use_gps = False
+            s.hcum_s, s.heading_source = s.sser["heading_dev"], "device"
+        elif s.h_src in ("auto", "imu", "gyro", "device"):
             # v26.2.12: "auto" and "imu" are the gyro heading WITH the slow GPS course correction (ego.gps.course) -- the resolved label says
             # "imu+gps" when at least one GPS update was applied; "gyro" is the pure gyro heading (label "imu")
             s.use_gps = (
                 s.h_src != "gyro"
                 and bool((s.ego_cfg.get("gps") or {}).get("course", True))
                 and bool((s.ego_cfg.get("gps") or {}).get("enabled", True))
+                # v26.5.1: a phone's 1 Hz GPS course bent the heading ~24 deg over a walk: off unless ``gps.mobileCourse``
+                and (not _is_mobile(s.sensors) or bool((s.ego_cfg.get("gps") or {}).get("mobileCourse", False)))
             )
             s.hcum_s = s.sser["heading_gps"] if s.use_gps else s.sser["heading_imu"]
             s.heading_source = "imu+gps" if s.use_gps and s.sser["info"].get("gpsUpdates") else "imu"
@@ -511,6 +550,28 @@ def setup(
                 s.gps_scale = None  # the slow GPS speed scale would count the same correction twice
                 s.step_source, s.step_windows_s = "gps", round(s.gst["windowsS"], 1)
                 s.step_info = {k: round(v, 3) if isinstance(v, float) else v for k, v in s.gst.items()}
+    # v26.5.1 (user Q1): the walking frame. ``ego.walkingFrame`` "auto" = on for a mobile rig (the phone's host IMU), "camera" =
+    # the lane, the clock and "ahead" follow the camera axis (GoPro, and today's behaviour). psi_w comes from the GPS course and the
+    # phone's ABSOLUTE attitude heading; without them it is 0 ("none").
+    s.walk_on = False
+    s.mobile = bool(s.sser is not None and _is_mobile(s.sensors) and s.projection != "fisheye")
+    s.walk_psi = s.walk_valid = None
+    s.walk_info = None
+    wf = str(s.ego_cfg.get("walkingFrame", "camera"))
+    if wf not in ("auto", "camera"):
+        raise ValueError(f"ego.walkingFrame must be 'auto' or 'camera', not {wf!r}")
+    if wf == "auto" and s.mobile:
+        s.walk_on = True
+        if "heading_dev_abs" in s.sser:
+            s.walk_psi, s.walk_valid, s.walk_info = imu.walking_yaw(
+                s.sser["s"],
+                s.mt_s,
+                s.sser["heading_dev_abs"],
+                {**(s.ego_cfg.get("gps") or {}), **(s.ego_cfg.get("walkYaw") or {})},
+            )
+        else:
+            s.walk_psi, s.walk_valid = np.zeros(len(s.mt_s)), np.zeros(len(s.mt_s), dtype=bool)
+            s.walk_info = {"observations": 0, "estimates": 0, "medianDeg": 0.0, "iqrDeg": 0.0}
     s.fused = None
     s.pose_info = None
     s.pose_source = str(s.ego_cfg.get("poseSource", "legacy"))
@@ -530,7 +591,7 @@ def setup(
     s.policy.world = s.world
     s.coast = _Coast(s.config.get("coast", {}))
     s.wtracks = wt_mod.WorldTracks(
-        s.config.get("worldTracks"), s.lane_half, s.settings.hfov_deg
+        s.config.get("worldTracks"), s.lane_half, s.settings.hfov_deg, s.k_lens
     )  # v26.2.9: shadow mode, feeds no decision
     s.decision = decision_mod.DecisionPass(s.config.get("decision"))  # v26.4.8: "rule" unless asked for
     s.wt_rows = None
@@ -601,6 +662,7 @@ def setup(
             s.gw,
             s.settings.hfov_deg,
             s.projection,
+            s.lens,
         )
         if s.hz_source != "image"
         else None
@@ -672,6 +734,7 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
     f.stationary = False
     f.ego_sens = {}
     f.ego_pose = {}
+    f.walk_yaw, f.walk_src, f.ground_visible = 0.0, None, None
     if s.mser is not None:
         f.mt, f.cad, f.hcum, f.stat = s.mser
         f.j = int(np.clip(np.searchsorted(f.mt, f.t), 0, len(f.mt) - 1))
@@ -707,6 +770,13 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
             if s.hz_off is not None:
                 s.horizon = s.hz_off.update(f.t, f.pitch_now, s.h_state, s.hz_source)
                 f.ego_sens["horizonImageY"] = round(s.h_state, 4)
+            if s.mobile:
+                # v26.5.1: psi_w (the walking axis right of the camera axis) at this frame, and where the picture's lowest row meets
+                # the ground along it (the live tilt, the lens, the camera height)
+                if s.walk_on:
+                    f.walk_src = "gps" if bool(s.walk_valid[f.j]) else "none"
+                    f.walk_yaw = float(s.walk_psi[f.j]) if f.walk_src == "gps" else 0.0
+                f.ground_visible = ground_visible_from_m(s.lens, f.pitch_now, s.settings.camera_height_m, f.walk_yaw)
     f.walk_cadence = None if f.stationary else f.cadence  # a standing user's bob is not a gait
     if s.sser is not None and s.ego_cfg.get("rollCorrect", False):
         f._roll = math.radians(f.ego_sens.get("rollCorrectDeg") or 0.0)
@@ -751,6 +821,8 @@ def detection(s: RunState, f: FrameState) -> None:
         s.projection,
         s.lat_off,
         s.lens_all,
+        s.lens,
+        f.walk_yaw,
     )
     f.dmap = None
     if s.depth_maps is not None:
@@ -777,6 +849,7 @@ def detection(s: RunState, f: FrameState) -> None:
                         s.settings.hfov_deg,
                         s.depth_rays,
                         s.dist_cfg,
+                        s.k_lens,
                     )
                 )
             else:
@@ -1084,6 +1157,10 @@ def depthscale_report(s: RunState, f: FrameState) -> None:
 def worldmap_step(s: RunState, f: FrameState) -> None:
     f.corridor_out = None
     if s.smap is not None:
+        if s.walk_on:
+            s.smap.set_walk_yaw(
+                f.walk_yaw or 0.0
+            )  # v26.5.1: the map's corridor and "ahead" tests follow the walking axis
         # v26.2.1: the map of this frame (causal), fed with the same ego values the hazards.json stores, so that the offline
         # ``worldmap.build`` reproduces it; static items are then judged on it; a static danger that left the image is a ghost
         f.frame_in = {
@@ -1134,7 +1211,21 @@ def worldmap_step(s: RunState, f: FrameState) -> None:
         f.corridor_out = s.smap.corridor()
 
 
+def _walk_clock(items: list[Item], walk_yaw: float) -> None:
+    """v26.5.1: the spoken clock and the pan are relative to the WALKING axis: bearing (camera frame) - psi_w. Every item of
+    the frame, whichever stage made it (image, map, propagated, coasted, ghost); ``bearing`` stays the camera bearing."""
+    if not walk_yaw:
+        return
+    for it in items:
+        b = it.bearing - walk_yaw
+        it.clock = clock_from_bearing(b)
+        it.clock_q = clock_quarter(b)
+        it.clock_text = _clock_text(it.clock_q)
+        it.pan = pan_from_bearing(b)
+
+
 def tracking_coast(s: RunState, f: FrameState) -> None:
+    s.policy.walk_yaw = f.walk_yaw or 0.0
     if s.coast.on:
         f.real = {it.track_id: it for it in f.items}
         f.items.extend(
@@ -1150,6 +1241,7 @@ def tracking_coast(s: RunState, f: FrameState) -> None:
                 else None,
             )
         )
+    _walk_clock(f.items, f.walk_yaw)
 
 
 def motion_roles(s: RunState, f: FrameState) -> None:
@@ -1194,7 +1286,7 @@ def motion_roles(s: RunState, f: FrameState) -> None:
                     it.lateral_m,
                     it.distance_m,
                     f.heading,
-                    bearing_deg((it.bbox[0] + it.bbox[2]) / 2.0, s.settings.hfov_deg, s.projection),
+                    bearing_deg((it.bbox[0] + it.bbox[2]) / 2.0, s.settings.hfov_deg, s.projection, s.lens),
                 )
             )
             f.tr.lhist = [h for h in f.tr.lhist if h[0] >= f.t - s.trk["historySeconds"] - 1e-9]
@@ -1644,6 +1736,8 @@ def output_frame(s: RunState, f: FrameState) -> None:
                 "scale": round(s.scale.value, 3),
                 "scaleSource": "gait" if s.scale.from_gait else "prior" if s.scale.k is not None else "none",
                 "estimated": {"speed": f.speed_known, "cadence": f.cadence is not None, "stepLength": False},
+                **({"groundVisibleFromM": _r(f.ground_visible, 2)} if s.mobile else {}),
+                **({"walkYawDeg": _r(f.walk_yaw, 2), "walkYawSource": f.walk_src} if s.walk_on else {}),
             },
             "pathChange": bool(f.path_change),
             **({"keyframe": bool(f.keyframe)} if s.kf_every > 1 else {}),
@@ -1676,6 +1770,7 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
         "settings": {
             "mount": s.settings.mount,
             "hfovDeg": s.settings.hfov_deg,
+            **({"lens": s.k_lens.to_dict("K")} if s.k_lens is not None else {}),
             "cameraHeightM": s.settings.camera_height_m,
             "laneHalfWidthM": s.lane_half,
             "priorStepLengthM": s.step_len0,
@@ -1716,6 +1811,8 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
                 "gpsUpdates": s.sser["info"].get("gpsUpdates", 0) if s.heading_source == "imu+gps" else 0,
             }
         )
+    if s.walk_on:  # v26.5.1: only for a mobile rig (GoPro output is unchanged)
+        s.hazards_doc["settings"]["walkingFrame"] = {"mode": "walking", **(s.walk_info or {})}
     if s.coast.on:
         for tid in list(s.coast.active):
             s.coast._end(tid, float(s.times[-1]) if s.n else 0.0, "end")
@@ -1827,16 +1924,24 @@ STAGES: list[Stage] = [
             "i",
             "item_lens",
             "j",
+            "lens",
+            "mobile",
             "mser",
             "mt",
             "pitch_now",
             "roll_now",
+            "settings",
             "sser",
             "stat",
             "stationary",
             "step_len0",
             "t",
             "walk_cadence",
+            "walk_on",
+            "walk_psi",
+            "walk_src",
+            "walk_valid",
+            "walk_yaw",
         ),
         (
             "_roll",
@@ -1846,6 +1951,7 @@ STAGES: list[Stage] = [
             "ego_sens",
             "flow_heading",
             "g_now",
+            "ground_visible",
             "hcum",
             "heading",
             "horizon",
@@ -1857,6 +1963,8 @@ STAGES: list[Stage] = [
             "stationary",
             "step_len",
             "walk_cadence",
+            "walk_src",
+            "walk_yaw",
         ),
         "ego",
         egosignals_lookup,
@@ -1905,9 +2013,11 @@ STAGES: list[Stage] = [
             "items",
             "j",
             "k",
+            "k_lens",
             "keyframe",
             "lane_half",
             "lat_off",
+            "lens",
             "lens_all",
             "plane",
             "projection",
@@ -1917,6 +2027,7 @@ STAGES: list[Stage] = [
             "scale",
             "settings",
             "t",
+            "walk_yaw",
         ),
         (
             "a_cells",
@@ -2169,6 +2280,8 @@ STAGES: list[Stage] = [
             "step_len",
             "t",
             "tracks",
+            "walk_on",
+            "walk_yaw",
             "wtracks",
         ),
         (
@@ -2192,7 +2305,21 @@ STAGES: list[Stage] = [
     ),
     Stage(
         "tracking_coast",
-        ("coast", "items", "map_mode", "real", "smap", "src_cfg", "step_len", "t", "tracks", "world", "wtracks"),
+        (
+            "coast",
+            "items",
+            "map_mode",
+            "policy",
+            "real",
+            "smap",
+            "src_cfg",
+            "step_len",
+            "t",
+            "tracks",
+            "walk_yaw",
+            "world",
+            "wtracks",
+        ),
         ("real",),
         "coast",
         tracking_coast,
@@ -2215,6 +2342,7 @@ STAGES: list[Stage] = [
             "keyframe",
             "labels",
             "lane_half",
+            "lens",
             "mover",
             "parked_labels",
             "plane",
@@ -2472,6 +2600,7 @@ STAGES: list[Stage] = [
             "gait_check",
             "geo",
             "gh",
+            "ground_visible",
             "gw",
             "heading",
             "horizon",
@@ -2480,6 +2609,7 @@ STAGES: list[Stage] = [
             "keyframe",
             "kf_every",
             "lane_half",
+            "mobile",
             "path_change",
             "plane",
             "raw",
@@ -2492,6 +2622,9 @@ STAGES: list[Stage] = [
             "stationary",
             "step_len",
             "t",
+            "walk_on",
+            "walk_src",
+            "walk_yaw",
             "wt_out",
         ),
         ("speed_known",),

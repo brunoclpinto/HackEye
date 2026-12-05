@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from engine.core.log import warn_once
+
+if TYPE_CHECKING:
+    from engine.core.lens import Lens
 
 __all__ = [
     "AUTO_FISHEYE_HFOV_DEG",
@@ -48,6 +51,9 @@ class CollisionSettings:
     use_horizon: bool = True
     # v26.2.12: the step length was typed by the user (it wins over the GPS step length)
     step_length_user: bool = False
+    # v26.5.1: the calibrated lens (a source ``K``, any image size; the engine scales it to its grid). None = the
+    # hfov-only lens of ``hfov_deg`` + ``projection`` (the old behaviour, GoPro)
+    lens: Lens | None = None
 
 
 AUTO_FISHEYE_HFOV_DEG = 100.0

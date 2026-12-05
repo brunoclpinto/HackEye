@@ -16,6 +16,8 @@ contact point, distance, bearing and clock). Imports only the stdlib, numpy, sci
 
 Legacy names are re-exports of the same objects. The package `__init__` re-exports all four.
 
+v26.5.1: bearings go through `geo.cam` (the grid's `engine.core.lens.Lens`: principal point, focal length) via `bearing_deg(..., lens)`; a `FrameGeo` without `cam` keeps the hfov maths.
+
 ### Inputs / outputs
 - `detect_items(grid, ids, geo, config, dmap=None) -> list[Item]`: `grid` int class ids, `ids` is `ClassIds`, `geo` is
   `FrameGeo`, `config` the collision config, `dmap` optional metric depth (m).

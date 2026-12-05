@@ -127,7 +127,10 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         rel: NDArray[Any] = np.maximum(small_d, constants.DEPTH_MIN_REL).astype(np.float16)
         return rel
 
-    reader = _FrameReader(rec, motion_end=end)
+    # v26.5.1: a phone recording times every frame by the telemetry (``frame_t``: drops and a variable frame rate keep
+    # their real times); no sensors / no per-frame times (GoPro): index / fps as before
+    sens = recordings.sensors_for(rec["id"]) if rec.get("telemetry") else None
+    reader = _FrameReader(rec, motion_end=end, frame_times=(sens or {}).get("frame_t"))
     grids: list[NDArray[Any]] = []
     times: list[float] = []
     t_start = time.perf_counter()
@@ -138,6 +141,8 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             if got is None:
                 break
             frame_t, bgr = got
+            if reader.frame_t is not None and times and frame_t <= times[-1] + 1e-9:
+                continue  # a gap in the video: this tick falls on the frame the last one already took
             if k % kf_every:  # not a keyframe: the keyframe's grid and depth stand in (the collision pass ignores them)
                 i = len(grids)
                 grids.append(grids[-1])
@@ -221,7 +226,8 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             depthMsPerFrame=round(depth_seconds * 1000 / len(depth_maps), 1),
         )
     motion = reader.motion_track()
-    np.savez_compressed(out / "motion.npz", **motion)
+    motion_arrays: dict[str, Any] = dict(motion)
+    np.savez_compressed(out / "motion.npz", **motion_arrays)
     n_motion = len(motion["t"])
     util._log(
         f"run {run_id}: motion {n_motion} source frames, {reader.motion_seconds * 1000 / max(n_motion, 1):.2f} ms/frame"

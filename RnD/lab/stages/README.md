@@ -37,7 +37,7 @@ pass and the world-map pass. May import `lab.store` only (`BOUNDARIES.toml`: `ma
   world-map pass: a no-op without the weights file, a failure is logged and never raised (a cancel passes).
 - `worldmap_pass(run_id, cid, job)` -> `{version, elapsedSeconds, frames, msMean, msP95}`; writes `worldmap.npz` atomically and the
   `worldmapVersion` of the collision doc; a `job` reports 0.4-1.0.
-- `_FrameReader(rec, motion_end)`: `read(t)` -> `(frame time, BGR)` or None, `finish_motion()`, `motion_track()`, `close()`.
+- `_FrameReader(rec, motion_end, frame_times)`: `frame_times` (v26.5.1, the telemetry `frame_t` of a one-file phone recording) maps a time to the frame with the nearest OWN time; `read(t)` -> `(frame time, BGR)` or None, `finish_motion()`, `motion_track()`, `close()`.
 
 - `build_reference(run_id, ...)` (v26.4.0) reads the run's `grids.npz`, c1 `collision.json` / `hazards.json` / `worldmap.npz`, `depth.npz` and the
   recording's frames; writes `reference/{reference.json, track.npz, depth.npz, hindsight.npz, reference.png}` (see `docs/plans/v26.4.0.md`).

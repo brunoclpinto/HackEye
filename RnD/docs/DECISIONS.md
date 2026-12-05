@@ -2084,3 +2084,39 @@ The recordings come from the iOS app's Capture feed (`Apple/` v26.1.1, now in `m
 - Merging `main` into `v26.5` failed with add/add conflicts: `main` holds squash commits, so it shares no history with the milestone branch. The iOS commits were cherry-picked instead.
 - While the conflict was open, `RnD/VERSION` held conflict markers. The Lab's VersionWatcher took that as a version change and wiped the Lab (one fresh run lost, then re-created).
 - Rule from now on: cherry-pick between `main` and a milestone branch, never merge; and never leave `RnD/VERSION` mid-edit while the Lab is up.
+
+## v26.5.1 — rig, lens, time and the walking frame (plan [`plans/v26.5.1.md`](plans/v26.5.1.md); 2026-12-05; user "go for 26.5.1, 26.5.2 and 26.5.3 ... in order"; collision v26.2.14, 0 drift on GoPro)
+**Prompt.** Milestone [`v26.5.md`](plans/v26.5.md) §2.1/2.2/2.5/2.6 and the user's answers Q1 ("walking direction") and Q2 (the harness tilt and position vary per use).
+
+**Built** (W1, then W2, both Sonnet):
+- **`engine.core.lens.Lens`** (fx, fy, cx, cy, w, h, pinhole / equidistant) is used everywhere a ray or a bearing is made.
+  - The call sites: ground geometry, clock, lateral, map observer, plane anchor, items, world-track view edges, the gravity horizon, and `range_to_z` in the Lab stages.
+  - `from_hfov` reproduces the old math bit for bit (GoPro).
+  - The Lab builds the Lens from the median telemetry `K`, scaled to the grid. `resolved.lens` is written only when its source is `K`.
+  - The header hfov default now comes from the same median K (68.3° on 0014, was 68.9 from the first frame).
+- **Per-frame timestamps** from the telemetry (`frame_t`), with a fallback to index / fps.
+- **`ego.headingSource: "device"`**: the yaw about gravity from CoreMotion's fused attitude. `auto` stays on the gyro (`ego.autoHeading: "imu"`).
+- **Walking frame:** ψw is estimated from the GPS course minus the device heading (a causal 30 s circular median, ±25° clamp). It drives the lane centre and width, the map corridor, blocked-ahead, and the clock and pan of every item. Selectable with `ego.walkingFrame: auto`; **default `camera`** (see below).
+- **`ego.groundVisibleFromM`** per frame for mobile rigs: `H / tan(atan(yn_bottom) − pitch)`, from the live gravity pitch, the Lens and the camera height. v26.5.3 consumes it.
+- **Phone GPS course pull** `ego.gps.mobileCourse` (default false). The GoPro 36-fix rule assumed an 18 Hz GPS, so it never ran on 1 Hz phone GPS. A 4-fix rule exists when the key is turned on.
+
+**Measured** (`Chest-left-iphone-0014`):
+- **Heading over 60 s, scored against the GPS course (n = 640):** device 10.7° median (p90 29.9), gyro 10.5 (27.9), imu+gps 7.7 (30.5, but partly circular). The whole-walk turn is device −117.5°, gyro −119.5°, imu+gps −143.3°. The GPS pull injects about 24° → off on phones; device is no better than gyro → `auto` stays gyro.
+- **ψw** median +0.1°, IQR 17°, p10/p90 −15/+19°. It tracks heading drift and GPS course noise (courseAcc median 53°), not a harness yaw. With it on, 17 of 46 clocks changed (0–450 s), unverified → **default `camera`**. The walking frame stays the user's rule (Q1); a reliable estimator is v26.5.3 work (focus of expansion from optical flow, no heading needed).
+- **Defaults vs v26.5.0 with the Lens excluded:** 0 of 77,804 hazard clocks and 0 of 40 phrases differ.
+- **Gate run `2502efafebe6`** (0–450 s, 736p, 6 fps):
+  - lens source K: fx 176.96, cx 120.35 (grid 240x135);
+  - groundVisibleFromM median 2.45 m (p10 1.79, p90 2.86);
+  - 78 speech lines and beeps (v26.5.0: 70; the K lens moves bearings up to 0.4° at the edges, and the hfov changed from 68.9 to 68.3);
+  - LiDAR as used: 8.5% median at 0–5 m, bias −1.8% (v26.5.0: 9.0%, −3.4%).
+- **0 drift:** equivalence quick (the `labapi` corpus case updated by hand for the issue catalogue and the new config keys), the review fixtures, orientation, `tests/engine`, `tests/lab`.
+
+**Known / possible issues:**
+1. **Walking frame not reliable from heading + GPS** (ψw IQR 17°): default `camera`. O27 stays open; the FOE estimator goes in v26.5.3.
+2. **Heading:** device vs gyro is equal within noise. Every score is dominated by phone GPS course noise. O38 stays open.
+3. **Not yet in the walking frame:** `bearing`, `distance_m` and `lateral_m` and the metric lateral tests (roles, movers, tracking, map) are still in the camera frame (v26.5.3).
+4. **Square-pixel shortcuts:** `focal_px` and `ground_distance_m` use `fx`, and after the grid rounding `fy` differs by a hair.
+5. **Still on the scalar hfov:** the flow heading, keyframe propagation and `pan_shift`. The reference and student labels stay on the hfov path (v26.5.2).
+6. **Distortion:** the iPhone distortion table is stored, not applied (wide lens; the video's distortion correction state is not in the header).
+7. **Lab UI:** the heading select doesn't offer `device`; it works through a JSON override.
+8. **`tools/equivalence.py capture --only X`** rewrites `manifest.json` with only X. Patch the corpus by hand, or capture everything.

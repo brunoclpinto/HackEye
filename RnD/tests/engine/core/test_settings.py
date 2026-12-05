@@ -26,6 +26,7 @@ _BASE: dict[str, Any] = {
     "object_distance": "depth",
     "use_horizon": True,
     "step_length_user": False,
+    "lens": None,
 }
 
 _FIELDS = [
@@ -44,6 +45,7 @@ _FIELDS = [
     "object_distance",
     "use_horizon",
     "step_length_user",
+    "lens",
 ]
 
 

@@ -10,6 +10,7 @@ import numpy.typing as npt
 
 from engine.core import distfuse, groundgeom
 from engine.core.geom import focal_px
+from engine.core.lens import Lens, lens_for
 from engine.worldmap.config import KIND_OBJECT, KIND_SURFACE, UNKNOWN
 
 __all__ = ["Observer"]
@@ -48,8 +49,14 @@ class Observer:
         self.object_mode = distfuse.resolved_mode(settings.get("objectDistance", "depth"), self.use_horizon)
         self.fisheye = settings.get("projection") == "fisheye"
         self.gd = gd_cfg if gd_cfg is not None else distfuse.settings({})
-        self.geo = groundgeom.Geometry(gh, gw, self.hfov, "fisheye" if self.fisheye else "rectilinear", self.cam_h)
-        self.f_px = focal_px(gw, self.hfov)
+        # v26.5.1: the run's calibrated lens (hazards settings ``lens``, a source K) or the hfov-only one
+        k_lens = settings.get("lens")
+        self.cam = lens_for(
+            Lens.from_dict(k_lens) if k_lens else None, self.hfov, "fisheye" if self.fisheye else "rectilinear", gw, gh
+        )
+        self.geo = groundgeom.Geometry.from_lens(self.cam, self.cam_h)
+        self.f_px = focal_px(gw, self.hfov, self.cam if k_lens else None)
+        self.cx_off = self.cam.cx - gw / 2.0  # principal point minus the image centre (0.0 without a calibrated lens)
         model = cfg.get("lateralModel", "collision")
         self.lens = model == "lens"
         # v26.2.7: "geometry" = the lens ground geometry (groundgeom.ground_point / ground_pixel / lateral_at) for the
@@ -129,7 +136,7 @@ class Observer:
         caller."""
         if self.lens:
             return d * np.tan(np.radians((x - 0.5) * self.hfov))
-        return (x - 0.5) * self.gw * d / self.f_px
+        return ((x - 0.5) * self.gw - self.cx_off) * d / self.f_px
 
     def ground_scale(self, frame: dict[str, Any]) -> float:
         mode = self.cfg.get("groundScale", "auto")
@@ -536,7 +543,7 @@ class Observer:
             if self.lens:
                 x = 0.5 + np.arctan2(lat, d) / math.radians(self.hfov)
             else:
-                x = 0.5 + lat * self.f_px / (d * gw)
+                x = 0.5 + lat * self.f_px / (d * gw) + self.cx_off / gw
             ri = np.floor(y * gh).astype(np.int64)
             ci = np.floor(x * gw).astype(np.int64)
         ok &= (ri >= 0) & (ri < gh) & (ci >= 0) & (ci < gw)
@@ -567,13 +574,13 @@ class Observer:
             np.minimum(dh - 1, ((rr + 0.5) / gh * dh).astype(int)),
             np.minimum(dw - 1, ((cc + 0.5) / gw * dw).astype(int)),
         ].astype(np.float64) * float(frame["depthScale"])
-        px, py = cc + 0.5 - gw / 2.0, rr + 0.5 - gh / 2.0
+        px, py = cc + 0.5 - self.cam.cx, rr + 0.5 - self.cam.cy
         if self.geo.roll:
             cr, sr = math.cos(self.geo.roll), math.sin(self.geo.roll)
             px, py = px * cr - py * sr, px * sr + py * cr
         if self.fisheye:
             r = np.hypot(px, py)
-            theta = r / (gw / math.radians(self.hfov))
+            theta = r / self.cam.fx
             c_t = np.cos(theta)
             with np.errstate(divide="ignore", invalid="ignore"):
                 k = np.where(r > 0, np.sin(theta) / np.maximum(r, 1e-12), 0.0) / c_t

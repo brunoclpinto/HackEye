@@ -17,6 +17,8 @@ from engine.worldtracks import learned
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from engine.core.lens import Lens
+
 FloatArr = npt.NDArray[np.float64]
 log = logging.getLogger("hackeye.worldtracks")
 WEIGHTS_ENV = "HACKEYE_TRACKS_WEIGHTS"
@@ -191,11 +193,12 @@ def interval(lo_a: float, hi_a: float, p: float, v: float, lo: float, hi: float)
 
 
 class WorldTracks:
-    def __init__(self, cfg: dict[str, Any] | None, lane_half_m: float, hfov_deg: float):
+    def __init__(self, cfg: dict[str, Any] | None, lane_half_m: float, hfov_deg: float, lens: Lens | None = None):
         self.cfg = settings(cfg)
         self.on = bool(self.cfg["enabled"])
         self.half = float(lane_half_m) + float(self.cfg["itemRadiusM"])
         self.hfov = float(hfov_deg)
+        self.lens = lens  # v26.5.1: a calibrated lens gives the (asymmetric) view edges; None = +-hfov / 2
         self.skip = frozenset(self.cfg["skipClasses"])
         self.extended = frozenset(self.cfg["extendedClasses"])
         self.dead: dict[
@@ -465,6 +468,9 @@ class WorldTracks:
                 while len(tr.hist) > 1 and t - tr.hist[0][0] > learned.HIST_S:
                     del tr.hist[0]
         half_fov = self.hfov / 2.0 - c["fovMarginDeg"]
+        fov_lo, fov_hi = (-half_fov, half_fov) if self.lens is None else self.lens.bearing_range_deg()
+        if self.lens is not None:
+            fov_lo, fov_hi = fov_lo + c["fovMarginDeg"], fov_hi - c["fovMarginDeg"]
         for tr in list(self.tracks.values()):
             dx, dy = tr.x[0] - x0, tr.x[1] - y0
             fwd, right = M.T @ np.array([dx, dy])
@@ -477,7 +483,7 @@ class WorldTracks:
                 bearing = math.degrees(math.atan2(right, fwd)) if rng > 1e-6 else 0.0
                 oov = (
                     fwd < 0
-                    or abs(bearing) > half_fov
+                    or (abs(bearing) > half_fov if self.lens is None else not fov_lo <= bearing <= fov_hi)
                     or fwd < d_bottom
                     or (hidden is not None and bool(hidden(fwd, right)))
                 )

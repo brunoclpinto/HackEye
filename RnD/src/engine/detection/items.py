@@ -239,7 +239,7 @@ def detect_items(
                     if lane_row.any():
                         cover = float(np.count_nonzero((rr == row) & in_lane)) / float(lane_row.sum())
                     x = (col + 0.5) / gw
-                    bearing = bearing_deg(x, geo.hfov_deg, geo.projection)
+                    bearing = bearing_deg(x, geo.hfov_deg, geo.projection, geo.cam)
                     is_tree = (
                         tree_cfg.get("enabled", False)
                         and group == "static"
@@ -334,7 +334,7 @@ def lane_part_item(
     if dist is None or dist > config["geometry"]["maxRangeM"]:
         return None
     x = (col + 0.5) / gw
-    bearing = bearing_deg(x, geo.hfov_deg, geo.projection)
+    bearing = bearing_deg(x, geo.hfov_deg, geo.projection, geo.cam)
     return replace(
         main,
         contact_y=contact_y,

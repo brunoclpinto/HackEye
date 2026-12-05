@@ -65,6 +65,10 @@ from engine.core.groundgeom import (
     ray_dir,
     walking_axis_offset_m,
 )
+from engine.core.lens import (
+    Lens,
+    lens_for,
+)
 from engine.core.log import (
     WARNED,
     warn_once,
@@ -127,6 +131,7 @@ __all__ = [
     "FrameGeo",
     "Geometry",
     "Item",
+    "Lens",
     "ObjectMemory",
     "OverrideError",
     "PoseLike",
@@ -155,6 +160,7 @@ __all__ = [
     "lateral_at",
     "lateral_m",
     "lateral_of",
+    "lens_for",
     "load_config",
     "pan_from_bearing",
     "pitch",

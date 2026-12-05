@@ -55,4 +55,5 @@ def settings_from_hazards(hazards: dict[str, Any]) -> dict[str, Any]:
         "distanceSource": hazards.get("distanceSource", "ground"),
         "objectDistance": s.get("objectDistance", "depth"),
         "useHorizon": s.get("useHorizon", True),
+        **({"lens": s["lens"]} if s.get("lens") else {}),  # v26.5.1: the calibrated lens of a K run
     }
