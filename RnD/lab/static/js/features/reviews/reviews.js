@@ -172,6 +172,30 @@ export class Reviews {
     $("#rvAddBtn").disabled = !this.rec;
   }
 
+  /** v26.4.8: start the decision head's Retrain job (CPU) and report when it is done; the new weights are not activated. */
+  async retrain() {
+    const btn = $("#rvRetrain");
+    btn.disabled = true;
+    try {
+      await api("/api/decision/retrain", { method: "POST" });
+      toast("Retrain started");
+      for (let i = 0; i < 150; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const j = (await api("/api/decision", { quiet: true })).job;
+        if (j.status === "done") {
+          toast(`Retrained: ${j.result.weights} (${j.result.rows.total} rows)`);
+          return;
+        }
+        if (j.status === "error") {
+          toast(`Retrain failed: ${j.error}`);
+          return;
+        }
+      }
+    } catch { /* api() has toasted the detail */ } finally {
+      btn.disabled = false;
+    }
+  }
+
   _others(matched) {
     const others = this.anns.filter((a) => a.kind === "verdict" && !matched.has(a));
     const box = $("#rvOther");
@@ -601,6 +625,7 @@ export class Reviews {
     for (const r of ADD_ROLES) sel.add(new Option(r, r));
     sel.value = "danger";
     $("#rvAddBtn").addEventListener("click", () => ($("#rvAddForm").hidden ? this.openAdd() : this.closeAdd()));
+    $("#rvRetrain").addEventListener("click", () => this.retrain());
     $("#rvAddEnd").addEventListener("input", () => { this.endTouched = true; });
     $("#rvAddType").addEventListener("change", () => { this._typeUi(); if (this._addType() === "beeps") { this.followPlayhead = false; this._followUi(); } if (this._addType() === "beeps" && this.formEnd === null) this._resetEnd(); });
     $("#rvAddEndHead").addEventListener("click", () => { const v = this.h.getTime(); this.formEnd = v; this.endTouched = true; $("#rvAddEnd").value = fmtTime(v, 1); });

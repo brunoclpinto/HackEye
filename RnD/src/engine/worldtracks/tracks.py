@@ -3,18 +3,25 @@
 # ruff: noqa: E501
 from __future__ import annotations
 
+import logging
 import math
+import os
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
 
+from engine.worldtracks import learned
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 FloatArr = npt.NDArray[np.float64]
+log = logging.getLogger("hackeye.worldtracks")
+WEIGHTS_ENV = "HACKEYE_TRACKS_WEIGHTS"
 
-__all__ = ["DEFAULTS", "WT", "WorldTracks", "eig_radius", "interval", "rot", "settings"]
+__all__ = ["DEFAULTS", "LEARNED_KEYS", "WT", "WorldTracks", "eig_radius", "interval", "rot", "settings"]
 
 DEFAULTS = {
     "enabled": True,
@@ -69,7 +76,21 @@ DEFAULTS = {
     "trustMinS": 0.5,
     "trustMaxSigmaM": 0.5,
     "trustMaxSpeedSigmaMps": 0.3,
+    # v26.4.6: "rule" = the filter above (the default); "learned" = learned association + predicted path (needs the weights file,
+    # else it falls back to "rule" and says so). assocMinP / assocPreGateChi2 0 = the values stored in the weights (40 for the pre-gate
+    # when the training tools replay the rule tracker).
+    "model": "rule",
+    "learnedWeights": "/hackeye-models/Tracks-HackEye26.4.6.pt",
+    "assocMinP": 0.0,
+    "assocPreGateChi2": 0.0,
 }
+LEARNED_KEYS = (
+    "model",
+    "learnedWeights",
+    "assocMinP",
+    "assocPreGateChi2",
+)  # not dumped into the hazards doc in rule mode
+_HEADS: dict[str, learned.LearnedHead] = {}
 
 
 def settings(cfg: dict[str, Any] | None) -> dict[str, Any]:
@@ -102,6 +123,9 @@ class WT:
         "prom_t0",
         "miss_t0",
         "dead_t",
+        "hist",
+        "bbox_h",
+        "last_z",
     )
 
     id: int
@@ -126,6 +150,9 @@ class WT:
     prom_t0: float | None
     miss_t0: float | None
     dead_t: float | None
+    hist: list[tuple[float, float, float]]
+    bbox_h: float | None
+    last_z: tuple[float, float] | None
 
     def __init__(self, wid: int, m: dict[str, Any], x: FloatArr, P: FloatArr, t: float) -> None:
         self.id, self.x, self.P, self.t, self.t0, self.last_seen = wid, x, P, t, t, t
@@ -139,6 +166,7 @@ class WT:
             None,
         )
         self.seen_s, self.ivs, self.promoted, self.prom_t0, self.miss_t0, self.dead_t = 0.0, [], False, None, None, None
+        self.hist, self.bbox_h, self.last_z = [], m.get("bboxH"), None
 
 
 def rot(theta_deg: float) -> FloatArr:
@@ -181,6 +209,34 @@ class WorldTracks:
         self.prev_t: float | None = None
         self.ego_speed = 0.0
         self.ms: list[float] = []
+        self.head: learned.LearnedHead | None = None
+        self.model_active = "rule"
+        self.fallback: str | None = None
+        # training tools only: ``collect(t, [(image track id, track, d2, pair features)])`` for every candidate pair of a
+        # re-identification, ``collect_pred(t, tracks, features, baselines)`` for the tracks of the output
+        self.collect: Callable[[float, list[tuple[int, WT, float, list[float]]]], None] | None = None
+        self.collect_pred: (
+            Callable[[float, list[WT], npt.NDArray[np.float32], npt.NDArray[np.float32]], None] | None
+        ) = None
+        self.pose_hist: list[tuple[float, float]] = []
+        self.turn_dps = 0.0
+        self._track_state = False
+        if str(self.cfg["model"]) == "learned":
+            self._load_head()
+        elif str(self.cfg["model"]) != "rule":
+            raise ValueError(f"worldTracks.model must be 'rule' or 'learned', not {self.cfg['model']!r}")
+
+    def _load_head(self) -> None:
+        path = Path(os.environ.get(WEIGHTS_ENV) or str(self.cfg["learnedWeights"]))
+        try:
+            key = f"{path}:{path.stat().st_mtime_ns}"
+            if key not in _HEADS:
+                _HEADS[key] = learned.load_head(path)
+            self.head = _HEADS[key]
+            self.model_active = "learned"
+        except (OSError, ValueError, KeyError) as exc:
+            self.fallback = f"worldTracks.model 'learned' needs weights {path}: {exc}; using 'rule'"
+            log.warning(self.fallback)
 
     # ------------------------------------------------------------------ helpers
     def _R(self, fwd: float, right: float, depth: bool, M: FloatArr) -> FloatArr:
@@ -263,6 +319,7 @@ class WorldTracks:
         P[:2, :2] = R
         P[2, 2] = P[3, 3] = sv * sv
         tr = WT(self.next, m, np.array([z[0], z[1], 0.0, 0.0]), P, t)
+        tr.last_z = (float(z[0]), float(z[1]))
         self.tracks[self.next] = tr
         self.link[m["tid"]] = self.next
         self.next += 1
@@ -276,8 +333,13 @@ class WorldTracks:
         measurements: list[dict[str, Any]],
         d_bottom: float = 0.0,
         hidden: Callable[[float, float], bool] | None = None,
+        kinds: npt.NDArray[np.uint8] | None = None,
+        predict_only: bool = False,
     ) -> list[dict[str, Any]]:
-        """``measurements``: dicts {tid, cls, family, group, static, fwd, right, depth}. ``hidden(fwd, right)`` -> bool (the map's hidden cells).
+        """``predict_only`` (v26.4.9, a non-keyframe: no image): the tracks are predicted to ``t`` and reported, and nothing is
+        counted as seen or missed (``measurements`` is empty; ``state`` / ``miss`` keep their keyframe values).
+        ``measurements``: dicts {tid, cls, family, group, static, fwd, right, depth}. ``hidden(fwd, right)`` -> bool (the map's hidden cells).
+        ``kinds``: the online map's ``learned.kind_grid`` of this frame (learned mode only; a measurement may carry ``bboxH``).
         Returns this frame's ``worldTracks`` list."""
         if not self.on or pose is None:
             return []
@@ -289,6 +351,9 @@ class WorldTracks:
         M = rot(th)
         origin = np.array([x0, y0])
         self._ctx = (origin, M)
+        self._track_state = self.head is not None or self.collect_pred is not None
+        if self._track_state:
+            self._note_pose(t, th)
         for tr in self.tracks.values():
             self._predict(tr, t)
             tr.seen_now = False
@@ -325,7 +390,13 @@ class WorldTracks:
             for tr in list(self.tracks.values()) + list(self.dead.values())
             if tr.id not in claimed and not tr.seen_now and tr.state != "dropped"
         ]
-        if c["reidOneToOne"]:
+        if self.collect is not None:
+            rows = self._pair_rows(pending, cands, t, M)
+            self.collect(t, [(pending[i][0]["tid"], tr, d, f) for i, tr, d, f in rows])
+        assign: dict[int, WT]
+        if self.head is not None:
+            assign = self._assign_learned(pending, cands, t, M)
+        elif c["reidOneToOne"]:
             pairs = []
             for i, (m, z, R) in enumerate(pending):
                 for tr in cands:
@@ -337,7 +408,7 @@ class WorldTracks:
             pairs.sort(key=lambda p: p[0])
             used_m: set[int] = set()
             used_t: set[int] = set()
-            assign: dict[int, WT] = {}
+            assign = {}
             by_id = {tr.id: tr for tr in cands}
             for _, i, wid in pairs:
                 if i in used_m or wid in used_t:
@@ -372,6 +443,14 @@ class WorldTracks:
                 best.tid = m["tid"]
                 best.images.append(m["tid"])
                 self._take(best, m, z, self._Rx(best, z, R, t), t)
+                if self.head is not None and best.static and not best.promoted:
+                    # learned mode: a static item found again after a gap did not move; the jump of the re-acquisition is
+                    # pose / range error, not velocity (the rule's tight gate never lets it in)
+                    sv = c["initSpeedSigmaStaticMps"]
+                    best.x[2:4] = 0.0
+                    best.P[2:4, :] = 0.0
+                    best.P[:, 2:4] = 0.0
+                    best.P[2, 2] = best.P[3, 3] = sv * sv
                 claimed.add(best.id)
             else:
                 tr = self._new(m, z, R, t)
@@ -379,6 +458,12 @@ class WorldTracks:
                 claimed.add(tr.id)
         # unseen tracks
         out: list[dict[str, Any]] = []
+        out_trs: list[tuple[WT, float, float]] = []  # the track, fwd, right of each ``out`` row (learned mode)
+        if self._track_state:
+            for tr in self.tracks.values():
+                tr.hist.append((t, float(tr.x[0]), float(tr.x[1])))
+                while len(tr.hist) > 1 and t - tr.hist[0][0] > learned.HIST_S:
+                    del tr.hist[0]
         half_fov = self.hfov / 2.0 - c["fovMarginDeg"]
         for tr in list(self.tracks.values()):
             dx, dy = tr.x[0] - x0, tr.x[1] - y0
@@ -386,7 +471,9 @@ class WorldTracks:
             fwd, right = float(fwd), float(right)
             rng = math.hypot(fwd, right)
             drop = rng > c["maxRangeM"] or fwd < -c["behindDropM"] or eig_radius(tr.P[:2, :2]) > c["maxSigmaM"]
-            if not tr.seen_now:
+            if predict_only:
+                pass  # no image: a missed observation is not an unseen track
+            elif not tr.seen_now:
                 bearing = math.degrees(math.atan2(right, fwd)) if rng > 1e-6 else 0.0
                 oov = (
                     fwd < 0
@@ -416,6 +503,7 @@ class WorldTracks:
             if drop:
                 tr.state = "dropped"
             out.append(self._json(tr, t, fwd, right, M))
+            out_trs.append((tr, fwd, right))
             if drop:
                 del self.tracks[tr.id]
                 if tr.tid is not None and self.link.get(tr.tid) == tr.id:
@@ -424,8 +512,21 @@ class WorldTracks:
             fwd, right = M.T @ np.array([tr.x[0] - x0, tr.x[1] - y0])
             tr.state = "dropped"
             out.append(self._json(tr, t, float(fwd), float(right), M))
-        out.sort(key=lambda d: (d["fwd"] ** 2 + d["right"] ** 2))
-        return out[: int(c["maxTracksOut"])]
+            out_trs.append((tr, float(fwd), float(right)))
+        if not self._track_state:
+            out.sort(key=lambda d: (d["fwd"] ** 2 + d["right"] ** 2))
+            return out[: int(c["maxTracksOut"])]
+        order = sorted(range(len(out)), key=lambda k: (out[k]["fwd"] ** 2 + out[k]["right"] ** 2))[
+            : int(c["maxTracksOut"])
+        ]
+        kept = [out[k] for k in order]
+        kept_trs = [out_trs[k] for k in order]
+        idx, xs, bases = self._pred_inputs(kept_trs, t, M, kinds)
+        if self.collect_pred is not None and idx:
+            self.collect_pred(t, [kept_trs[k][0] for k in idx], xs, bases)
+        if self.head is not None:
+            self._apply_learned(kept, kept_trs, idx, xs, bases)
+        return kept
 
     def lookup(self, tid: int, t: float) -> dict[str, Any] | None:
         """(v26.2.11, map mode / predictive speech) The world track an image track belongs to, predicted to time ``t`` on its constant
@@ -467,6 +568,9 @@ class WorldTracks:
         tr.seen_s += min(max(t - tr.last_seen, 0.0), 0.5)
         tr.seen_now, tr.last_seen, tr.miss, tr.state, tr.miss_t0 = True, t, 0, "seen", None
         tr.cls, tr.group = m["cls"], m["group"]
+        tr.last_z = (float(z[0]), float(z[1]))
+        if m.get("bboxH"):
+            tr.bbox_h = float(m["bboxH"])
         if (
             c["moverPromoteMps"] > 0
             and m["static"]
@@ -482,6 +586,180 @@ class WorldTracks:
         tr.tid = m["tid"]
         if m["tid"] not in tr.images:
             tr.images.append(m["tid"])
+
+    # ------------------------------------------------------------------ learned head (v26.4.6)
+    def _note_pose(self, t: float, th: float) -> None:
+        """The ego turn rate (deg/s) over the last second of heading."""
+        self.pose_hist.append((t, th))
+        while len(self.pose_hist) > 1 and t - self.pose_hist[0][0] > 1.0:
+            del self.pose_hist[0]
+        t0, th0 = self.pose_hist[0]
+        dth = (th - th0 + 180.0) % 360.0 - 180.0
+        self.turn_dps = dth / (t - t0) if t - t0 > 1e-6 else 0.0
+
+    def _pair_rows(
+        self, pending: list[tuple[dict[str, Any], FloatArr, FloatArr]], cands: list[WT], t: float, M: FloatArr
+    ) -> list[tuple[int, WT, float, list[float]]]:
+        """``(pending index, track, Mahalanobis d2, pair features)`` of every same-family pair inside the loose pre-gate."""
+        pre = float(self.cfg["assocPreGateChi2"]) or (self.head.pre_gate if self.head is not None else 40.0)
+        rows: list[tuple[int, WT, float, list[float]]] = []
+        for i, (m, z, R) in enumerate(pending):
+            rng = math.hypot(m["fwd"], m["right"])
+            for tr in cands:
+                if tr.family != m["family"]:
+                    continue
+                Rx = self._Rx(tr, z, R, t)
+                d2 = self._maha(tr, z, Rx)
+                if d2 > pre:
+                    continue
+                S = M.T @ (tr.P[:2, :2] + Rx) @ M
+                de = M.T @ (z - tr.x[:2])
+                ratio = m["bboxH"] / tr.bbox_h if m.get("bboxH") and tr.bbox_h else None
+                f = learned.pair_features(
+                    d_ego=(float(de[0]), float(de[1])),
+                    s_ego=(math.sqrt(max(float(S[0, 0]), 0.0)), math.sqrt(max(float(S[1, 1]), 0.0))),
+                    maha=d2,
+                    gap_s=t - tr.last_seen,
+                    class_match=tr.cls == m["cls"],
+                    tr_static=bool(tr.static),
+                    m_static=bool(m["static"]),
+                    bbox_ratio=ratio,
+                    tr_age_s=t - tr.t0,
+                    tr_seen_s=tr.seen_s,
+                    tr_speed=math.hypot(tr.x[2], tr.x[3]),
+                    tr_speed_sigma=eig_radius(tr.P[2:4, 2:4]),
+                    promoted=tr.promoted,
+                    depth=bool(m["depth"]),
+                    m_range=rng,
+                    tr_sigma=eig_radius(tr.P[:2, :2]),
+                    dead=tr.id in self.dead,
+                    ego_speed=self.ego_speed,
+                    dist_last=math.hypot(z[0] - tr.last_z[0], z[1] - tr.last_z[1]) if tr.last_z is not None else 0.0,
+                    family=m["family"],
+                )
+                rows.append((i, tr, d2, f))
+        by_m: dict[int, list[float]] = {}
+        by_t: dict[int, list[float]] = {}
+        for i, tr, d2, _f in rows:
+            by_m.setdefault(i, []).append(d2)
+            by_t.setdefault(tr.id, []).append(d2)
+        for _i, (i, tr, d2, f) in enumerate(rows):
+            f.extend(learned.compete_features(d2, by_m[i], by_t[tr.id]))
+        return rows
+
+    def _assign_learned(
+        self, pending: list[tuple[dict[str, Any], FloatArr, FloatArr]], cands: list[WT], t: float, M: FloatArr
+    ) -> dict[int, WT]:
+        """One-to-one re-identification by the learned pair probability (cost -log p, pairs under ``assocMinP`` are out)."""
+        assert self.head is not None
+        rows = self._pair_rows(pending, cands, t, M)
+        if not rows:
+            return {}
+        p = self.head.assoc_prob(np.asarray([r[3] for r in rows], dtype=np.float32))
+        min_p = float(self.cfg["assocMinP"]) or self.head.assoc_min_p
+        pairs = sorted(
+            ((-math.log(max(float(pk), 1e-12)), r[0], r[1].id) for pk, r in zip(p, rows, strict=True) if pk >= min_p)
+        )
+        by_id = {tr.id: tr for tr in cands}
+        used_m: set[int] = set()
+        used_t: set[int] = set()
+        assign: dict[int, WT] = {}
+        for _, i, wid in pairs:
+            if i in used_m or wid in used_t:
+                continue
+            used_m.add(i)
+            used_t.add(wid)
+            assign[i] = by_id[wid]
+        return assign
+
+    def _pred_inputs(
+        self, trs: list[tuple[WT, float, float]], t: float, M: FloatArr, kinds: npt.NDArray[np.uint8] | None
+    ) -> tuple[list[int], npt.NDArray[np.float32], npt.NDArray[np.float32]]:
+        """``(indices into trs, features (n, PRED_DIM), constant-velocity baselines (n, 6))`` of the tracks that get a prediction."""
+        idx = [k for k, (tr, _f, _r) in enumerate(trs) if tr.state != "dropped" and tr.hist]
+        if not idx:
+            return idx, np.zeros((0, learned.PRED_DIM), np.float32), np.zeros((0, 6), np.float32)
+        n = len(idx)
+        lags = np.asarray(learned.LAGS_S)
+        lag_disp = np.empty((n, len(lags), 2))
+        lag_ok = np.empty((n, len(lags)), dtype=bool)
+        pos = np.empty((n, 2))
+        vel = np.empty((n, 2))
+        cols = np.empty((n, 7))  # sigma, vel sigma, static, promoted, seen_s, unseen_s, seen_now
+        fam = np.empty(n, dtype=np.intp)
+        for j, k in enumerate(idx):
+            tr, fwd, right = trs[k]
+            h = np.asarray(tr.hist)
+            at = t - lags
+            lag_disp[j] = tr.x[:2] - np.stack(
+                [np.interp(at, h[:, 0], h[:, 1]), np.interp(at, h[:, 0], h[:, 2])], axis=1
+            )
+            lag_ok[j] = h[0, 0] <= at + 1e-6
+            pos[j] = fwd, right
+            vel[j] = tr.x[2:4]
+            cols[j] = (
+                eig_radius(tr.P[:2, :2]),
+                eig_radius(tr.P[2:4, 2:4]),
+                tr.static,
+                tr.promoted,
+                tr.seen_s,
+                0.0 if tr.seen_now else t - tr.last_seen,
+                tr.seen_now,
+            )
+            fam[j] = learned.family_index(tr.family)
+        patch = learned.patch_batch(kinds, pos[:, 0], pos[:, 1])
+        xs, bases = learned.track_features(
+            lag_disp=lag_disp @ M,  # rows (dx, dy) -> M.T @ (dx, dy): (fwd, right)
+            lag_ok=lag_ok,
+            pos=pos,
+            vel_ego=vel @ M,
+            sigma=cols[:, 0],
+            vel_sigma=cols[:, 1],
+            static=cols[:, 2],
+            promoted=cols[:, 3],
+            ego_speed=self.ego_speed,
+            ego_turn_dps=self.turn_dps,
+            seen_s=cols[:, 4],
+            unseen_s=cols[:, 5],
+            seen_now=cols[:, 6],
+            family=fam,
+            patch=patch,
+        )
+        return idx, xs, bases
+
+    def _apply_learned(
+        self,
+        rows: list[dict[str, Any]],
+        trs: list[tuple[WT, float, float]],
+        idx: list[int],
+        xs: npt.NDArray[np.float32],
+        bases: npt.NDArray[np.float32],
+    ) -> None:
+        """Predicted path of every output track: ``predPath`` and the path fields (cpa, ttc, onCourse) read it."""
+        assert self.head is not None
+        c = self.cfg
+        for row in rows:
+            row["predPath"] = None
+        if not idx:
+            return
+        disp, sig = self.head.predict(xs, bases)
+        for j, k in enumerate(idx):
+            _tr, fwd, right = trs[k]
+            cpa, ts, on, ttc = learned.path_metrics(
+                fwd, right, disp[j], self.ego_speed, self.half, c["itemRadiusM"], c["horizonS"], interval
+            )
+            row = rows[k]
+            row["cpaM"], row["cpaS"], row["onCourse"] = round(cpa, 2), round(ts, 2), bool(on)
+            row["ttcS"] = None if ttc is None else round(ttc, 2)
+            row["predPath"] = [
+                {
+                    "s": s,
+                    "fwd": round(float(fwd + disp[j, h, 0]), 2),
+                    "right": round(float(right + disp[j, h, 1]), 2),
+                    "sigmaM": round(float(sig[j, h]), 2),
+                }
+                for h, s in enumerate(learned.HORIZONS_S)
+            ]
 
     # ------------------------------------------------------------------ path test and output
     def _json(self, tr: WT, t: float, fwd: float, right: float, M: FloatArr) -> dict[str, Any]:

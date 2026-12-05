@@ -31,7 +31,7 @@ async function loadRuns() {
   renderRuns();
 }
 
-export const DEPTH_LABELS = { "da3-small": "DA3 Small", "da3-base": "DA3 Base", "da2-metric-outdoor-small": "DA2 Metric Outdoor S", "unidepth-v2-s": "UniDepth v2 S" };
+export const DEPTH_LABELS = { "da3-small": "DA3 Small", "da3-base": "DA3 Base", "da2-metric-outdoor-small": "DA2 Metric Outdoor S", "unidepth-v2-s": "UniDepth v2 S", student: "Student (metric)", "student-plane": "Student (plane)" };
 
 /** The depth model of a run, or null (older runs have no field; "none" counts as none). */
 export function runDepth(r) {

@@ -52,6 +52,10 @@ def submit_run(req: dict[str, Any]) -> dict[str, Any]:
 
     if collisions.job_active():
         raise errors.RunConflict("A collision re-run is running; wait for it or cancel it")
+    from lab.jobs import reference as jref
+
+    if jref.job_active():
+        raise errors.RunConflict("A reference build is running; wait for it or cancel it")
     with runs._state_lock:
         if _maintenance:
             raise errors.RunConflict("Lab is cleaning up for a new version; try again in a minute")
@@ -94,6 +98,8 @@ def submit_run(req: dict[str, Any]) -> dict[str, Any]:
         busy = runs.find_active_for_recording(runs._active, request["recording"])
         if busy is not None:
             raise errors.RunConflict(runs._conflict_message(busy))
+        if jref.job_active():  # v26.4.0: a reference build started since the check above
+            raise errors.RunConflict("A reference build is running; wait for it or cancel it")
         if existing:  # a forced / retried run starts clean (reviews live outside the run dir)
             runs._remove_partial_outputs(run_id)
         runs._active[run_id] = doc
@@ -146,6 +152,9 @@ def cancel_all() -> list[str]:
     from lab import collisions
 
     collisions.cancel_job()
+    from lab.jobs import reference as jref
+
+    jref.cancel_job()
     with runs._state_lock:
         ids = [i for i, d in runs._active.items() if d["status"] in runs.ACTIVE_STATUSES]
     for i in ids:
@@ -158,9 +167,16 @@ def cancel_all() -> list[str]:
 
 def is_idle() -> bool:
     from lab import collisions
+    from lab.jobs import reference as jref
 
     with runs._state_lock:
-        return _busy is None and not runs._active and _jobs.empty() and not collisions.job_active()
+        return (
+            _busy is None
+            and not runs._active
+            and _jobs.empty()
+            and not collisions.job_active()
+            and not jref.job_active()
+        )
 
 
 def analysis_active() -> bool:

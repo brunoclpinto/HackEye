@@ -16,6 +16,8 @@ frame. Imports only numpy and the stdlib.
 | `tracks.py` | `WT` | slotted per-track state | `worldtracks._WT` |
 | `tracks.py` | `rot`, `eig_radius`, `interval` | helpers | `_rot`, `_eig_radius`, `_interval` |
 | `tracks.py` | `WorldTracks(cfg, lane_half_m, hfov_deg)` | tracker: `step`, `lookup` | `worldtracks.WorldTracks` |
+| `tracks.py` | `LEARNED_KEYS` | the config keys only written to `worldTracksSettings` when `model` is not `rule` | -- |
+| `learned.py` | `load_head`, `write_weights`, `LearnedHead`, `pair_features`, `compete_features`, `track_features`, `patch_batch`, `kind_grid`, `path_metrics`, `ASSOC_DIM`, `PRED_DIM` | the learned head (v26.4.6), numpy only | -- |
 
 `engine/worldtracks/__init__.py` exports `WorldTracks`, `DEFAULTS` and the submodule `tracks` (`settings` stays at
 `engine.worldtracks.tracks.settings`).
@@ -36,6 +38,17 @@ coastMaxS, missDrop*, skipClasses, extendedClasses, trust*, ...).
 
 - `worldtracks.X is engine.worldtracks.tracks.Y` for every moved name; `worldtracks.py` is a pure facade.
 - Slot list of `WT` and attribute list of `WorldTracks` are pinned (`tests/engine/worldtracks/test_tracks.py`).
+
+## Learned head (v26.4.6, `learned.py`, `worldTracks.model: learned`)
+
+Default `rule` = everything above, byte for byte (no new key in `hazards.json`; `WorldTracks.step` has one more optional argument `kinds`, and a measurement may carry `bboxH`, both ignored by `rule`). `learned` needs the weights `Tracks-HackEye26.4.6.pt` (HackEye-Models `models/`, mounted at `/hackeye-models`) (config `learnedWeights`, env `HACKEYE_TRACKS_WEIGHTS` overrides it; a numpy archive, no torch in the engine: `learned.load_head` / `write_weights`); without them the tracker logs a warning, sets `WorldTracks.fallback` and runs `rule`. Unknown `model` values raise `ValueError`.
+
+- **Association** (`_pair_rows`, `_assign_learned`): the candidates of a re-identification are the same-family pairs of a new image track and an unseen / missing / graveyard world track inside a loose chi-square pre-gate (`assocPreGateChi2`, 0 = the weights' value). An MLP (34 features -> 64 -> 32 -> 1) scores each pair: ego-frame offset over sigma, Mahalanobis^2, offset from the last measurement, gap, class match, static flags, bbox height ratio, track age / seen time / speed / sigmas, depth source, ranges, ego speed, family, and six competition numbers (rank, count and margin of the pair among the other candidates of the same observation and the same track). Pairs with `p >= assocMinP` (0 = the weights') are assigned one-to-one, greedy by `-log p`. Image tracks already linked keep the filter's gate. A static-like track re-identified this way restarts with velocity 0 (the offset of a re-acquisition is pose / range error, not motion).
+- **Prediction** (`_pred_inputs`, `_apply_learned`): per output track an MLP (161 features -> 128 -> 64 -> 9) adds a residual to the constant-velocity displacement at 1 / 2 / 3 s (ego frame of now) and gives a log-variance per horizon. Inputs: the track's causal positions 0.5 / 1 / 1.5 / 2 s ago (kept in `WT.hist`, 2.2 s) relative to now, position, velocity, sigmas, static / promoted flags, ego speed and turn rate (1 s of heading), seen / unseen time, family, and the 32 x 32 patch of the online map's kinds (0.25 m, `kind_grid` 80 x 80 of the frame, pooled by 4 to 8 x 8 x 2 with integral images). Output: `predPath` (3 points + sigma) and the path fields `cpaM`, `cpaS`, `ttcS`, `onCourse` recomputed on the piecewise-linear path (`path_metrics`; same definitions as the constant-velocity ones, the last segment continues to `horizonS`).
+- **Not shadow for speech (v26.4.6 S3):** predictive speech (`speech.predictive`, on by default; `glue.predict_velocities`) reads the velocity of trusted, moving world tracks, so `learned` changes a few events (its association and its velocity resets give other tracks / velocities). `predPath` itself is read by no rule. `rule` stays byte-identical.
+- **Pipeline:** `engine.pipeline.stages.worldtracks` passes `kinds = learned.kind_grid(smap.wm.kind[smap.classes], cell, origin)` only when the head is loaded, and writes `worldTracksSettings.modelActive` / `fallback` only when `model` is not `rule`.
+- **Training tools** (HackEye-Models `learned/tracking/`, not engine code and not in this repo): `kinds.py` (map kinds of the Lab runs, before the wipe), `replay.py` (the causal step over `obs-v1`, rule or learned, writes obs-like files for `track_eval.py`), `dataset.py` (pairs + prediction samples, labels from `labels-v1`; hooks `WorldTracks.collect` / `collect_pred`), `assoc.py` / `predict.py` (the two nets), `train.py` (GPU; early stopping and `assocMinP` / pre-gate on the validation recordings only), `tune.py` (threshold sweep), `bench.py` (cost), `run.sh` (one-off container).
+- **Cost** (CPU, one thread, Chest-center-0003, 34 tracks on average, 40 at most): `rule` 0.84 ms per frame, `learned` 1.93 ms (p95 2.8), so the head adds 1.1 ms on average (1.2 ms on the 1 250 frames with >= 30 tracks); the map-kind grid of the glue adds 0.03 ms. Measured with `tools/tracking/bench.py`.
 
 ## Changelog (from the `worldtracks.py` module docstring)
 

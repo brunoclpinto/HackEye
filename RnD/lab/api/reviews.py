@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
 from lab import issues, notes, reviews
+from lab.api import references
 from lab.api.deps import _recording
 from lab.features import (
     reviews as _reviews_home,  # noqa: F401  (imported at startup: its LAB_DIR copies recordings.LAB_DIR)
@@ -37,7 +38,11 @@ def export_reviews(recording: str | None = None) -> dict[str, Any]:
         ids = [recording]
     else:
         ids = reviews.recordings_with_reviews()
-    return {**reviews.export(ids), "notes": notes.get(), "issues": issues.export_items()}
+    out = {**reviews.export(ids), "notes": notes.get(), "issues": issues.export_items()}
+    ref_reviews = references.library_reviews()
+    if ref_reviews:  # v26.4.1; omitted while there is none, so the export stays as it was (equivalence corpus)
+        out["referenceReviews"] = ref_reviews
+    return out
 
 
 @router.get("/api/recordings/{rec_id}/reviews")

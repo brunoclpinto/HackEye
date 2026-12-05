@@ -64,3 +64,7 @@ The `BusAndOCR.swift` monolith refactor described in earlier versions of this fi
 - Meta camera: `Cameras/Meta/Camera.meta.swift`, `Camera.registration.meta.swift`
 - CLI: `HackEye-cli/main.swift`, `CLIProcessor.swift`, `CLIDebugOutput.swift`
 - Xcode project: `HackEye.xcodeproj/project.pbxproj`
+
+## In-progress work
+- **Lab recording format (to implement, user request 2026-11-29):** `common/docs/iphone-recording.md` — what the HackEye Lab needs from a walk recorded with this app: upright HEVC `.mov` (physical wide camera, stabilisation off, fixed 30 fps), `<name>.telemetry.jsonl` (header, per-frame intrinsics/exposure, CoreMotion 100 Hz, every CLLocation, events, all on host time) and an optional `<name>.lidar.bin` (builtInLiDARDepthCamera, unfiltered Float16 metres + confidence, app toggle). Read it in full before touching the camera/recording code; start with its section 7 (30 s test recordings) and report device format findings back into this folder.
+- A14 benchmark of the v26.4.2 perception student (`HackEyeBenchmarks` target, uncommitted, not wired into the app): timings done, real-frame sanity check pending on recorded street footage. Results, decisions, next steps and how to resume: `memory/a14_student_benchmark.md`.

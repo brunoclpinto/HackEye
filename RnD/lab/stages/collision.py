@@ -23,6 +23,10 @@ def _build_worldmap(run_id: str, cid: str) -> None:
         stage_worldmap.worldmap_pass(run_id, cid)
     except Exception as exc:
         util._log(f"run {run_id}: worldmap pass failed: {exc!r}")
+        return
+    from lab.stages import birdseye  # v26.4.5: the refiner layer, when its weights exist (never raises)
+
+    birdseye.birdseye_phase(run_id, cid)
 
 
 def collision_pass(
@@ -47,6 +51,12 @@ def collision_pass(
 
     doc = runs.get_run(run_id)
     overrides = collisions.validate_overrides(overrides)
+    kf_every = int(doc["request"].get("keyframeEvery", 1))
+    if kf_every > 1:  # v26.4.9: a run inferred on keyframes only is judged on them (an explicit override still wins)
+        overrides = {
+            **overrides,
+            "collision": {"perception.keyframeEvery": kf_every, **(overrides.get("collision") or {})},
+        }
     base_config = collision.load_config()
     base_wcfg = worldmap.load_config()
     collisions.check_overrides(overrides, base_config, base_wcfg)
@@ -86,7 +96,7 @@ def collision_pass(
     if (out / "depth.npz").exists():
         with np.load(out / "depth.npz") as z:
             units = str(z["units"]) if "units" in z.files else "metric"  # pre-v26.2.x runs are metric
-            anchor = str(z["anchor"]) if "anchor" in z.files else ""
+            anchor: str | None = str(z["anchor"]) if "anchor" in z.files else ""
             variant = doc["request"].get("depth") or doc.get("depth") or ""
             if anchor in constants.SUPERSEDED_ANCHORS.get(variant, ()):
                 anchor = ""
@@ -94,7 +104,12 @@ def collision_pass(
                 anchor = constants.DEPTH_ANCHOR.get(variant)
             if anchor is None:
                 anchor = "per-frame" if units == "relative" else "none"
-            depth = {"t": z["t"], "depth": z["depth"], "units": units, "anchor": anchor}
+            depth_arr = z["depth"]
+            if "kind" in z.files and str(z["kind"]) == "range":  # v26.4.3 student: ray range -> planar z
+                from engine.student.labels import range_to_z
+
+                depth_arr = range_to_z(depth_arr, doc["srcW"], doc["srcH"], settings.hfov_deg).astype(depth_arr.dtype)
+            depth = {"t": z["t"], "depth": depth_arr, "units": units, "anchor": anchor}
     cid = job.cid if job is not None else collisions.allocate(run_id)
     cdir = collisions.collision_dir(run_id, cid)
     try:

@@ -27,11 +27,27 @@ engine = []            # core imports nothing from engine but itself
 [models.speech]
 [models.sounds]
 [models.output]
+[models.reference]
+[models.decision]   # v26.4.8: numpy-only head (default imports: core + numpy)
+
+[models.birdseye]
+third_party = ["numpy", "scipy", "torch"]   # v26.4.10: net.py (the refiner network, run by the Lab pass) needs torch
+engine = ["engine.core", "engine.worldmap", "engine.reference"]   # v26.4.5: refiner inputs + labels
+
+[models.position]
+engine = ["engine.core", "engine.egosignals"]   # v26.4.4: the fused pose filter reads the IMU / GPS helpers
 
 [models.infer]
 # GPU model wrappers (segmentation.py / depth.py / models.py / egoflow.py / letterbox.py today).
 third_party = ["numpy", "scipy", "torch", "cv2", "ultralytics", "huggingface_hub", "safetensors", "omegaconf", "einops",
                "timm", "transformers", "onnxruntime", "depth_anything_3", "unidepth", "PIL"]
+engine = ["engine.core", "engine.student"]   # infer/student.py runs the v26.4.2 perception student
+
+[models.student]
+# v26.4.2: perception student (seg + depth heads on the Ultralytics semantic backbone). Training / export code; torch allowed
+# like engine.infer. Only the lens geometry of engine.reference is shared.
+third_party = ["numpy", "scipy", "torch", "cv2", "ultralytics", "PIL"]
+engine = ["engine.core", "engine.reference"]
 
 [models.pipeline]
 engine = ["*"]         # the only model that may import other models
@@ -54,7 +70,7 @@ engine = []
 
 [lab.packages."lab.stages"]
 may_import = ["lab.store"]
-engine = ["engine.pipeline", "engine.infer"]
+engine = ["engine.pipeline", "engine.infer", "engine.reference", "engine.student", "engine.birdseye", "engine.decision"]
 
 [lab.packages."lab.features"]
 may_import = ["lab.store"]

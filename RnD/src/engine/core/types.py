@@ -121,6 +121,8 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.jumped": ("tracking",),
     "Item.full_ref": ("detection", "tracking", "worldmap"),  # differs: geometry cluster, see above
     "Item.pred_v": ("worldmap",),  # differs: audit owner pipeline.glue (unlistable); worldmap _map_source
+    "Item.wcourse": ("roles",),  # v26.4.7: set by pipeline glue (unlistable) from the previous frame's world track
+    "Item.course_src": ("roles",),
     "Item.followed": ("speech",),
     "Item.own": ("motion",),
     "Item.own_ok": ("motion",),
@@ -309,6 +311,11 @@ class Item:
     full_ref: tuple[Any, ...] | None = None
     # (v26.2.11, predictive speech) a trusted mover's world velocity in our frame (forward, right) m/s
     pred_v: tuple[Any, ...] | None = None
+    # (v26.4.7, roles.courseSource "world") a trusted world track's course as of the previous frame: (seconds to the
+    # meeting, signed lateral m at the meeting, onCourse); None without a trusted track
+    wcourse: tuple[float, float, bool] | None = None
+    # ... which course the role decision used: "world" | "image"; "" when courseSource is "image" (nothing written)
+    course_src: str = ""
     # (v26.2.13) a wall the user walks along (its distance does not close at the walking speed): no beep episode, no
     # phrase
     followed: bool = False

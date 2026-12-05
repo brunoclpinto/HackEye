@@ -34,12 +34,23 @@ def test_depth_field_validation_and_storage(fake):
     assert "depth" not in plain
     assert analysis._normalise_request(_req(depth="none")) == plain
     assert analysis._normalise_request(_req(depth=None)) == plain
-    for v in ("da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s"):
+    for v in ("da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s", "student", "student-plane"):
         assert analysis._normalise_request(_req(depth=v))["depth"] == v
     with pytest.raises(analysis.RunError, match="depth must be one of"):
         analysis._normalise_request(_req(depth="da3-metric-large"))   # removed from the Lab
     with pytest.raises(analysis.RunError, match="depth must be one of"):
         analysis._normalise_request(_req(depth="midas"))
+
+
+def test_keyframe_every_is_stored_only_above_one(fake):
+    """v26.4.9: the run request carries the keyframe rate; 1 leaves the request (and its id) as it was."""
+    plain = analysis._normalise_request(_req())
+    assert "keyframeEvery" not in plain
+    assert analysis._normalise_request(_req(keyframeEvery=1)) == plain
+    assert analysis._normalise_request(_req(keyframeEvery=3))["keyframeEvery"] == 3
+    for bad in (0, -2, "x"):
+        with pytest.raises(analysis.RunError, match="keyframeEvery"):
+            analysis._normalise_request(_req(keyframeEvery=bad))
 
 
 def test_depth_changes_run_id_but_none_does_not(fake, tmp_path):
@@ -58,7 +69,8 @@ def test_post_runs_422_on_bad_depth(fake):
 
 def test_models_endpoint_lists_depth_models(fake):
     r = TestClient(server.app).get("/api/models").json()
-    assert r["depthModels"] == ["none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s"]
+    assert r["depthModels"] == ["none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s",
+                               "student", "student-plane"]
 
 
 # --- pinned default model --------------------------------------------------------------------------
@@ -252,11 +264,39 @@ def test_run_job_writes_aligned_depth_npz(fake, tmp_path, monkeypatch, use_depth
         assert not (d / "depth.npz").exists() and not fd.calls
 
 
+def test_run_job_keyframe_inference_runs_the_networks_on_keyframes_only(fake, tmp_path, monkeypatch):
+    """v26.4.9: request keyframeEvery 3: depth runs on every 3rd frame, the other frames hold the keyframe's grid / depth / mask, the
+    collision pass is judged on keyframes (hazards frames carry the flag) and the run is still aligned frame for frame."""
+    vid = tmp_path / "v.mp4"
+    _video(vid)
+    rec = {**REC, "chapters": [{"file": str(vid), "start": 0.0, "duration": 4.0, "frames": 40}]}
+    monkeypatch.setattr(recordings, "get_recording", lambda i: rec)
+    request = {"recording": "rec1", "start": 0.0, "end": 3.0, "model": "m.pt", "profile": "default", "fps": 5.0,
+               "depth": "da3-small", "keyframeEvery": 3}
+    doc = {"id": RUN, "request": request, "status": "queued", "progress": 0.0}
+    d = tmp_path / "runs" / RUN
+    d.mkdir(parents=True)
+    (d / "run.json").write_text(json.dumps(doc))
+    analysis._active[RUN] = dict(doc)
+    fd = _FakeDepth("relative", 7.0)
+    analysis._run_job(RUN, _FakeCache(fd))
+    with np.load(d / "grids.npz") as g:
+        assert len(g["t"]) == 15
+    with np.load(d / "depth.npz") as z:
+        assert z["depth"].shape == (15, 68, 120)
+    assert len(fd.calls) == 5
+    assert len(list((d / "masks").glob("*.png"))) == 15
+    hz = json.loads((d / "collisions" / "c1" / "hazards.json").read_text())
+    assert [fr["keyframe"] for fr in hz["frames"]] == [i % 3 == 0 for i in range(15)]
+    assert hz["settings"]["keyframeEvery"] == 3
+
+
 # --- anchor mode per depth variant -------------------------------------------------------------------
 
 def test_variant_anchor_table():
     assert analysis.DEPTH_ANCHOR == {"da3-small": "per-frame", "da3-base": "per-frame",
-                                     "da2-metric-outdoor-small": "plane", "unidepth-v2-s": "none"}
+                                     "da2-metric-outdoor-small": "plane", "unidepth-v2-s": "none",
+                                     "student": "none", "student-plane": "plane"}
 
 
 @pytest.mark.parametrize("variant,units,npz_anchor,expect", [

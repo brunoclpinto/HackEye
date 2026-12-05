@@ -7,6 +7,7 @@ modules and `profiles` are imported lazily inside the job.
 
 from __future__ import annotations
 
+import shutil
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -79,6 +80,7 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             lut[cid] = (*segmentation.SAFETY_LEVELS[level]["color"], 255)
 
     start, end, fps = req["start"], req["end"], req["fps"]
+    kf_every = int(req.get("keyframeEvery", 1))  # v26.4.9: the networks run on every kf_every-th frame only
     n_target = int(np.ceil((end - start) * fps - 1e-9))
     out = runs.run_dir(run_id)
     masks_dir = out / "masks"
@@ -102,9 +104,27 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
     if req.get("depth", "none") != "none":
         depth_model = cache.get_depth(req["depth"], device)
         util._log(f"run {run_id}: depth {req['depth']}")
-    depth_units = None
+    student_depth = depth_model is not None and req["depth"] in constants.STUDENT_DEPTH
+    depth_units = "metric" if student_depth else None  # the student's range is metres along the ray (kind "range")
     depth_maps: list[NDArray[Any]] = []
     depth_seconds = 0.0
+
+    def _depth_map(raw: NDArray[Any], units: str | None) -> NDArray[Any]:
+        """One stored depth map (120x68, float16, full-frame, NaN outside the window) of a raw model depth map."""
+        small_d = cv2.resize(
+            raw,
+            (d1 - d0, constants.DEPTH_H) if windowed else (constants.DEPTH_W, constants.DEPTH_H),
+            interpolation=cv2.INTER_AREA,
+        )
+        small_d[~np.isfinite(small_d) | (small_d <= 0)] = np.nan
+        if windowed:  # full-frame depth map: NaN outside the window
+            full_d = np.full((constants.DEPTH_H, constants.DEPTH_W), np.nan, small_d.dtype)
+            full_d[:, d0:d1] = small_d
+            small_d = full_d
+        if units == "metric":
+            return np.clip(small_d, constants.DEPTH_MIN_M, constants.DEPTH_MAX_M).astype(np.float16)
+        rel: NDArray[Any] = np.maximum(small_d, constants.DEPTH_MIN_REL).astype(np.float16)
+        return rel
 
     reader = _FrameReader(rec, motion_end=end)
     grids: list[NDArray[Any]] = []
@@ -117,30 +137,37 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             if got is None:
                 break
             frame_t, bgr = got
+            if k % kf_every:  # not a keyframe: the keyframe's grid and depth stand in (the collision pass ignores them)
+                i = len(grids)
+                grids.append(grids[-1])
+                if depth_model is not None:
+                    depth_maps.append(depth_maps[-1])
+                shutil.copyfile(masks_dir / f"{i - 1}.png", masks_dir / f"{i}.png")
+                times.append(frame_t)
+                runs._update_run(run_id, persist=False, progress=(k + 1) / n_target)
+                continue
             if windowed:
                 bgr = np.ascontiguousarray(bgr[win["y0"] : win["y0"] + win["h"], win["x0"] : win["x0"] + win["w"]])
             rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-            if depth_model is not None:
+            if depth_model is not None and not student_depth:
                 td = time.perf_counter()
                 raw, depth_units = depth_model.predict(rgb)
-                small_d = cv2.resize(
-                    raw,
-                    (d1 - d0, constants.DEPTH_H) if windowed else (constants.DEPTH_W, constants.DEPTH_H),
-                    interpolation=cv2.INTER_AREA,
-                )
-                small_d[~np.isfinite(small_d) | (small_d <= 0)] = np.nan
-                if windowed:  # full-frame depth map: NaN outside the window
-                    full_d = np.full((constants.DEPTH_H, constants.DEPTH_W), np.nan, small_d.dtype)
-                    full_d[:, d0:d1] = small_d
-                    small_d = full_d
-                if depth_units == "metric":
-                    depth_maps.append(np.clip(small_d, constants.DEPTH_MIN_M, constants.DEPTH_MAX_M).astype(np.float16))
-                else:
-                    depth_maps.append(np.maximum(small_d, constants.DEPTH_MIN_REL).astype(np.float16))
+                depth_maps.append(_depth_map(raw, depth_units))
                 depth_seconds += time.perf_counter() - td
             letterboxed, meta = letterbox_with_meta(rgb, spec.dst_w, spec.dst_h)
             class_ids = model.predict_class_grid(letterboxed, spec.dst_w, spec.dst_h)
             grid = grid_from_semantic_mask(class_ids, meta).class_ids
+            if student_depth:  # ray range of the same letterboxed frame (one forward when seg is the student too)
+                td = time.perf_counter()
+                assert depth_model is not None
+                full_range = depth_model.predict_range(letterboxed)
+                content = full_range[
+                    round(round(meta.pad_y) / 4) : round(round(meta.pad_y + meta.src_h * meta.scale) / 4),
+                    round(round(meta.pad_x) / 4) : round(round(meta.pad_x + meta.src_w * meta.scale) / 4),
+                ]
+                depth_maps.append(_depth_map(np.ascontiguousarray(content), depth_units))
+                if depth_model is not model:  # a shared forward is already in the seg time
+                    depth_seconds += time.perf_counter() - td
 
             # Crop the letterbox padding, then map 1:1 onto the frame.
             y0 = round(meta.pad_y)
@@ -177,13 +204,15 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         index=np.arange(len(grids), dtype=np.int32),
     )
     if depth_model is not None:
-        np.savez_compressed(
-            out / "depth.npz",
-            depth=np.stack(depth_maps),
-            t=np.array(times, np.float64),
-            units=np.array(depth_units),
-            anchor=np.array(constants.DEPTH_ANCHOR.get(req["depth"], "")),
-        )
+        depth_fields: dict[str, Any] = {
+            "depth": np.stack(depth_maps),
+            "t": np.array(times, np.float64),
+            "units": np.array(depth_units),
+            "anchor": np.array(constants.DEPTH_ANCHOR.get(req["depth"], "")),
+        }
+        if student_depth:
+            depth_fields["kind"] = np.array("range")  # absent = planar z (every other variant, every older run)
+        np.savez_compressed(out / "depth.npz", **depth_fields)
         runs._update_run(
             run_id,
             depth=req["depth"],
@@ -191,7 +220,7 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             depthMsPerFrame=round(depth_seconds * 1000 / len(depth_maps), 1),
         )
     motion = reader.motion_track()
-    np.savez_compressed(out / "motion.npz", **motion)  # type: ignore[arg-type]
+    np.savez_compressed(out / "motion.npz", **motion)
     n_motion = len(motion["t"])
     util._log(
         f"run {run_id}: motion {n_motion} source frames, {reader.motion_seconds * 1000 / max(n_motion, 1):.2f} ms/frame"

@@ -170,12 +170,7 @@ class StaticMap(BlockedMixin):
         self.frame_i = i
         self.stationary = bool((frame.get("ego") or {}).get("stationary"))
         self.fe_lines, self.fe_res, self._fe_cache = None, {}, {}
-        self.pose = self.wm.last_pose
-        is_obj = self.wm.kind[self.classes] == self.object_kind
-        self.solid = is_obj & (self.conf >= self.min_conf)
-        self.solid_ghost = is_obj & (self.conf >= self.ghost_conf)
-        # solid = fused wall-like cells
-        self.wall_solid = self.wall_lut[self.classes] & (self.conf >= self.min_conf) if self.solid_on else None
+        self._index_cells()
         ob = self.ob
         rr, cc, dist, lat = ob.object_bases(grid, frame, dmap)
         row = ob.orow - np.rint(dist / ob.cell).astype(np.int64)
@@ -196,6 +191,24 @@ class StaticMap(BlockedMixin):
             near = (fwd > 0.0) & (fwd <= self.obs_reach) & (np.abs(right) <= self.lane_half + 1.0)
             self.obs_widths.append((t, float(right[near].max() - right[near].min()) if near.sum() >= 2 else 0.0))
             self.obs_widths = [w for w in self.obs_widths if w[0] >= t - self.obs_recent_s - 1e-9]
+
+    def _index_cells(self) -> None:
+        """The solid / ghost-solid / wall-solid masks of the current snapshot (``classes``, ``conf``) and pose."""
+        self.pose = self.wm.last_pose
+        is_obj = self.wm.kind[self.classes] == self.object_kind
+        self.solid = is_obj & (self.conf >= self.min_conf)
+        self.solid_ghost = is_obj & (self.conf >= self.ghost_conf)
+        # solid = fused wall-like cells
+        self.wall_solid = self.wall_lut[self.classes] & (self.conf >= self.min_conf) if self.solid_on else None
+
+    def advance(self, i: int, frame: dict[str, Any]) -> None:
+        """(v26.4.9, a non-keyframe) Frame i with no image: the pose is dead-reckoned and the fused map is read at the
+        new pose (no observation, no fusion, no object-base points). The corridor / solid masks follow the pose."""
+        frame = self.wm.resolve_frame(frame)
+        self.classes, self.conf = self.wm.advance(i, frame)
+        self.frame_i = i
+        self.stationary = bool((frame.get("ego") or {}).get("stationary"))
+        self._index_cells()
 
     def recent_obstacle_points(self) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
         """The obstacle-class base points of the last ``recentS`` s in the current ego frame (forward m, right m): the

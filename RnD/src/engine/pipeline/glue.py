@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING, Any
 from engine.core import groundgeom
 from engine.core.groundgeom import ego_frame
 from engine.core.types import Item, trusted_track
+from engine.decision.features import item_features, rows_matrix
+from engine.output.hazards import hazard_dict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-__all__ = ["LAST_WORLD_TRACKS_MS", "bottom_distance", "hidden_fn", "predict_velocities"]
+__all__ = ["LAST_WORLD_TRACKS_MS", "apply_decision", "bottom_distance", "hidden_fn", "predict_velocities"]
 
 
 # ms of the world-track step per frame of the last run_collision (metrics tool; not in the output)
@@ -55,3 +57,54 @@ def predict_velocities(items: list[Item], wtracks: Any, t: float, theta: float, 
         if e is None or e["static"] or math.hypot(e["vx"], e["vy"]) > top:
             continue
         it.pred_v = ego_frame((0.0, 0.0, math.degrees(theta)), e["vx"], e["vy"])
+
+
+def world_courses(rows: list[dict[str, Any]] | None) -> dict[int, tuple[float, float, bool]]:
+    """(v26.4.7, ``roles.courseSource`` "world") The course of every trusted world track in this frame's output, per
+    image track id: (seconds to the meeting = ``ttcS`` or else ``cpaS``, lateral m at the meeting = ``cpaM`` signed by
+    the side the item is on (``right``, else the sign of ``relHeadingDeg``), ``onCourse``). Under
+    ``worldTracks.model`` "learned" the rows carry the learned path's metrics."""
+    out: dict[int, tuple[float, float, bool]] = {}
+    for r in rows or []:
+        if not r.get("trusted") or r.get("cpaM") is None or r.get("cpaS") is None:
+            continue
+        t = r["ttcS"] if r.get("ttcS") is not None else r["cpaS"]
+        side = r.get("right") or r.get("relHeadingDeg") or 0.0
+        lat = -float(r["cpaM"]) if side < 0 else float(r["cpaM"])
+        for tid in r.get("imageTracks") or []:
+            out[int(tid)] = (float(t), lat, bool(r.get("onCourse")))
+    return out
+
+
+def apply_decision(
+    items: list[Item],
+    dec: Any,
+    wrows: dict[int, dict[str, Any]] | None,
+    ego: dict[str, Any],
+    roles: dict[str, Any] | None = None,
+    count_age: bool = True,
+) -> int:
+    """(v26.4.8) The learned head decides ``collision`` and ``speak`` of every danger item (the role and the
+    urgency stay the rules'). The features are those of the rows (``engine.decision.item_features``): the item's
+    hazards entry, the frame's ``ego`` dict (``speedMps`` rounded as in the output, ``stationary``), the item's
+    world track of the previous frame (``wrows``, by image track id) and the number of frames its track was in the
+    output before (``count_age`` False on a v26.4.9 non-keyframe: the age counts keyframes).
+    Returns the number of items decided."""
+    sel = [it for it in items if it.role == "danger"]
+    ages = [dec.seen.get(it.track_id, 0) for it in sel]
+    n = 0
+    if sel:
+        x = rows_matrix(
+            [
+                item_features(hazard_dict(it), ego, (wrows or {}).get(it.track_id), age, roles)
+                for it, age in zip(sel, ages, strict=True)
+            ]
+        )
+        beep, speak = dec.decide(x)
+        for it, b, sp in zip(sel, beep, speak, strict=True):
+            it.collision, it.speak = b, sp
+        n = len(sel)
+    for it in items:
+        if count_age and it.track_id >= 0:
+            dec.seen[it.track_id] = dec.seen.get(it.track_id, 0) + 1
+    return n

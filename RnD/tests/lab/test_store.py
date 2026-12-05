@@ -144,12 +144,14 @@ def test_constants_values() -> None:
     assert constants.ANALYSIS_VERSION == 3
     assert constants.PROFILES == ["default", "production", "half", "quarter"]
     assert constants.RESOLUTIONS == ["544p", "576p", "608p", "640p", "672p", "704p", "736p"]
-    assert constants.DEPTH_MODELS == ("none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s")
+    assert constants.DEPTH_MODELS == ("none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s", "student", "student-plane")
     assert constants.DEPTH_ANCHOR == {
         "da3-small": "per-frame",
         "da3-base": "per-frame",
         "da2-metric-outdoor-small": "plane",
         "unidepth-v2-s": "none",
+        "student": "none",
+        "student-plane": "plane",
     }
     assert {"da2-metric-outdoor-small": {"initial"}} == constants.SUPERSEDED_ANCHORS
     assert (constants.DEPTH_W, constants.DEPTH_H) == (120, 68)
@@ -647,7 +649,7 @@ def test_normalise_errors(req_env: str) -> None:
     cases: list[tuple[dict[str, Any], str]] = [
         (
             _req(req_env, recording="rec1", depth="midas"),
-            "depth must be one of ['none', 'da3-small', 'da3-base', 'da2-metric-outdoor-small', 'unidepth-v2-s']",
+            "depth must be one of ['none', 'da3-small', 'da3-base', 'da2-metric-outdoor-small', 'unidepth-v2-s', 'student', 'student-plane']",
         ),
         (_req(req_env, recording="rec1", start=20, end=10), "Range must satisfy 0 <= start < end <= 100.0"),
         (_req(req_env, recording="rec1", fps=61), "fps must be in (0, 60]"),

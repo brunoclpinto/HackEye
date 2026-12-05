@@ -15,6 +15,9 @@ services:
     volumes:
       - ${HACKEYE_MEDIA_HOST_DIR:-${HOME}/media/hackeye}:/media:ro
       - ${HACKEYE_BASE_MODELS_DIR:-${HOME}/models}:/base-models:ro
+      # v26.4.10: HackEye-Models releases + code (decision / head tests that need the row-extraction tool skip without them).
+      - ${HACKEYE_MODELS_HOST_DIR:-${HOME}/repos/HackEye-Models/models}:/hackeye-models:ro
+      - ${HACKEYE_MODELS_REPO_HOST_DIR:-${HOME}/repos/HackEye-Models}:/hackeye-models-repo:ro
     deploy: {}
 
   # JS gate (tools/js-check.Dockerfile): pinned node + eslint, used by tools/check.sh when --files has .js/.mjs files.

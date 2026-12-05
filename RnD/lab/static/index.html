@@ -40,6 +40,7 @@
       <pre id="wmCell" class="wm-cell mono" aria-live="polite">Click the map to read a cell.</pre>
       <div class="wm-bar">
         <span id="wmInfo" class="hint" aria-live="polite"></span>
+        <label id="wmRefinedLabel" class="hint" hidden title="The bird's-eye refiner's layer (v26.4.5): surface (blue) and object (orange) as a small top-down network judges them from the last 2 s of the online map. Shown and scored only; the collision rules do not read it."><input type="checkbox" id="wmRefined"> Refined</label>
         <span id="wmStatus" class="hint mono"></span>
       </div>
     </section>
@@ -227,6 +228,24 @@
       </div>
     </details>
 
+    <details id="secReference" class="compare reference">
+      <summary>Reference (offline)</summary>
+      <div class="ref-bar">
+        <button type="button" id="refBuild" disabled>Build reference</button>
+        <button type="button" id="refCancel" hidden>Cancel</button>
+      </div>
+      <div id="refProgress" class="progress" hidden><div></div><span></span></div>
+      <p id="refMsg" class="hint" aria-live="polite"></p>
+      <div id="refOut"></div>
+    </details>
+
+    <details id="secReferences" class="compare reference">
+      <summary>References (library)</summary>
+      <p id="refsMsg" class="hint" aria-live="polite"></p>
+      <div id="refsOut"></div>
+      <div id="refsPng" class="ref-png"></div>
+    </details>
+
     <details id="secCompare" class="compare">
       <summary>Compare collision runs</summary>
       <div class="cmp-pick">
@@ -281,6 +300,7 @@
           <button type="button" id="rvPlay" aria-label="Play / pause">&#9199;</button>
           <button type="button" id="rvNext" aria-label="Next frame">&#9654;&#9654;</button>
         </span>
+        <button type="button" id="rvRetrain" title="Fine-tune the learned decision head (decision.model learned) on the reviews, fixtures and today's; CPU, a few minutes">Retrain</button>
         <a id="rvExport" href="#" download="notification-reviews.json" hidden>Export</a>
       </div>
       <div id="rvAddForm" class="rv-addform" hidden>

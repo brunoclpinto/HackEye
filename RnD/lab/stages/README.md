@@ -3,7 +3,7 @@
 The work one analysis run does: the GPU model cache, the sequential frame reader with the ego-motion track, the inference job
 (segmentation, optional depth, grids / masks / motion written to the run folder), and the two passes that follow it, the collision
 pass and the world-map pass. May import `lab.store` only (`BOUNDARIES.toml`: `may_import = ["lab.store"]`,
-`engine = ["engine.pipeline", "engine.infer"]`, both unused for now). Flat modules (`models`, `depth`, `segmentation`, `egoflow`,
+`engine = ["engine.pipeline", "engine.infer", "engine.reference"]`; only `reference.py` uses the engine so far). Flat modules (`models`, `depth`, `segmentation`, `egoflow`,
 `letterbox`, `profiles`, `gpu_guard`, `collision`, `worldmap`, `lab.collisions`, `lab.recordings`, `lab.sounds`) stay as they are
 (audit 7.8); the model wrappers and `egoflow` are imported lazily by their flat names, as before.
 
@@ -16,6 +16,9 @@ pass and the world-map pass. May import `lab.store` only (`BOUNDARIES.toml`: `ma
 | `inference.py` | `_run_job(run_id, cache, ctx)` | `analysis._run_job` |
 | `collision.py` | `_build_worldmap`, `collision_pass` | `analysis.*` |
 | `worldmap.py` | `worldmap_pass` | `analysis.worldmap_pass` |
+| `birdseye.py` | `birdseye_pass`, `birdseye_phase`, `birdseye_path`, `birdseye_weights_path` | `analysis.birdseye_*` (v26.4.5) |
+| `decision.py` | `status`, `retrain`, `weights_path`, `base_path`, `decision_dir` | the decision head's Retrain (v26.4.8, CPU; CONTRACTS 8 `/api/decision`); imports `engine.decision.tuning` and, from the HackEye-Models repo mounted read-only at `HACKEYE_MODELS_REPO` (default `/hackeye-models-repo`), `learned/decision/extract_rows.py` + `learned/tracking/` (without the mount `/api/decision/retrain` answers 503, `status` still works) |
+| `reference.py` | `build_reference(run_id, report, model_factory, reader_factory)`, `window_starts`, `reference_dir`, `doc_path`, `ModelLike` (v26.4.0, new) | none |
 
 `analysis` deletes these names and forwards each to its home through `lab/_forward.py`, so
 `monkeypatch.setattr(analysis, "collision_pass", spy)` rebinds `lab.stages.collision.collision_pass`.
@@ -28,9 +31,17 @@ pass and the world-map pass. May import `lab.store` only (`BOUNDARIES.toml`: `ma
   that passes no `ctx` (`ctx=None`) gets one built from the `analysis` facade (`_cancel_flags`, `_finish`).
 - `collision_pass(run_id, overrides, label, job)` -> the `collision.json` document, or None when `collision` / `worldmap` do not
   import; writes `hazards.json`, `events.json`, `collision.json` under `collisions/<cid>/`. A `job` reports 0-0.4 of its progress.
+- `birdseye_pass(run_id, cid, job)` (v26.4.5) -> `{frames, elapsedSeconds, msMean, weights}`; the refiner of `engine.birdseye.net` (CPU torch) on every
+  world-map frame (`engine.birdseye.stack_frames`, causal) -> `collisions/<cid>/birdseye.npz` (CONTRACTS 5.1). `birdseye_phase` is the job phase after the
+  world-map pass: a no-op without the weights file, a failure is logged and never raised (a cancel passes).
 - `worldmap_pass(run_id, cid, job)` -> `{version, elapsedSeconds, frames, msMean, msP95}`; writes `worldmap.npz` atomically and the
   `worldmapVersion` of the collision doc; a `job` reports 0.4-1.0.
 - `_FrameReader(rec, motion_end)`: `read(t)` -> `(frame time, BGR)` or None, `finish_motion()`, `motion_track()`, `close()`.
+
+- `build_reference(run_id, ...)` (v26.4.0) reads the run's `grids.npz`, c1 `collision.json` / `hazards.json` / `worldmap.npz`, `depth.npz` and the
+  recording's frames; writes `reference/{reference.json, track.npz, depth.npz, hindsight.npz, reference.png}` (see `docs/plans/v26.4.0.md`).
+  The model (`engine.infer.reference_da3.ReferenceModel`, DA3-BASE, loaded per call and released before the CPU steps) is injectable
+  (`model_factory`; the default gets `reference.modelProcessRes`); the rectified view comes from `engine.reference.rect_geometry` (run `inputSpec` x `outScale`, the run's `window`, `rectLongFovDeg`) and `depth.npz` stores its work-grid `f, cx, cy, outW, outH`; the frame reader is injectable too; `report(fraction)` is called per keyframe read / window / hindsight step and may raise `_Cancelled`.
 
 ## Config keys / environment read
 

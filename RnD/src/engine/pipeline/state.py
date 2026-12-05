@@ -107,8 +107,14 @@ class RunState:
     world: Any = None
     coast: Any = None
     wtracks: Any = None
+    wt_course: Any = None  # v26.4.7: image track id -> (seconds, signed lateral m, onCourse) of the previous frame
+    decision: Any = None  # v26.4.8: engine.decision.DecisionPass (its ``on`` is False under rule / fallback)
+    wt_rows: Any = None  # v26.4.8: image track id -> world-track features of the previous frame (decision learned)
     _op: Any = None
     one_pose: Any = None
+    fused: Any = None  # v26.4.4: engine.position.fuse output per frame (poseSource fused) or None
+    pose_info: Any = None
+    pose_source: Any = None
     smap: Any = None
     map_ms: Any = None
     jump_cfg: Any = None
@@ -169,6 +175,13 @@ class RunState:
     episodes: Any = None
     version: Any = None
     hazards_doc: Any = None
+    kf_every: Any = None  # v26.4.9: perception.keyframeEvery (1 = every tick is a keyframe)
+    kf_xy: Any = None  # v26.4.9: our own dead-reckoned position (x east, y north) for the item propagation
+    kf_th: Any = None  # ... and heading (deg)
+    kf_pose: Any = None  # ... (x, y, heading) at the last keyframe
+    kf_t: Any = None  # ... its time
+    kf_items: Any = None  # ... its measured items (copies)
+    kf_hold: Any = None  # ... the frame values the skipped perception stages leave (``keyframe.HELD_FIELDS``)
 
 
 @dataclass
@@ -191,6 +204,7 @@ class FrameState:
     flow_heading: Any = None
     stationary: Any = None
     ego_sens: Any = None
+    ego_pose: Any = None
     mt: Any = None
     cad: Any = None
     hcum: Any = None
@@ -269,3 +283,4 @@ class FrameState:
     beeping: Any = None
     near_soft: Any = None
     speed_known: Any = None
+    keyframe: Any = None  # v26.4.9: this tick runs the perception stages (always True at keyframeEvery 1)

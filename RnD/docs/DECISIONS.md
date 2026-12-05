@@ -1445,3 +1445,576 @@ The output had to stay identical.
 ### Known / possible issues (unchanged by v26.3.0)
 1. O32, O35, O36 and O37 are as in v26.2.14 (the behaviour is identical).
 2. Lab globals that moved keep their legacy names through forwarding facades. Removing the facades is future work, once nothing patches the old names.
+
+## v26.4.0 — offline reference: metric camera path, reference depth, hindsight map and scores of the online pipeline (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 0; plan [`plans/v26.4.0.md`](plans/v26.4.0.md); user 2026-11-28 "go for it", GPU released "gpu is all yours. go for it"; no reviews or notes in the Lab to save before the bump; Lab wiped, runs `5fda5626e808` Chest-center-0004 0-454 s and `46a91612d7a4` Head-center-0001 0-532 s re-created; `collision.json` stays v26.2.14 and `worldmap.json` v26.2.11: speech, beeps and the map do not change)
+
+**Goal.** A Lab-only offline pipeline that gives each finished run a **reference**: a metric camera path, reference depth and a "hindsight" map (each cell judged from its nearest observation, past or future). It scores today's online pipeline against it: pose, map per distance band, and DA2 depth per band. The reference is the yardstick and the label source for every later v26.4 stage.
+
+**Pipeline** (`engine.reference` pure numpy, GPU only in `engine.infer.reference_da3`; Lab `lab/{stages,jobs,api}/reference.py`, front end `js/features/reference/`, CLI `tools/reference_report.py`):
+- Keyframes at 2 fps, undistorted from the equidistant fisheye to a rectilinear view **on the production geometry**: the run's input 1280x736 / 736x1280 (`outScale` 1.0), centred on the analysed window (C1).
+- DA3-BASE multi-view, windows of 24 keyframes, stride 16, `process_res` 1288 (DA3's size nearest 1280; ~7 s and 12.7 GiB per window; fallback 1008 / 728 / 504 on out-of-memory).
+- Metric scale per window from the camera height (the run's c1 `cameraHeightM`) over a RANSAC ground plane on surface-class pixels, back-projected with the **known lens** (C3).
+- Windows chained on their overlap, each **re-anchored to its own ground plane** (tilt + height, guard 10°) (C2), gravity-aligned.
+- Hindsight map 0.10 m cells within 6 m; scores; `reference.png`.
+- Job: one at a time, 409 against analysis / collision jobs both ways, Cancel, DA3 loaded per job and released.
+
+**Changes during execution** (details in the plan):
+- **C1, user rule (2026-11-28):** "footage will keep on coming with different resolutions, including portrait ... 1280x736 and 736x1280 ... should also be the base for dev and test". The first build hardcoded a 504x284 landscape view; the geometry now comes from the run (`rect_geometry`: source size, window, inputSpec), tested on 2.7K, 4K, portrait windows left/center/right and a native 1080x1920 source.
+- **C2, gravity anchoring:** the first Chest-0004 build climbed from 1.28 m to 47.9 m camera height (pitch drift through 57 windows) and mapped surface only near the start. Each window is now rotated/shifted onto its own plane before the next is chained: height p1-p99 1.14-1.57 m (camera 1.28 m) on Chest-0004, 1.63-2.08 m (1.83 m) on Head-0001.
+- **C3, known intrinsics:** Head-0001 first gave `gpsRatio` 1.27 (1.86 m/s walking). DA3 guesses the focal 1.19-1.51x too long on these views (p10-p90) and cannot be told the lens without poses; back-projecting with the known pinhole fixed it: **0.997**.
+
+**Results** (all windows at 1288; Chest 476 s, Head 595 s per build):
+
+| | Chest-center-0004 (GPS weak, DOP 3.4) | Head-center-0001 (GPS good) |
+|---|---|---|
+| reference path | 470.6 m in 453.5 s (1.04 m/s) | 780.3 m in 531.5 s (1.47 m/s) |
+| gpsRatio (accept 0.85-1.15 on Head) | 1.327 (not a criterion: weak GPS) | **0.997** ✓ |
+| refVsGyro (accept < 5°/10 s) | **3.85°** ✓ | **1.98°** ✓ |
+| Lab pose vs ref (10 s segments) | 2.70 m, 4.0°, speed ×0.81 | 1.31 m, 5.4°, speed ×1.05 |
+| windows anchored / tilt median, max | 50 of 57 / 0.8°, 89.3° (skipped) | 65 of 66 / 0.9°, 3.9° |
+| map 0-5 m: obj precision / recall / IoU, surface agree | 0.63 / 0.59 / 0.44, 0.94 | 0.79 / 0.38 / 0.34, 0.99 |
+| map 5-10 m | 0.31 / 0.50 / 0.23, 0.87 | 0.62 / 0.19 / 0.17, 0.99 |
+| map 10-15 m | 0.14 / 0.47 / 0.12, 0.79 | 0.41 / 0.10 / 0.08, 0.98 |
+| map 15-20 m | 0.09 / 0.65 / 0.09, 0.62 | 0.19 / 0.05 / 0.04, 0.98 |
+| DA2 depth abs-rel median (p90) 0-5 / 5-10 / 10-15 / 15-20 m | 0.21 (0.48) / 0.20 (0.36) / 0.26 (0.42) / 0.30 (0.49) | 0.22 (0.32) / 0.22 (0.36) / 0.23 (0.43) / 0.21 (0.46) |
+
+PNG review (Opus): both hindsight maps show a continuous walkway with straight wall lines along it (the Chest-0004 sea wall, the Head-0001 building line and its right-angle corner). **Accepted** on all three criteria.
+
+**What it says about today's pipeline:** the online map's object layer is right close up and weak beyond 5 m (object IoU 0.44/0.34 at 0-5 m, ≤ 0.23 beyond), and on Head-0001 it misses most objects the reference sees (recall 0.38 → 0.05). DA2's depth is ~20-30% off at every band. The Lab's own pose drifts in heading (4-5.4° per 10 s against the reference's 2-4° to the gyro): on the PNGs its path bends away within a minute. These are the stage-1/2/3 headrooms.
+
+**Tests.** Unit suite + `check.sh` (ruff, mypy --strict, JS) green; reference tests 80; GPU test `tests/test_reference_gpu.py` passes through `tools/check.gpu.compose.yaml`; E2E 103/103 (one new test fixed: it read a collapsed `<details>`). Unit suite 1889 passed, 6 skipped, 2 xfailed (O32 / O35).
+
+**Batch.** `tools/reference_batch.sh` builds the run + reference of every recording through the Lab and copies each reference to `~/media/hackeye/reference/<recording>/` (a VERSION bump wipes the Lab runs). The user (2026-11-28): "you can use the all the footage ... i'll review and correct them all".
+
+**Batch result** (2026-11-28 13:35-18:58 UTC, ~5.4 h, 19/19 done, 4.8 GB): every recording built at 1288 with all windows but the first anchored to the ground (Chest-0004 50/57, see issue 2). GPS ratio = reference path / GPS path; heading = reference vs gyro per 10 s; Lab speed = Lab / reference.
+
+| Recording | Source | Path m | GPS ratio | Heading ° | Lab speed |
+|---|---|---|---|---|---|
+| Chest-0001 | 3840x2160 | 908 | no GPS | 2.14 | 0.90 |
+| Chest-0002 | 1920x1080 | 1568 | 0.903 | 2.27 | 1.13 |
+| Chest-0003 | 2704x1520 | 452 | 1.054 | 2.26 | 1.01 |
+| Chest-0004 | 2704x1520 | 471 | 1.327 | 3.85 | 0.81 |
+| Chest-0005 | 2704x1520 | 90 | 1.283 | 4.15 | 1.11 |
+| Chest-0006 | 1920x1080 | 1552 | 0.880 | 3.01 | 1.09 |
+| Chest-0007 | 3840x2160 | 917 | no GPS | 1.48 | 0.90 |
+| Chest-0008 | 1920x1080 | 1516 | 0.895 | 3.10 | 1.07 |
+| Head-0001 | 2704x1520 | 780 | 0.997 | 1.98 | 1.05 |
+| Head-0002 | 3840x2160 | 1277 | no GPS | 1.33 | 0.66 |
+| Head-0003 | 2704x1520 | 853 | 1.005 | 1.31 | 1.02 |
+| Head-0004 | 2704x1520 | 811 | 0.956 | 1.30 | 1.05 |
+| Head-0005 | 2704x1520 | 860 | 0.991 | 1.57 | 1.00 |
+| Head-0006 | 2704x1520 | 902 | 1.024 | 1.40 | 0.99 |
+| Head-0007 | 2704x1520 | 930 | 1.024 | 1.12 | 0.99 |
+| Head-0008 | 2704x1520 | 680 | 1.058 | 1.87 | 0.96 |
+| Head-0009 | 2704x1520 | 638 | 1.030 | 1.74 | 1.01 |
+| Head-0010 | 2704x1520 | 296 | 1.103 | 5.09 | 0.98 |
+| Head-0011 | 2704x1520 | 400 | 1.103 | 4.14 | 0.95 |
+
+### Known / possible issues
+1. **Chest-0004 GPS ratio 1.33:** its GPS is the weakest (DOP 3.4) and the Lab's own GPS speed on it was already questioned (v26.2.11); unverified which is right. Head-0001 (good GPS) agrees within 0.3%.
+2. **Flat-ground assumption:** each window is anchored to its own plane, so real slopes and ramps are flattened, and a window whose plane is wrong but within 10° pulls its neighbours. 7 of 57 Chest windows had no usable plane (scale carried or tilt > 10°).
+3. **DA3's own intrinsics are wrong** (1.19-1.51x); its poses were estimated with them. Back-projection uses the known lens, but rotations/translations still carry DA3's error (the gyro agreement 2-4°/10 s bounds it). A pose-conditioned second pass is possible future work.
+4. **Map scores depend on the hindsight rules** (nearest observation within 6 m, object 0.3-2.0 m above the plane, surface within 0.15 m). Far-band object precision (0.09-0.19 at 15-20 m) mostly reflects the reference's own 6 m reach, not only Lab errors.
+5. **PNG orange path:** the Lab pose is aligned only at the start, so its heading drift shows as a large divergence (Head-0001 loops); read the 10 s segment numbers for the real error.
+6. **Memory:** the stage keeps every rectified keyframe until its window ran (~2.8 MB each at 1280x736; ~3 GB for a 9 min clip) and ~0.5 MB range+conf per keyframe; fine at 30 GiB, to be streamed if clips grow.
+7. **Portrait and 4K footage untested on real runs** (only synthetic tests); the batch covers 4K (Chest-0001/0007, Head-0002); no portrait footage exists yet. The batch ran 4K (Chest-0001/0007 agree with each other within 1%), 2.7K and 1080p fine; portrait remains untested on real footage.
+8. **1080p reads ~10% short:** the three 1920x1080 walks give GPS ratio 0.88-0.90 while 2.7K is 0.96-1.06. Possibly a different lens crop at 1080p (hfov 118° assumed for every mode); unverified.
+9. **Head-0002 (4K, no GPS) is suspect:** 1277 m in 532 s (2.4 m/s), Lab speed only 0.66 of it, while its twin-length head clips read 780-930 m. The map is coherent (straight out-and-back), so the scale is the doubt; to check in the review.
+10. **Short clips** (Chest-0005 87 s, Head-0010/0011 < 5 min) have noisier GPS ratios (1.10-1.28) and higher heading error (4-5°/10 s).
+
+## v26.4.1 — reference library, gait self-check and reference review (milestone [`plans/v26.4.md`](plans/v26.4.md); plan [`plans/v26.4.1.md`](plans/v26.4.1.md); user 2026-11-28 "keep advancing through the phases while you don't need me, stop only if you do. mail me per phase completed or when you need me. go go for it"; no Lab reviews or notes to save before the bump; collision v26.2.14 / worldmap v26.2.11 unchanged, so 0 drift for speech, beeps and the map)
+
+**Why.** The all-footage batch (v26.4.0) left three gaps:
+- no check where there is no GPS (Head-center-0002 walked 1277 m in 532 s);
+- references that only live in a Lab run, which a VERSION bump wipes;
+- no way for the user to review them. The user's review must not block progress.
+
+**What changed:**
+- **Gait check** `metrics.pose.gait` (`engine.reference.gait`): the accelerometer cadence and the step the reference path implies, against 0.46 × user height. It returns `ok` and `impliedCameraHeightM`.
+- **Reference library:** `~/media/hackeye/reference/<rec>/`, written by the Lab on every finished build and surviving wipes. The `/api/references` list carries flags (`gps`, `gait`, `anchor`), and the per-recording review (`good`/`usable`/`bad`, bad time ranges, note) is saved as `review.json`.
+- **References section in the Lab**, plus `tools/reference_library.py --gait` to recompute the check without a rebuild.
+
+**Findings:**
+- **HERO5 1080p is about 104°, not 118°.** Chest-0002 GPS ratio was 0.903 at 118°, 0.961 at 110° and 0.989 at 104°, and the gait check agrees. Set per recording.
+- **Head-center-0002 was filmed at chest height.** Gait ratio 1.47 and implied height 1.25 m; set to `cameraLocation: chest`.
+- Two probes that read the field of view straight from the footage (gyro vs image shift, plumb lines) failed and were not kept (plan D1).
+
+**Results** (rebuilt references; the other 15 are unchanged from v26.4.0):
+
+| Recording | Change | Path m | GPS ratio | Gait step m (ratio) | Heading °/10 s |
+|---|---|---|---|---|---|
+| Head-0002 | chest height | 1277 → 894 | no GPS | 1.20 (1.47) → 0.84 (1.03) | 1.33 |
+| Chest-0002 | 104° | 1568 → 1728 | 0.903 → 0.989 | 0.74 → 0.81 (0.99) | 2.56 |
+| Chest-0006 | 104° | 1552 → 1637 | 0.880 → 0.929 | 0.71 → 0.75 (0.92) | 3.29 |
+| Chest-0008 | 104° | 1516 → 1685 | 0.895 → 0.995 | 0.75 → 0.83 (1.01) | 3.20 |
+
+All 19 references now pass the gait check. Flags left: `gps` on Chest-0004 (weak GPS, 1.33), Chest-0005, Head-0010 and Head-0011 (short clips, 1.10–1.28), and `anchor` on Chest-0004.
+
+**Tests.** Unit suite 1906 passed, 6 skipped, 2 xfailed (the two tool-table failures fixed by listing `reference_library.py`; tool tests 119/119). E2E 109/109. `check.sh` passes on the v26.4.1 files (ruff, mypy --strict, eslint, node 79/79).
+
+### Known / possible issues
+1. **Field of view per mode is per recording, not automatic.** A new 1080p HERO5 recording still defaults to 118° until its settings say 104°. Making it automatic means changing the collision mount presets (a collision version bump).
+2. **104° is fitted on one clip against GPS.** The gait check agrees, and the other two 1080p clips land at 0.93 / 1.00; the GPS ratio of Chest-0006 (0.93) is the weakest.
+3. **The gait check is coarse.** Step length varies with speed (slow walks read 0.78–0.80), so it catches a wrong camera height (about 1.5×) but not a 10% error.
+4. **v26.4.0 issues 2–6 still apply** (flat-ground anchoring, DA3 pose error, hindsight rules, PNG orange path, keyframe memory). Portrait footage is still untested on real runs.
+
+## v26.4.2 — perception student: one network for seg + metric depth (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 1; plan [`plans/v26.4.2.md`](plans/v26.4.2.md); user 2026-11-28 "keep advancing through the phases while you don't need me ... go go for it", 2026-11-29 "go with INT8, one package for both orientations"; no Lab change, no reviews or notes to save before the bump; collision v26.2.14 / worldmap v26.2.11 unchanged, so 0 drift)
+
+**Goal.** Replace the phone's seg model + DA2-small with one network: the app's `Yolo26m-sem-HackEye26.1-48-1280` backbone and seg head, plus a light FPN depth head that outputs metric ray range. The depth teacher is the v26.4 reference (stage 0), not DA2.
+
+**What was built:**
+- `engine.student` (model, losses, label mapping, dataset) and `tools/student/` (`build_dataset.py`, `train.py`, `evaluate.py`, `export_coreml.py`, `run.sh`: a one-off `docker run` of the `hackeye-rnd` image).
+- **Dataset `ds-v1`** (`~/media/hackeye/student/ds-v1`, 12 GB): 36,418 items. 29,805 train from 16 recordings; 6,613 test from Chest-0002, Chest-0004 and Head-0001, which are never trained on. Reference keyframes, with the range mapped from the rectified view onto the fisheye input, plus the curated HackEye26.1-124 masks merged to 48 classes.
+- **Training run `s1`:**
+  - 8 epochs, 29,800 steps at batch 8 (2.9 h at 0.35 s/step, peak 8.5 GiB), 30% portrait windows.
+  - Seg loss = distillation from the frozen teacher + curated GT, at LR 1e-5. Depth loss = SILog + L1 on log range with 5 m band weights, at LR 1e-3.
+  - Checkpoints in `~/media/hackeye/student/runs/s1/`.
+- **Core ML:** `HackEye/models/Student-HackEye26.4-48-736-int8.mlpackage`, 13 MB, committed (plan E1).
+  - One mlprogram with an enumerated input: 1280x736 (default) and 736x1280.
+  - INT8 weights (linear symmetric, per channel), fp16 activations, iOS 16.
+  - Input `image` RGB 0..255. Outputs `seg` (1, 48, H/8, W/8) logits and `depth` (1, 1, H/4, W/4) metres.
+  - The `.pt` (`models/Student-HackEye26.4-48-736.pt`, 58 MB, sha256 `51b010fb…`) stays local.
+
+**Results** (held-out recordings, landscape 1280x736; "INT8" = the checkpoint whose 79 conv weights went through the same per-channel INT8 round trip as the package):
+
+| Gate | Student fp | Student INT8 | Baseline |
+|---|---|---|---|
+| 1. seg mIoU, 48 classes (2,517 curated val frames: Chest-0002 1,817 + Chest-0004 700) | **0.460** | **0.459** | teacher M-1280 0.422 (pixel agreement with teacher 0.94) |
+| 2. depth abs-rel median 10–15 / 15–20 m (4,096 reference keyframes) | **0.150 / 0.116** | **0.152 / 0.116** | Lab DA2 (production: DA2 × the collision pass's per-frame ground-plane `depthScale`, from the v26.4.0/v26.4.1 references) Chest-0002 0.218 / 0.360, Chest-0004 0.260 / 0.300, Head-0001 0.234 / 0.212 |
+| 3. proxy, 1280x736 on the 5060 Ti (AMP, batch 1) | 14.5 M params, 147 GFLOPs, 9.0 ms | same | teacher 14.3 M / 137 GFLOPs / 8.1 ms; teacher + DA2-small 39.1 M / 380 GFLOPs / 20.4 ms |
+
+Depth per band, all bands (student fp; INT8 within 0.002):
+
+| Band m | Student median (p90) | Student mean | Lab DA2 median (p90), three recordings | DA2 aligned to the reference per frame (oracle) median (p90) |
+|---|---|---|---|---|
+| 0–5 | 0.174 (0.648) | 0.305 | 0.18–0.22 (0.28–0.48) | 0.082 (0.398) |
+| 5–10 | 0.140 (0.424) | 0.196 | 0.20–0.22 (0.33–0.36) | 0.074 (0.232) |
+| 10–15 | 0.150 (0.434) | 0.197 | 0.22–0.26 (0.39–0.43) | 0.108 (0.322) |
+| 15–20 | 0.116 (0.298) | 0.144 | 0.21–0.36 (0.46–0.50) | 0.146 (0.392) |
+
+- **Portrait** (centre 9:16 window of the same frames, 736x1280; student only): median 0.168 / 0.274 / 0.294 / 0.276 per band, p90 0.32–0.45. There is no portrait DA2 baseline (no portrait footage exists), so it is reported, not gated. See issue 2.
+- **Gates 1 and 2 pass; gate 3 passes on the proxy** (147 vs 380 GFLOPs, 9.0 vs 20.4 ms). A14 timing is with the user, so the package was mailed with a Claude Code prompt for Xcode. So `Student-HackEye26.4-48-736` is the release.
+
+**Decisions:**
+- **Gate 2 is judged against the Lab's DA2, not raw DA2.** `evaluate.py` runs DA2-small on the same frames, but without the collision pass's ground-plane scale it reads 2.6–3.4× too far (mean abs-rel 1.7–2.4). Production never uses it unscaled. So the baseline is the Lab's own DA2 score in each test recording's reference (same reference, same statistic). `evaluate.py` now reports the median and p90 per band (histogram, 0.002 resolution) next to the mean (plan E2).
+- **"DA2 aligned" is an oracle** (per-frame median scale taken from the reference itself). It shows that DA2's shape is better close up than the student's, and that the student wins only beyond 15 m. The student's advantage is its metric scale without a ground-plane fit.
+- **The INT8 package is committed** (13 MB, `git add -f`; `models/` stays ignored for `.pt` files). `models/README.md`, `manifest.json` and `export.py` were never actually tracked; they are now.
+
+**Tests.** Unit suite 1965 passed, 6 skipped, 2 xfailed (student tests 32). `check.sh --full` passes on the v26.4.2 files (ruff, mypy --strict). E2E 109/109.
+
+### Known / possible issues
+1. **Near band tail:** at 0–5 m the student's median beats the Lab's DA2, but its p90 (0.65) and mean (0.31) are worse. That suggests a few large misses close up: ground at the frame bottom, or near objects the reference keeps but whose range is noisy. It matters, because 0–5 m is where collision warnings live, so stage 2 / v26.4.3 checks it in the collision A/B before the student's depth drives anything.
+2. **Portrait depth is weaker** (median 0.27–0.29 at 5–20 m vs 0.12–0.15 in landscape), and the training portrait is a 9:16 crop of a landscape frame, upscaled. Real portrait footage (rotated camera, full sensor) is different and does not exist yet. Possible fixes: a higher portrait share, conditioning on the window's field of view, or real portrait clips.
+3. **The depth labels are the reference itself.** Its known errors (v26.4.0 issues 2–4: flat-ground anchoring, DA3 pose, hindsight rules) are learned and also used to score. Chest-0004, one of the three test recordings, carries the `gps` and `anchor` flags. No user review has come in yet. A review that marks recordings or ranges bad goes into the next dataset build.
+4. **Gate 3 is a proxy.** GFLOPs and 5060 Ti ms are not A14 ms. The enumerated-shape package might run slower on the Neural Engine than a fixed-shape one. If it does, export one package per orientation (`--shapes 1280x736`).
+5. **One user and two mounts.** All training footage is the same 1.78 m user, with the camera at chest or head, HERO5. Metric depth learned from the image alone may not transfer to another height or lens without the body calibration.
+6. **The seg val frames come only from Chest-0002 and Chest-0004** (no curated masks for Head-0001); the +0.038 mIoU over the teacher is on those two walks.
+
+### Gate 3 on the A14 (user 2026-11-29, branch `26.4.mltest` → `e3e5fc9`, merged into `v26.4`)
+- **Setup:** iPhone 12 Pro Max (A14), iOS 27.2.1, `computeUnits = .all`, 10 warm-up + 50 timed predictions. This is the benchmark-only XCTest target `Apple/HackEyeBenchmarks`. The full report and how to resume are in `Apple/memory/a14_student_benchmark.md`.
+
+| Model | Shape | Median ms (p90) | Compute plan |
+|---|---|---|---|
+| Student INT8 (seg + depth) | 1280x736 | **33.6** (34.0) | ANE 96% / GPU 4% |
+| Student INT8 (seg + depth) | 736x1280 | **35.7** (36.1) | ANE 96% / GPU 4% |
+| App seg `yolo26s-sem` INT8 | 512x896 | 4.7 (5.0) | ANE 88% / CPU 12% |
+| DA2 Small F16 (Apple's Core ML) | 518x392 | 29.6 (29.8) | ANE 98% |
+
+- **Gate 3 passes, narrowly:** 33.6 ms against 4.7 + 29.6 = 34.2 ms for what it replaces. The student also gives the seg at 1280x736, where the app's seg runs at 512x896 with the small `s` model and 19 classes. So the like-for-like saving is larger than the 0.6 ms shown.
+- The 5060 Ti proxy (9.0 vs 20.4 ms) over-stated the gain. On the ANE, DA2-small at 518x392 is cheap and the student's cost is its 1280x736 input.
+- **No load or compile errors.** The first load takes 2.5 s (on-device ANE compile). The first prediction after a shape switch takes 64–170 ms.
+- **Fps:** 33.6 ms per frame leaves room for the 6 fps the Lab logic is tuned at, and is far above the 2 fps floor.
+- **Still pending:** the real-frame sanity check. The first live capture was black (camera covered). It will be rerun on recorded street footage (portrait + landscape), on the user's go.
+- **Issue 4 is now answered:** the enumerated-shape package runs fine on the ANE, so one package per orientation is not needed.
+
+## v26.4.3 — the perception student inside Lab runs, A/B against seg + DA2 (milestone [`plans/v26.4.md`](plans/v26.4.md); plan [`plans/v26.4.3.md`](plans/v26.4.3.md); user 2026-11-29 "go ahead with v26.4.3 in parallel" (a first attempt was stopped and dropped by the user); runs in parallel with the user's iOS work, `RnD/` only; no Lab reviews or notes to save before the bump; collision v26.2.14 / worldmap v26.2.11 unchanged, 0 drift)
+
+**What changed:**
+- **The student is selectable in Lab runs.**
+  - As the seg model: `/models/Student-HackEye26.4-48-736.pt`, behind the `SegmentationModel` interface (`engine.infer.student.StudentRunner`).
+  - As depth: `student` (its metres as they are, anchor `none`) or `student-plane` (rescaled on the ground plane like DA2, anchor `plane`).
+  - One forward per frame gives both.
+  - `depth.npz` stores its ray range with `kind: "range"`. The collision pass and the worldmap stage convert it to planar z with the run's resolved field of view. Older runs and the other depth models are unchanged.
+- **A run can be scored against the library reference without a DA3 rebuild.**
+  - Entry points: `reference.score_against_library`, `GET /api/runs/{id}/reference/score`, `tools/reference_score.py`.
+  - The build's own scores are unchanged. The scorer adds `depthRange`: z-depth × the lens secant, so DA2 is compared as a ray range like the reference and the student. It also adds a signed `biasMedian` per band.
+
+**Drift:** a collision re-run of each A run under the new code gives byte-identical `events.json` / `hazards.json`, and worldmap arrays equal except the timing. **0 drift.**
+
+**A/B** (736p, 6 fps; Chest-center-0004 0–454 s, Head-center-0001 0–532 s; scored against the library references of the same recordings).
+- A = M-1280 + DA2 (production), B = student + `student`, C = student + `student-plane`.
+- Depth = median abs-rel (`depthRange`) and bias; map = hindsight object IoU.
+
+| Clip | Arm | Depth 0–5 / 5–10 / 10–15 / 15–20 m (bias 5–10) | Map object IoU 0–5 / 5–10 / 10–15 / 15–20 | Events (speech) | Lab ms/frame |
+|---|---|---|---|---|---|
+| Head-0001 | A | 0.100 / 0.130 / 0.167 / 0.187 (−0.10) | 0.342 / 0.171 / 0.085 / 0.044 | 186 (67) | 177 |
+| Head-0001 | B | **0.078 / 0.072 / 0.075 / 0.115** (+0.04) | 0.324 / 0.163 / 0.079 / 0.053 | 168 (58) | 97 |
+| Head-0001 | C | **0.072 / 0.068 / 0.084 / 0.132** (−0.03) | 0.329 / 0.165 / 0.084 / 0.056 | 173 (66) | 93 |
+| Chest-0004 | A | 0.180 / 0.139 / 0.175 / 0.210 (−0.08) | 0.435 / 0.233 / 0.121 / 0.085 | 661 (83) | 183 |
+| Chest-0004 | B | 0.366 / 0.384 / 0.344 / 0.172 (+0.38) | 0.325 / 0.199 / 0.150 / 0.132 | 485 (69) | 113 |
+| Chest-0004 | C | **0.166 / 0.133 / 0.125 / 0.155** (+0.05) | 0.417 / 0.269 / 0.180 / 0.071 | 588 (76) | 93 |
+| Head-0001 portrait | A | 0.094 / 0.175 / 0.233 / 0.245 (−0.17) | 0.118 / 0.109 / 0.074 / 0.037 | 239 (71) | 178 |
+| Head-0001 portrait | B | 0.197 / 0.313 / 0.358 / 0.415 (−0.31) | 0.109 / 0.096 / 0.068 / 0.037 | 207 (73) | 92 |
+
+- The build's own DA2 score (z against range, as stored in the references) for comparison: Head-0001 0.220 / 0.223 / 0.234 / 0.212, Chest-0004 0.205 / 0.199 / 0.260 / 0.300. These are about 0.03–0.1 worse than `depthRange`, because of the secant.
+- Heading error against the reference: 3.6–5.6°/10 s in every arm; speed ratio 0.81 (A) → 0.92–0.96 (B, C) on Chest-0004, and 1.04–1.05 everywhere on Head-0001.
+
+**Decision (the plan's rule, set before the A/B): the Lab default stays M-1280 + DA2.**
+- The rule was: the student becomes the default only if B or C is no worse than A on map object IoU at 0–5 / 5–10 m and on depth at every band.
+- C beats A on depth at every band on both clips, and B does so on Head-0001. But map object IoU at 0–5 m is lower in every student arm: C −0.018 (Chest-0004) and −0.013 (Head-0001); B −0.018 and −0.110.
+- The student stays selectable: model `Student-HackEye26.4-48-736.pt` with depth `student-plane` is the best student setup. The user's reviews of student runs can overrule the rule.
+
+**Findings:**
+- **On a clip with good GPS (Head-0001) the student's metric depth is the best depth in the Lab:**
+  - median 0.07–0.13 with bias under ±0.04 out to 15 m;
+  - DA2 reads 10–21% short here, even after the lens correction.
+  - It needs no ground-plane fit (B), and the plane fit adds little (C).
+- **The map does not follow the better depth at 0–5 m yet.** A similar or lower object IoU with better depth points at the seg side (the student's seg differs from M-1280's on objects close up) or at the map rules tuned on DA2. To be looked at with the user's reviews.
+- **Chest-0004's scale is in doubt, not only the student's.**
+  - B reads 1.33× the reference there (+0.38 bias), while it agrees on Head-0001 and reads the Lab frames exactly as the dataset does (Lab vs dataset input: depth ratio 1.003).
+  - The reference's own gait check on Chest-0004 gives step ratio 0.80 and an implied camera height of 1.61 m, against 1.28 m for the chest preset: the reference about 1.25× short, which agrees with the student.
+  - Its GPS ratio (1.33, reference longer than GPS) says the opposite, but GPS is weakest there (DOP 3.4).
+  - C (plane-scaled) lands on the reference's scale by construction.
+  - The mount height of Chest-0004 is the open question, for the user.
+- **Portrait is the student's weak spot on real Lab windows:** it reads 20–41% short, worse than DA2 (whose plane fit absorbs the scale). This is the v26.4.2 issue 2, now measured on the Lab's own portrait window.
+- **Cost in the Lab:** 92–113 ms/frame for the whole loop vs 177–183 ms (5060 Ti).
+
+**Tests.** Unit suite 1990 passed, 6 skipped, 2 xfailed. New: `test_student_runs.py` 9 (one forward per frame, YOLO + student depth, `kind` field, range → z at the collision and worldmap load), `test_range_to_z.py` 4, `test_reference_score.py` 9. `check.sh --full` passes on the v26.4.3 files (ruff, mypy --strict, eslint + node). E2E 109/109.
+
+### Known / possible issues
+1. **The rule kept the default on a 0.013–0.018 object-IoU gap at 0–5 m**, two clips, one run each. That may be within run-to-run noise; it was not measured. More clips (the iPhone recordings) would settle it.
+2. **Portrait depth** (issue 2 of v26.4.2) blocks the student as a default for portrait users. Fix candidates: real portrait footage (the iPhone recordings), a higher portrait share in training, conditioning on the window's field of view.
+3. **Chest-0004's mount height is uncertain** (above). The references, DA2-plane and C all inherit the chest preset's 1.28 m. If the real height was about 1.6 m, every metre of that clip is about 25% short.
+4. **The depth score compares at the reference keyframes only** (2 fps), on the Lab's 120x68 depth grid, without movers. The map score inherits the hindsight rules (v26.4.0 issue 4).
+5. **`depthMsPerFrame` is 0 for a shared forward;** the student's cost is in `msPerFrame`.
+
+## v26.4.4 — position: a fused pose filter, a learned walking speed, and the map's self-alignment as today's largest pose error (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 2; plan [`plans/v26.4.4.md`](plans/v26.4.4.md); user 2026-11-29 "go ahead with stage 2"; runs in parallel with the user's iOS work, `RnD/` + `common/config/` only; no Lab reviews or notes to save before the bump; collision v26.2.14 / worldmap v26.2.11 unchanged, 0 drift)
+
+**Why.** Stage 2's gate is a pose error against the stage 0 reference below today's pose, with the head mount in the test set. Today's pose has three parts:
+- the gyro heading with a slow GPS course pull;
+- cadence × step length for the speed;
+- the online map's own correction (`poseAlign`, v26.2.10), which with `ego.onePose` also drives the collision pass's world memory and tracks.
+
+**Probe (Opus, before the plan).** A collision re-run with only `worldmap.poseAlign = false` dropped Head-0001's heading error from 5.44° to 1.98° per 10 s, which is the gyro's own agreement with the reference (`refVsGyro`). The map's accumulated correction reached −209° over that 531 s clip: it fights the gyro instead of fixing drift.
+
+**What was built:**
+- **`engine.position.fuse`** (W1): a causal EKF over `[x, y, heading, speed, gyro bias]`.
+  - It steps at frame times, with the gyro integrated in between, using its own causal yaw rate.
+  - Measurements: walking speed, standstill (zero velocity plus a bias look), GPS position and course, and an offline-only map-alignment input.
+  - Config `ego.position` in `collision.json`.
+- **`engine.position.steps`** (W2): a ridge model of the step length from 2 s IMU windows (cadence, bob, sway, accel std, gyro RMS, height, mount).
+  - It has 7 coefficients plus an intercept, in `common/config/steps.json`, trained on the stage 0 reference speed of 14 library recordings.
+- **In the pass:**
+  - `ego.poseSource` `legacy` (default) or `fused`; `ego.speedModel` `rule` (default) or `learned`;
+  - `ego.onePoseAlign` (default true; false skips the map's self-alignment);
+  - in `fused` mode the frame's ego block gains `poseX`, `poseY`, `poseSigmaM` and `poseSource`, and `hazards.json` `settings.ego` reports what was effective.
+  - All of these are switchable per collision re-run through the overrides.
+- **Tools** (Lab container, CPU, about 15 s): `tools/position/{build_steps_dataset,train_steps,pose_eval}.py`.
+
+**The learned walking speed** (leave-one-recording-out over the 14 training recordings):
+- **Mean |log speed ratio|:** 0.029, against 0.059 for today's rule. Today's rule is GPS step length over the whole clip, else the 0.70 m prior.
+- **Without GPS** it wins clearly: Chest-0001 0.92 vs 0.80, Chest-0007 1.01 vs 0.79, Head-0002 1.01 vs 0.82.
+- **With GPS** it is about equal: medians 0.026 vs 0.022. The rule's GPS step is a non-causal, per-clip calibration.
+- It reads up to 0.06 long on the 1080p clips, which were not in training.
+
+**Sensor-only pose over all 19 library recordings** (pooled median per 10 s segment; translation m / heading ° / speed ratio):
+
+| Variant | All 19 | Chest-0004 | Head-0001 |
+|---|---|---|---|
+| base (today's heading × today's speed) | 2.06 / 2.35 / 0.98 | 1.20 / 3.96 / 1.00 | 1.06 / 2.00 / 0.99 |
+| today's heading × learned speed | 1.73 / 2.35 / 1.02 | 1.35 / 3.96 / 1.04 | 0.96 / 2.00 / 0.97 |
+| fused (GPS on) × learned speed | 1.71 / 2.12 / 1.01 | 1.69 / 4.54 / 1.11 | 1.10 / 1.82 / 0.98 |
+| **fused (GPS off) × learned speed** | **1.66 / 2.03 / 1.02** | **1.12 / 2.89 / 1.06** | **0.93 / 1.71 / 0.97** |
+
+**GPS off by default in the filter (E3).** A sweep of the GPS settings (sigma 3 / 8 / 15 m, position off, course off, course sigma 30°, the walk-bias option) never beat GPS off:
+- The course updates raise the 10 s heading error, Chest-0004 2.9° → 4.5°.
+- The position updates work only through the course origin.
+- So `ego.position.gps.enabled` is false; it stays switchable. GPS still feeds the legacy pose as before.
+
+**The Lab A/B** (collision re-runs of fresh v26.4.4 runs, M-1280 + DA2, Chest-center-0004 0-454 s and Head-center-0001 0-532 s, 736p, 6 fps). Columns: `labVsRef` translation m / heading ° / speed ratio; map object IoU 0-5 / 5-10 m; speech, beeps and other events; events that differ from A.
+
+| Clip | Arm | Pose | Map object IoU | Speech / other | Events ≠ A |
+|---|---|---|---|---|---|
+| Chest-0004 | A today | 2.70 / 4.01 / 0.81 | 0.435 / 0.233 | 83 / 578 | — |
+| Chest-0004 | A0 `poseAlign` off | 2.18 / 3.85 / 0.86 | 0.435 / 0.232 | 95 / 617 | 909 |
+| Chest-0004 | F fused, rule speed | 1.35 / 4.07 / 0.98 | 0.439 / 0.222 | 87 / 544 | 848 |
+| Chest-0004 | FL fused, learned | 1.37 / 4.09 / 0.96 | 0.449 / 0.215 | 84 / 643 | 1000 |
+| Chest-0004 | **FL0** FL + `onePoseAlign` off | **1.10 / 3.66** / 1.04 | 0.440 / **0.209** | 91 / 587 | 973 |
+| Head-0001 | A today | 1.31 / 5.44 / 1.05 | 0.342 / 0.171 | 67 / 119 | — |
+| Head-0001 | A0 | 1.05 / 1.98 / 0.99 | 0.345 / 0.164 | 71 / 122 | 81 |
+| Head-0001 | F | 1.27 / 5.38 / 1.04 | 0.342 / 0.171 | 68 / 118 | 80 |
+| Head-0001 | FL | 1.19 / 5.60 / 1.03 | 0.344 / 0.172 | 70 / 123 | 73 |
+| Head-0001 | **FL0** | **0.93 / 1.62** / 0.97 | 0.348 / 0.165 | 72 / 132 | 114 |
+
+("Events ≠ A" is the symmetric difference of (time, type, text) against A; "other" counts beeps and the other non-speech events.)
+
+**What it says:**
+- **The stage 2 gate passes with FL0** (filter + learned speed + no map self-alignment). Its pose error is below today's on both clips, the head mount included: translation −59% / −29%, heading −9% / −70%.
+- **The filter alone (F, FL) does not fix the heading** while the map's self-alignment stays on: the map then re-bends the pose (Head-0001 5.4-5.6°). The self-alignment is the part to remove.
+
+**Decision.** The default stays A, following the rule set before the A/B (pose below A on both clips; map object IoU at 0-5 / 5-10 m no more than 0.01 below A; sensor-only median translation below base over all 19):
+- **FL0** passes everything except Chest-0004's map object IoU at 5-10 m: 0.209 against 0.233, −0.024.
+- **A0** passes both clips, but its sensor-only pose is today's (the map is not part of it), so it is not below base.
+
+Both are a collision override away:
+- FL0 = `ego.poseSource fused`, `ego.speedModel learned`, `ego.onePoseAlign false`;
+- A0 = `worldmap.poseAlign false`.
+
+A default change would rewrite the speech and beeps of every new run (73-1000 events differ per clip), so it waits for the user's reviews of these arms, or for a map stage (stage 3) that is scored on the corrected pose.
+
+**Drift.** The A arm (c2, v26.4.4 code) gives `events.json` and `hazards.json` byte-identical to c1, which was made by the v26.4.3 code before the restart.
+
+**Tests:**
+- New: `tests/engine/position/test_fuse.py` (11), `test_steps.py` (11), `tests/tools/test_pose_eval.py` (7), `tests/lab/test_position_pass.py` (7, including legacy output byte-identical to the pre-v26.4.4 config).
+- Full gate (`check.sh --full`, after E3): 2026 passed, 6 skipped, 2 xfailed; ruff and mypy --strict clean. E2E 109/109.
+
+### Known / possible issues
+1. **Map object IoU at 5-10 m falls when the pose gets better** (Chest-0004 −0.024 for FL0; Head-0001 −0.006). One reading: the self-alignment made the map consistent with itself, which the hindsight map partly rewards. It was not checked whether the reference or the online map is right at those cells.
+2. **The 10 s segment score cannot see slow drift.** GPS may still help over minutes (absolute position), and that is not measured. A minutes-scale score (absolute error after a 60 s window) is future work.
+3. **Gyro bias without a standing span:** with GPS off and the walk-bias option off, a clip that never stands still keeps bias 0. Chest-center-0001 drifts −74° in `fused` against +73.5° in legacy (whose fallback uses the clip's quietest samples, non-causal). The walk-bias option (`ego.position.walk`) was neutral on heading but doubled the translation error without GPS, so it stays off.
+4. **Chest-0004's scale doubt** (v26.4.3 issue 3) makes its speed ratios unreliable: A reads 0.81, the learned speed 0.96-1.04.
+5. **The user-height weight is 0** because all 19 recordings use the 1.78 m default. A second user's recordings are needed before it is meaningful.
+6. **The equivalence snapshot** `tests/fixtures/equivalence/labapi.json.xz` was patched in place (the new `ego` keys in the config body, then `ego.position.gps.enabled` false) rather than re-captured. The 9 case comparisons show 0 drift.
+7. **The map-alignment input** of the filter (`ego.position.align`) is offline only: the pass runs the filter before the map exists.
+
+## v26.4.5 — the bird's-eye refiner: a small top-down network over the online map, trained on the hindsight map; selectable, gate fails on Chest-0004 (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 3; plan [`plans/v26.4.5.md`](plans/v26.4.5.md); user 2026-11-29 "go ahead with stage 3"; `RnD/` only; collision v26.2.14 / worldmap v26.2.11 unchanged, 0 drift)
+
+**Why.** Stage 3 asks whether a learned top-down head can fill the online world map's gaps: far objects it has not voted on yet and cells it never saw. The online map has no learned part. The stage 0 hindsight map is a free label for every cell the user later walked past.
+
+**What was built:**
+- **Data (Opus, S0):** a v26.4.5 Lab run per library recording (19/19 done, M-1280 + DA2, 736p, 6 fps, `tools/birdseye/runs_batch.sh`).
+- **`engine.birdseye`** (W1): the 20-channel input of a world-map frame: 3 frames (t, t − 1 s, t − 2 s, warped into frame t by the Lab pose) × 6 channels (kind one-hot, conf, surface / object layer present) + forward / right coordinates. Labels: the hindsight map at the reference pose (255 unknown / 1 surface / 2 object). The kind LUT moved here from `lab.stages.reference` (same output).
+- **Dataset ds-v1** (`~/media/hackeye/birdseye/ds-v1/`, 1.5 GB, `tools/birdseye/dataset.sh`): train 15,326 keyframes (14 recordings), val 1,626 (Chest-0003, Head-0005), test 1,972 (Chest-0004, Head-0001); Head-0002 excluded (suspect scale).
+- **Model** (W2, `tools/birdseye/{model,train,evaluate}.py`): a 4-level U-Net (24-48-96-192), 1.02 M parameters, 6.6 GFLOPs per map; two heads, kind (surface vs object) and known. 20 epochs, about 23 min on the RTX 5060 Ti, best val loss at epoch 10. Weights `models/BirdsEye-HackEye26.4-736.pt` (local, sha256 `9b7b4154…2a76`). Cost: 1 ms per map on the GPU, 8.6 ms on 6 CPU threads; the A14 timing is with the user.
+- **Lab layer:** `lab/stages/birdseye.py` runs after the world-map pass when the weights exist (CPU, about 21 ms per frame, 1 min per test clip) and writes `collisions/<cid>/birdseye.npz`. Routes `GET /api/runs/{id}/birdseye`, `GET /api/runs/{id}/worldmap/birdseye/{i}.png`, `POST /api/runs/{id}/birdseye?cid=`. The World map panel has a **"Refined"** toggle (off by default). `score_against_library` adds `metrics.mapRefined`. The collision pass does not read the layer.
+- **Thresholds** `tau_known` / `tau_obj` per band, chosen on val only (E2: per val recording, the online map's surface agreement and reference-known object IoU are floors): 0.75/0.75, 0.70/0.80, 0.65/0.80, 0.65/0.75 for 0-5 / 5-10 / 10-15 / 15-20 m.
+
+**The A/B** (online map → refined layer, test clips, `evaluate.py`; object IoU / surface agreement / reference-known object IoU):
+
+| Clip | Band | Object IoU | Surface agreement | Ref-known IoU |
+|---|---|---|---|---|
+| Head-0001 | 0-5 m | 0.342 → **0.431** | 0.987 → 0.994 | 0.33 → 0.34 |
+| Head-0001 | 5-10 m | 0.171 → **0.345** | 0.987 → 0.995 | 0.16 → 0.26 |
+| Head-0001 | 10-15 m | 0.085 → **0.284** | 0.985 → 0.992 | 0.07 → 0.20 |
+| Head-0001 | 15-20 m | 0.044 → **0.243** | 0.980 → 0.986 | 0.03 → 0.16 |
+| Chest-0004 | 0-5 m | 0.435 → 0.093 | 0.935 → 0.998 | 0.31 → 0.06 |
+| Chest-0004 | 5-10 m | 0.233 → 0.074 | 0.872 → 0.995 | 0.16 → 0.05 |
+| Chest-0004 | 10-15 m | 0.121 → 0.070 | 0.787 → 0.987 | 0.06 → 0.05 |
+| Chest-0004 | 15-20 m | 0.085 → 0.054 | 0.622 → 0.975 | 0.03 → 0.03 |
+
+Val (Chest-0003 + Head-0005) improves in every band: object IoU 0.315 → 0.503, 0.205 → 0.447, 0.128 → 0.367, 0.084 → 0.292, with surface agreement within 0.003.
+
+**Gate (set before training): fails.** Head-0001 passes every rule (+0.20 object IoU at 10-15 and 15-20 m). Chest-0004 fails the object IoU and the reference-known rules at every band: the refiner's object recall collapses to 0.06-0.09 (online 0.47-0.65). By the pre-set rule the layer ships **selectable** (toggle off by default, still built and scored); collision use waits.
+
+**0 drift.** A no-override collision re-run (c2) under the new code equals c1 on both test runs: events byte-identical, hazards identical (Head-0001 67 speech / 44 beeps, Chest-0004 83 / 174).
+
+**Known issues:**
+1. **Chest-0004 collapse.** The clip carries the "scale doubt" flag (its mount height is still open with the user). Its online map has low object precision (0.09-0.63) and high far-unknown share (0.78 at 15-20 m); the refiner treats it as surface. Likely a distribution shift from a wrong depth scale; the mount-height answer is the first thing to check.
+2. **Overfitting.** Train loss 0.53 → 0.35, val loss noisy 0.51-0.57 (best epoch 10): 14 recordings are few. More recordings (the iPhone footage) and stronger augmentation are the levers.
+3. **Unknown share rises near the user** (Head-0001 0-5 m 0.01 → 0.10): the known head is conservative at the chosen `tau_known`. At looser thresholds (0.5 / 0.5) object IoU is higher on both clips (Head-0001 0.572 / 0.510 / 0.449 / 0.378) but Head-0001's surface agreement falls 0.015-0.06 below online, so the surface rule would fail instead.
+4. The layer runs on every collision pass when the weights exist (about 1 min of CPU per test clip), even with the toggle off.
+5. **E2E flake:** `test_queued_phrase_does_not_trigger_watchdog_or_cancel` (speech stub timing) failed once in the full E2E run while the machine was loaded (check suite + training); it passes alone (110/110). The speech code is untouched by this version.
+
+**Verification.** `tools/check.sh --full` on the commit (clean worktree): 2060 passed, 6 skipped, 2 xfailed. E2E 110/110 (one rerun, item 5).
+
+## v26.4.6 — tracking + prediction head: world tracks scored against smoothed offline tracks, a learned association and path predictor; selectable, gate fails (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 4; plan [`plans/v26.4.6.md`](plans/v26.4.6.md); started 2026-11-30 under the user's standing rule "continue automatically"; `RnD/` + `common/config/` only; collision v26.2.14 unchanged, `rule` 0 drift)
+
+**Why.** Stage 4's gate is identity and path error of the world tracks against smoothed offline tracks. Until now they had only self-consistency scores (`innovM`, static speed). Stage 0's non-causal pose lets every observation of a clip be placed in one frame and linked with hindsight.
+
+**What was built:**
+- **Observations** (W1, `tools/tracking/extract_obs.py`): the hazards and world tracks of the 19 v26.4.5 Lab runs, saved before the bump (`~/media/hackeye/tracking/obs-v1/`, 59 k frames, 52 MB). The VERSION bump was done last for this reason.
+- **Offline labels** (W1, `engine.tracking.offline`): image observations placed with the reference pose; static segments linked by average-linkage clustering (1.0 m), movers by constant-velocity bridges over gaps of up to 3 s (1.5 m); an RTS smoother per object. `labels-v1/` (11 MB): train 13,493 objects (14 recordings), val 1,318, test 2,130.
+- **Evaluation** (W1, `tools/tracking/track_eval.py`): re-id error at re-acquisition, `correctShare`, fragmentation, merges, ID switches, static speed, prediction ADE / FDE at 1 / 2 / 3 s (movers and statics), per distance band. S3 added reading a learned run's `predPath` (`wPred`; rows without one keep constant velocity).
+- **Learned head** (W2, `engine.worldtracks.learned`, `worldTracks.model` `rule` | `learned`): an association MLP (4,353 parameters) scoring re-identification pairs instead of the χ² gate + class cost, and a predictor MLP (29,577 parameters) adding a residual to constant velocity at 1 / 2 / 3 s from 2 s of history, ego motion and a map-kind patch; `predPath` per world track; `cpaM` / `ttcS` / `onCourse` on the predicted path. Weights `models/Tracks-HackEye26.4.pt` (143 KB numpy archive, local). Trained in 16 s on the GPU from a replay of the rule tracker over `obs-v1`; operating point (`assocMinP` 0.5, pre-gate χ² 16) on val only. Cost 1.93 ms per frame against 0.84 (CPU, 34 tracks).
+
+**The A/B** (fresh v26.4.6 runs, M-1280 + DA2, 736p, 6 fps, Chest-center-0004 0-454 s and Head-center-0001 0-532 s; c1 `rule` vs c2 `learned`; `track_eval.py` against `labels-v1`; medians unless marked):
+
+| Metric | Chest-0004 rule → learned | Head-0001 rule → learned |
+|---|---|---|
+| re-id error (m) | 0.90 → **0.75** | 1.46 → 2.15 |
+| correct re-id share | 0.60 → 0.68 | 0.63 → 0.81 |
+| world tracks per object (mean) | 1.90 → **1.58** | 1.58 → **1.44** |
+| merged share | 0.29 → 0.16 | 0.36 → 0.07 |
+| ID switches per min | 137 → 23 | 144 → 7 |
+| static speed (m/s) | 0.06 → 0.06 | 0.06 → 0.07 |
+| mover FDE 2 s (m) | 1.82 → **1.49** | 2.31 → **1.40** |
+| static FDE 2 s (m) | 0.13 → 0.18 | 0.19 → **0.08** |
+| speech / beeps | 83 / 174 → 82 / 173 | 67 / 44 → 67 / 44 |
+
+**Gate (set before training): fails.** Met on both clips: mover FDE at 2 s at least 10 % lower, fragmentation not worse. Missed: re-id error on Head-0001 (+47 %), static speed on Head-0001 (0.06 → 0.07), static FDE on Chest-0004 (0.13 → 0.18), and events byte-identical (see the correction below). By the pre-set rule `learned` ships **selectable**; the default stays `rule`.
+
+**Correction to the plan.** The world tracks are not shadow mode for speech: predictive speech (`speech.predictive`, on by default, `glue.predict_velocities`, v26.2.x) reads the velocity of trusted moving world tracks. The learned association and velocity resets therefore shift a few events: Chest-0004 3 of 661 events (e.g. "parked car at 11:45 in 7" → "in 6"), Head-0001 one phrase of 186, plus image-track id shifts. `CONTRACTS` and the worldtracks README now say so. `rule` stays byte-identical.
+
+**0 drift.** `rule` writes exactly what it wrote before (the new keys are left out of `worldTracksSettings`); the equivalence snapshot gained only the four config keys.
+
+**Known issues:**
+1. **Re-id error on Head-0001.** The learned head accepts more re-acquisitions (correct share 0.63 → 0.81, ID switches 144 → 7) but the median error of the accepted ones rises: it links further, harder gaps. The error and the correct share pull apart; the metric pair, not one number, should drive the next operating point.
+2. **Label noise.** Only 21 % of the world tracks match a label object (most are short flickers); constant velocity already has 2.7 m mean mover error at 2 s, so part of the mover gain is over a weak baseline. Use the numbers as relative between arms.
+3. **Static FDE on Chest-0004** gets worse (0.13 → 0.18): the predictor's residual for statics is not zero. A static-gated residual (or zero for `staticLike` without promotion) is the obvious next try.
+4. The weights were trained on v26.4.5 runs (M-1280 + DA2, 736p); retrain (`tools/tracking/{kinds,dataset,train}.py`) after any detector or depth change.
+
+**Verification.** `tools/check.sh --full`: 2095 passed, 6 skipped, 2 xfailed. E2E 110/110.
+
+## v26.4.7 — collision on predicted paths: course labels from the offline tracks, a selectable world-track course source; gate fails, `image` stays (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 5; plan [`plans/v26.4.7.md`](plans/v26.4.7.md); started 2026-11-30 under the user's standing rule "continue automatically"; `RnD/` + `common/config/` only; collision v26.2.14, `image` 0 drift)
+
+**Why.** A mover beep today comes from the image course (`roles.on_collision_course`: distance / closing speed, lateral + sideways speed × that time). The world tracks compute the same test in the world frame (`cpaM`, `ttcS`, `onCourse`) and nothing read it. The offline tracks of v26.4.6 give each mover's real future path, so whether a mover truly comes within 0.9 m of the user within 8 s can now be labelled.
+
+**What was built:**
+- **Course labels** (W1, `engine.tracking.course`): per mover object and frame, the closest approach of its smoothed path to the user's real path (reference pose) over 8 s; `course` = ≤ `beepLateralM` (0.9 m); `straightCourse` against the user walking straight on (what the rule assumes). Frames whose 8 s horizon is not covered are censored. Episodes = runs of true frames.
+- **`tools/tracking/course_eval.py`** (W1): per-frame P / R / F1, episode hit, latency and warning time, false decision runs per minute, per band; for the pass's `collision` flag and the world tracks' `onCourse`. `extract_obs.py` gained additive keys (`hCollision`, `wOnCourse`, ...).
+- **`roles.courseSource`** `image` (default) | `world` (W2): for a mover with a **trusted** world track, `course()` reads the previous frame's world track (time = `ttcS` or `cpaS`, signed `cpaM`, `onCourse`; the world-track step runs after roles, so one frame late, 0.17 s at 6 fps); otherwise the image course. `fast_warning` unchanged. In `world` mode each mover hazard carries `courseSource`.
+- **`tools/tracking/course_fixtures.py`** (Opus): the review fixtures under the arms. `tools/collision_score.py` was broken since the v26.3.0 split (`tests/engine` shadowed `src/engine`); fixed by importing `engine` first.
+
+**The A/B** (fresh v26.4.7 runs, M-1280 + DA2, 736p, 6 fps; I = c1 `image`, W = c2 `world` under `rule` tracks, WL = c3 `world` under `learned` tracks; the pass's beep decision against the real course labels; Chest-center-0004 0-454 s, 21 true episodes):
+
+| Arm | P / R / F1 per frame | Episodes hit | False beep runs per min | Speech / beeps |
+|---|---|---|---|---|
+| I | 0.53 / 0.07 / 0.13 | 6 / 21 | 0.53 | 83 / 174 |
+| W | 0.53 / 0.07 / 0.13 | 6 / 21 | 0.53 | 83 / 174 (events byte-identical to I) |
+| WL | 0.33 / 0.03 / 0.06 | 4 / 21 | 0.40 | 82 / 173 |
+| (world `onCourse` itself, rule tracks) | 0.50 / 0.28 / 0.36 | 11 / 21 | 5.2 | — |
+
+Head-center-0001 has no true real-course episode (0 frames): I and W 0.34 false runs per min, WL 0. On the review fixtures (11 reviewed windows) all three arms give the same output: 290 collision beeps, 170 of 308 correct ticks kept, 3 of 67 wrong ones still said.
+
+**Gate (set before the A/B): fails for W and WL.** W equals I (F1 +0.00, not +0.05): in the pass the world course is used for 30 % of mover hazards (3,443 of 11,390 on Chest-0004) but sets `collision` only 8 times, and those beeps coincide with the image ones. Mover beeps are decided mostly by the distance rules (`dangerSteps`, `movingDangerSteps`), not the course test. WL loses two episodes. `roles.courseSource` ships selectable, the default stays `image`.
+
+**What it says.** The world tracks' own `onCourse` finds almost twice the true episodes of today's beeps (11 vs 6 of 21) but with ten times the false runs (5.2 vs 0.53 per min); trusted-only cuts the false runs to 0.12 per min and the hits to 7. The course question is decided where the beep is made, in `assign_role`, and swapping only the course test does not reach it. Stage 6 (the decision head) is where these signals (image course, world `onCourse` / `cpaM` / `ttcS`, trusted, distance, steps) become features of one learned decision, scored against these labels and the reviews.
+
+**Known issues:**
+1. **Few true episodes.** 21 on Chest-0004, none on Head-0001 and none on val (real truth); the straight truth has 43 / 2. The gate's per-clip recall and F1 are not evaluable on Head-0001; there only false beeps and fixtures applied.
+2. **Fixtures do not discriminate.** The 11 reviewed windows produce no trusted moving world track that changes a decision (identical output in all arms); the course source cannot be judged on them.
+3. **Short flickers.** About 79 % of world tracks match no label object and are not scored either way, so world false-beep rates are understated.
+4. One frame of latency in `world` mode (stage order roles → world tracks), documented, not reordered.
+
+**User answer, 2026-11-30: Chest-center-0004's mount height is about 1.20 m.**
+- **The body model assumed 1.28 m** (chest `heightRatio` 0.72 × 1.78 m). The real mount is about 6 % lower, so that clip's metres were about 7 % long, not 25 % short.
+- **The "scale doubt" of v26.4.3 is settled the other way.** The gait check's implied 1.61 m (v26.4.3 issue 3) is wrong for this clip. The 1.33× disagreement of the student and the GPS ratio is not a mount-height error, and the v26.4.5 Chest-0004 collapse cannot be explained by scale.
+- **Actions:**
+  - the recording's Lab settings now carry `cameraHeightM: 1.20`; they survive wipes, so every new run of the clip uses it;
+  - its reference is rebuilt at 1.20 m; the 1.28 m build is kept in `~/media/hackeye/reference-old/Chest-center-0004-h1.28/`;
+  - v26.4.8 S0 rebuilds the Chest-0004 track labels from the new reference.
+- **Global ratio unchanged.** The chest `heightRatio` stays 0.72 until more mounts are measured; one clip is not enough to move the body model.
+- **The rebuild at 1.20 m** (fresh run, same clip 0-454 s):
+
+  | Build | Path | GPS ratio | Lab pose error per 10 s | Lab speed ratio |
+  |---|---|---|---|---|
+  | 1.28 m | 470.6 m | 1.33 | 2.70 m | 0.81 |
+  | 1.20 m | 441.3 m | 1.23 | 1.96 m | 0.87 |
+
+  The GPS and the Lab's own pose both move closer. The reference's gait self-check now flags the clip: step 0.61 m against 0.82 m expected, ratio 0.75 (`ok` false). The gait model, not the mount, is what misreads this walk.
+- **Gotcha:** `tools/reference_batch.sh` reuses an existing Lab run with the same request, and the reference reads that run's c1. A changed recording setting only reaches the reference through a fresh run, so the run directory has to go first. The Lab has no run-delete route; the folder was removed by hand.
+- **Not redone at 1.20 m:** the v26.4.7 numbers above (and those of v26.4.5 / v26.4.6) use 1.28 m. v26.4.8 is the first version measured at 1.20 m.
+
+**Verification.** `tools/check.sh --full`: passes (2 pinned `Item` field tests updated for `wcourse` / `course_src`). E2E 110/110.
+
+## v26.4.8 — decision head: a learned beep / speak decision distilled from the rules and fine-tuned on the reviews, plus a Lab Retrain step; selectable, gate fails (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 6; plan [`plans/v26.4.8.md`](plans/v26.4.8.md); started 2026-11-30 under the user's standing rule "continue automatically"; `RnD/` + `common/config/` + `models/`; collision v26.2.14, `rule` 0 drift)
+
+**Why.** v26.4.7 showed that the beep is decided in `roles.assign_role` (distance, steps, group and course together), so swapping one signal does not reach it. A learned head can weigh all of them, the world-track course included, and learn from the reviews.
+
+**What was built:**
+- **Rows** (W1, `tools/decision/extract_rows.py`): per danger item and frame, 72 features (image course, world `onCourse` / `cpaM` / `ttcS` / trusted from the previous frame, distance, steps, class group, motion, age) plus the rules' beep / speak and the course label (`labels-v2`); the 19-recording S0 batch gives 12,234 train / 1,620 val danger rows. Review rows come from the 11 fixtures replayed under `rule`, with the user's verdicts mapped onto items (337 rows, 92 % positive).
+- **`engine.decision`** (W2, numpy only): an MLP of 72 → 64 → 32 → 3 (beep, speak, course as auxiliary output). Under `learned` it overrides `Item.collision` / `Item.speak` of the rules' dangers after `assign_role`. Role and urgency are unchanged, so it can silence a danger but never create one. `rule` is byte-identical; missing weights → fallback to `rule`, logged in the hazards' `decisionSettings`.
+- **Training** (`tools/decision/{train,tuning,fold_eval}.py`, `run.sh`): distillation (torch, GPU), then leave-one-fixture-out numpy fine-tunes with a rehearsal sample + L2-SP; thresholds from val + the training folds only. Release `models/Decision-HackEye26.4.pt`, its distilled base beside it.
+- **Lab:** `GET /api/decision` and `POST /api/decision/retrain` (CPU job: rebuild the review rows from the fixtures + the Lab's current verdicts, fine-tune, write `LAB_DIR/decision/Decision-<stamp>.pt`; nothing is activated). **Retrain** button in the review panel.
+- **Config:** `collision.json` `decision` group: `model` `rule` (default) | `learned`, `weights`, `thresholds` (0 = the weights' own). `HACKEYE_DECISION_WEIGHTS` overrides the path.
+
+**The A/B.** Distillation on val: beep F1 against the rules 0.915, speak 0.998. Final thresholds: beep 0.35, speak 0.40.
+
+| Where | Arm | Correct ticks kept | Wrong still said | Episodes hit | False beep runs per min |
+|---|---|---|---|---|---|
+| 11 review fixtures (held-out folds, pooled) | rule | 170 / 308 | 3 / 67 | — | — |
+| 11 review fixtures (held-out folds, pooled) | learned | 159 / 308 | 3 / 67 | — | — |
+| Chest-center-0004 0-454 s (1.20 m) | rule | — | — | 6 / 24 | 0.79 |
+| Chest-center-0004 0-454 s (1.20 m) | learned | — | — | 6 / 24 | 1.45 |
+| Head-center-0001 0-532 s | rule | — | — | 0 / 0 | 0.34 |
+| Head-center-0001 0-532 s | learned | — | — | 0 / 0 | 0.56 |
+
+**Gate (set before training): fails on all three parts.** Fixtures: 159 < 170 kept (mostly chest0004_review11, 96 → 88), wrong said equal. Chest-0004: false runs +0.66/min against the +0.2 allowed. Head-0001: +0.22/min against +0.2. `decision.model` stays `rule`; `learned` ships selectable; no rule is retired.
+
+**Known / possible issues:**
+1. **The reviews are too one-sided to teach a silence.** 92 % of the review rows are "correct". The 3 wrong-said items (chest0004_review10) do not move, and the fine-tune mainly costs ✓. More ✗ reviews, or reviews of the learned arm, are what Retrain needs.
+2. **Distillation is close but not exact** (beep rate 0.312 vs the rules' 0.285): the difference shows up as short extra beep runs off the true course.
+3. **Only danger items are decided.** The head cannot add a beep for an item the rules gave a context role, so it cannot raise the episode recall (6 / 24); the world `onCourse` signal of v26.4.7 (11 / 21) is only usable to silence.
+4. **Two fixtures (4929_review1 / _review2) have no review rows** and are scored with the final model (never trained on them).
+5. **Lab gotcha:** the engine is imported once when the Lab starts. Re-runs made after an engine change and before a Lab restart silently use the old pipeline: the first c2 A/B was identical to c1 and was redone as c3 after a restart.
+
+**Verification.** `tools/check.sh --files <v26.4.8 files> --full`: passes. E2E 110/110. `rule` 0 drift (quick equivalence test).
+
+## v26.4.9 — cost pass: keyframe perception (`perception.keyframeEvery`) and cheaper student candidates; selectable, gate fails (milestone [`plans/v26.4.md`](plans/v26.4.md) stage 7; plan [`plans/v26.4.9.md`](plans/v26.4.9.md); started 2026-11-30 under the user's standing rule "continue automatically"; `RnD/` + `common/config/`; collision v26.2.14, 0 drift at `keyframeEvery` 1)
+
+**Why.** The student costs 33.6 ms per frame on the A14 (v26.4.2 gate 3), and the user accepts down to 2 fps. The pose already runs at frame rate from the IMU, and the world tracks already predict.
+
+**What was built:**
+- **`perception.keyframeEvery`** (W1, `engine.pipeline.keyframe`):
+  - perception runs on keyframes only;
+  - in between, items move by ego motion plus the velocity of trusted world tracks, the map dead-reckons (`advance`), and the world tracks predict without counting a miss (`predict_only`);
+  - the confirm / miss / closing-speed counters advance on keyframes only;
+  - Lab: the run request carries `keyframeEvery` (inference skipped, the grid / depth / mask held between keyframes), and a collision re-run can override it.
+- **Fixture stride** (W1): `--stride` and arms `K2` / `K3` in `tools/collision_score.py` and `tools/tracking/course_fixtures.py`.
+- **Cheaper students** (W2): candidates c1 (1024x576), c2 (width 0.75) and c3 (width 0.625 at 1024x576), INT8 weights, Core ML exports in `~/media/hackeye/student/export-s2/`, plus an A14 prompt in `plans/v26.4.9-a14-prompt.md` (information only).
+
+**Results** (full tables in the plan, E0 / E2 / E3):
+
+| Arm | Fixture ✓ kept / 308 | Wrong said / 67 | Chest-0004 episodes / 24 | Chest-0004 FB / min | Head-0001 FB / min | Chest-0004 Lab wall |
+|---|---|---|---|---|---|---|
+| A6 (today) | 170 | 3 | 6 | 0.79 | 0.34 | 811 s |
+| plain 3 fps | 61 | 0 | 0 | 0.26 | 0.00 | 570 s |
+| plain 2 fps | 61 | 0 | 0 | 0.13 | 0.00 | 451 s |
+| K2 | 72 | 0 | 0 | 0.13 | 0.00 | 631 s |
+| K3 | 56 | 0 | 0 | 0.13 | 0.00 | 510 s |
+
+| Student | Seg mIoU (≥ 0.449) | Depth per band | GFLOPs |
+|---|---|---|---|
+| release | 0.459 | reference | 146.9 |
+| c1 | 0.425 | fail | 91.8 |
+| c2 | 0.333 | pass | 86.8 |
+| c3 | 0.293 | fail | 37.0 |
+
+**Gate: fails.** Both keyframe arms lose most of the reviewed ✓ (72 / 56 against the 162 needed) and every true course episode on Chest-0004. None of the student candidates passes seg. `keyframeEvery` stays 1, and the student release is unchanged.
+
+**Known / possible issues:**
+1. **The danger rules are rate-bound.** Closing speed and confirmation need fresh frames, and a 0.33-0.5 s gap misses short true-course episodes. A lower rate needs rules retuned per rate or a decision head trained on keyframe rows; propagation alone is not enough.
+2. **Map / pose scores and the per-frame perception cost were not measured** for the keyframe arms. The gate had already failed, and the Lab wall time (0.78× / 0.63×) is the proxy.
+3. **Short student retraining.** The candidates got 2 epochs from a channel slice, against the release's 4, and lose the curated-mask gain in seg. A fair width test needs importance pruning or the full schedule (about 1-1.5 h each).
+4. **INT8 activations were not tried.** Core ML calibration runs on macOS only, so it is an optional step in the A14 prompt.
+5. **The Lab timeline does not mark keyframes.** The hazards frames carry `keyframe`.
+6. **Items move by their own heading / speed dead reckoning**, not by the map's aligned pose.
+
+**Verification.** `tools/check.sh --files <v26.4.9 files> --full`: 2183 passed, with 2 failures in `test_tools_imports` (`tools/student/evaluate.py` imported `parse_size` from a bare `train`, which resolves to `tools/decision/train.py`). Fixed by keeping the helper local; those tests then passed (145). E2E 110/110. 0 drift at `keyframeEvery` 1 (quick equivalence test).
+
+## v26.4.10 — the v26.4 learned models move to HackEye-Models (plan [`plans/v26.4.10.md`](plans/v26.4.10.md); 2026-12-01, user "go for it"; `RnD/` + `common/` + `models/`; collision v26.2.14, 0 drift)
+
+**Why.** The user: "the current custom models created in hackeye lab 26.4 belong in hackeye-models repo. please move them there including documentation, steps taken, how to train ... since they are new models each model must respect the 26.x.x used for versioning. adjust hackeye lab paths to use hackeye-models as it should."
+
+**Decisions:**
+- **The split.** HackEye keeps what the Lab and the app *run*: the engine (model architectures and inference included), the Lab, the offline reference (stage 0, nothing trained), fixtures, the rule logic and its scorers. HackEye-Models (branch `v26.4`, `learned/<model>/`) owns what *trains* a model: dataset builders, training / evaluation / export tools and their tests, the training data, the released weights and the model docs (what it is, steps taken, how to train, results).
+- **Dependency direction.** HackEye-Models' training tools import the HackEye engine (HackEye `RnD/` mounted read-only at `/rnd` in the `hackeye-rnd` image). HackEye reads HackEye-Models only through read-only mounts: `/hackeye-models` (weights) and `/hackeye-models-repo` (code, for the decision Retrain button, `HACKEYE_MODELS_REPO`).
+- **Versions (user rule).** Each model is named with the full HackEye version it shipped in: `<Model>-HackEye<26.x.x>[-classes][-res]` (minor dropped only when 0, so `Yolo26m-sem-HackEye26.1-48-1280` keeps its name). A retrained release takes the version it ships in. Interpretation recorded in the mail: "26.x.x" = the shipping app version, not a per-model counter.
+
+| Model | Shipped in | Now (HackEye-Models `models/`, tracked) | Was |
+|---|---|---|---|
+| Perception student | v26.4.2 | `Student-HackEye26.4.2-48-736.pt` + `-int8.mlpackage` | `models/Student-HackEye26.4-48-736*` |
+| Walking speed (steps) | v26.4.4 | `Steps-HackEye26.4.4.json` | `common/config/steps.json` |
+| Bird's-eye refiner | v26.4.5 | `BirdsEye-HackEye26.4.5-736.pt` | `models/BirdsEye-HackEye26.4-736.pt` |
+| Tracking head | v26.4.6 | `Tracks-HackEye26.4.6.pt` | `models/Tracks-HackEye26.4.pt` |
+| Decision head | v26.4.8 | `Decision-HackEye26.4.8.pt` (+ `-distilled`, `-replay`, `-report`) | `models/Decision-HackEye26.4*` |
+
+**What changed (HackEye):**
+- `tools/{student,birdseye,decision,position}` and the model tools of `tools/tracking` left the repo (now HackEye-Models `learned/`), with their tests.
+- Run-time code the Lab imports moved into the engine: `tools/birdseye/model.py` → `engine/birdseye/net.py` (BOUNDARIES: birdseye may import torch), `tools/decision/tuning.py` → `engine/decision/tuning.py`; new tests `tests/engine/birdseye/test_net.py`, `tests/engine/decision/test_tuning.py`, shared rows helper `tests/decision_rows.py`.
+- The v26.4.7 course evaluation scores rule logic, so it stays: `tools/course/` (`course_eval.py`, `course_eval.sh`, `course_fixtures.py`, plus helper copies of `track_eval.py` / `extract_obs.py`; keep in step with HackEye-Models `learned/tracking`).
+- Defaults `/models/...` → `/hackeye-models/<versioned name>` (`collision.json` `worldTracks.learnedWeights`, `decision.weights`; Lab student weights). Steps model: `HACKEYE_STEPS_MODEL`, default `/hackeye-models/Steps-HackEye26.4.4.json`, missing → rule.
+- Seg-model picker hides non-seg releases (`BirdsEye-`, `Tracks-`, `Decision-`, `Steps-`).
+- Decision Retrain imports `extract_rows` + tracking modules from `$HACKEYE_MODELS_REPO/learned/{decision,tracking}`; mount missing → 503 with a message. Output stays Lab-local.
+- Compose: `/hackeye-models-repo` mount + env for `lab` and `rnd` (and staging / check composes).
+- Data: `~/media/hackeye/{student,birdseye,tracking,decision}` → `~/media/hackeye-models/learned/<model>`. `reference/` (the Lab's library) and `cost/` (keyframe runs of the rule logic) stay.
+
+**HackEye-Models side** (branch `v26.4` from `lab26.1`): `learned/` with per-model `run.sh` (shared `common.sh`), tests (`learned/test.sh`), READMEs per model, copies of the plans (v26.4, .2, .4, .5, .6, .8, .9) and DECISIONS entries in `learned/docs/`. Training never overwrites a release: plain runs write into their run dir, `--release <path>` writes a release and refuses an existing file.
+
+**Verification.** 0 drift: a learned-arm re-run of Chest-0004 0-454 (`worldTracks.model` + `decision.model` learned) before (c2, old paths) and after (c3) gives identical `events.json` and `birdseye.npz`; `hazards.json` differs only in the weight path strings, `worldmap.npz` only in `ms` timings and NaN entries of `agreePrior`. HackEye unit suite in the Lab container and `tools/check.sh --full` pass; HackEye-Models `learned/test.sh` 64 passed (student 8, birdseye 16, decision 22, position 7, tracking 11); E2E 110/110 after the bump.
+
+**Known / possible issues:**
+1. **`Apple/` not touched.** `Apple/HackEyeBenchmarks` names `Student-HackEye26.4-48-736-int8` from HackEye `models/`; the package is now `HackEye-Models/models/Student-HackEye26.4.2-48-736-int8.mlpackage` (Xcode prompt in the mail).
+2. **Cross-repo coupling.** HackEye-Models tools depend on the HackEye engine API at a given commit; a breaking engine change needs `learned/test.sh` re-run. The course helper copies in `tools/course/` can drift from `learned/tracking`.
+3. **Student `.pt` (58 MB) is now tracked** in HackEye-Models, per that repo's rule (releases tracked); GitHub warns above 50 MB.
+4. **Student epochs:** the v26.4.9 plan says the release had 4 epochs; DECISIONS v26.4.2 and the run log say 8. The model README uses 8.

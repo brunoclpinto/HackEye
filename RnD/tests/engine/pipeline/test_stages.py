@@ -23,9 +23,9 @@ STAGES_A: list[str] = [
     "depthscale",
     "tracking_jump",
     "egostate",
+    "keyframe_propagate",
     "depthscale_report",
     "worldmap_step",
-    "tracking_coast",
 ]
 STAGE_FIELDS: list[str] = ["name", "reads", "writes", "config_section", "fn"]
 

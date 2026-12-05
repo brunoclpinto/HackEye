@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from lab import analysis, recordings, versioning
 from lab._forward import install
-from lab.api import collisions, config, display, issues, notes, rundata, runs, sounds, system, worldmap
+from lab.api import birdseye, collisions, config, decision, display, issues, notes, reference, references, rundata, runs, sounds, system, worldmap
 from lab.api import recordings as recordings_api
 from lab.api import reviews as reviews_api
 
@@ -79,6 +79,10 @@ for _router in (
     runs.router,
     collisions.router,
     worldmap.router,
+    birdseye.router,
+    decision.router,
+    reference.router,
+    references.router,
     rundata.router,
     sounds.router,
     display.router,
@@ -99,6 +103,7 @@ install(
         "_run": "lab.api.deps",
         "_wm_cache": "lab.api.worldmap",
         "_wm_lock": "lab.api.worldmap",
+        "_bs_cache": "lab.api.birdseye",
         "_hz_cache": "lab.api.rundata",
         "_hz_lock": "lab.api.rundata",
         "_grid_cache": "lab.api.rundata",

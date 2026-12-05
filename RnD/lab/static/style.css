@@ -315,3 +315,22 @@ button.link[hidden] { display: none; }
 .coll-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .coll-ovtag { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(120,200,255,0.18); border: 1px solid rgba(120,200,255,0.4); }
 .coll-ovtag[data-tag="objDist"] { background: rgba(255,200,80,0.18); border-color: rgba(255,200,80,0.5); }
+
+/* v26.4.0 Reference section */
+.reference .ref-bar { display: flex; gap: 8px; flex-wrap: wrap; }
+.reference .ref-table th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+.reference .ref-table td { white-space: nowrap; }
+.reference #refMsg.err { color: #ff6b6b; }
+.reference .ref-png img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 5px; cursor: zoom-in; }
+
+/* v26.4.1 References section */
+.reference .refs-table tr.clickable { cursor: pointer; }
+.reference .refs-table tr.sel td { background: var(--panel2); }
+.reference .refs-table .refs-review { white-space: normal; min-width: 280px; display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.reference .refs-ranges { width: 170px; } .reference .refs-note { width: 140px; }
+.reference .refs-review select, .reference .refs-review input, .reference .refs-save { min-height: 26px; font-size: 12px; padding: 1px 6px; }
+.ref-flag { font-size: 11px; padding: 0 7px; margin-right: 3px; border-radius: 8px; background: rgba(245,197,24,0.18); border: 1px solid rgba(245,197,24,0.5); }
+.ref-flag-gait { background: rgba(255,45,45,0.15); border-color: rgba(255,45,45,0.5); }
+.ref-flag-anchor { background: rgba(120,200,255,0.18); border-color: rgba(120,200,255,0.4); }
+.refs-status { font-size: 12px; color: var(--muted); } .refs-status.ok { color: #4ade80; } .refs-status.err { color: #ff6b6b; }
+#refsPng img { display: block; max-width: 100%; height: auto; margin-top: 8px; border: 1px solid var(--border); border-radius: 5px; }

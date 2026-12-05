@@ -24,6 +24,9 @@ Cross-implementation shared state for HackEye — currently **data, not code**.
   one place does not automatically apply to the other — treat `config/` as
   the source of truth to copy from, not yet a single source of truth
   enforced by the code.
+- **`docs/iphone-recording.md`** — the recording format the Lab needs from the iOS app (video, telemetry JSONL with
+  IMU + GPS + per-frame intrinsics, optional LiDAR depth file). Written by the Lab side for the Xcode Claude Code
+  session (2026-11-29); the iOS side implements it, the Lab side writes the importer.
 - **`fixtures/`** — empty. Meant to hold raw model-output tensors dumped from
   the Apple CLI plus their expected post-processing results, for the
   cross-implementation parity check described in `RnD/README.md`. Needs a Mac

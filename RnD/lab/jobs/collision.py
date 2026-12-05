@@ -71,6 +71,10 @@ def start_job(run_id: str, overrides: Any, label: str) -> dict[str, Any]:
             raise errors.CollisionError(409, f"A collision re-run is already running ({_job.run_id} {_job.cid})")
         if jq.analysis_active():
             raise errors.CollisionError(409, "An analysis is running; wait for it to finish")
+        from lab.jobs import reference as jref  # v26.4.0: never together with an offline-reference build
+
+        if jref.job_active():
+            raise errors.CollisionError(409, "A reference build is running; wait for it or cancel it")
         cid = cdocs.allocate(run_id)
         cdocs.collision_dir(run_id, cid).mkdir(parents=True, exist_ok=True)
         doc = {
@@ -110,6 +114,8 @@ def _run_job(job: Job, overrides: dict[str, Any], label: str) -> None:
             raise
         except Exception as exc:  # the collision result stands
             util._log(f"run {run_id}: worldmap refresh failed: {exc!r}")
+        else:
+            analysis.birdseye_phase(run_id, cid, job=job)  # v26.4.5: the refiner layer (no-op without weights)
         cdocs.update_doc(run_id, cid, status="done", progress=1.0, error=None)
     except errors._Cancelled:
         with cdocs._lock:

@@ -20,6 +20,8 @@ import { wire as wireTransport, seekTo, updateTime } from "../features/transport
 import { wire as wireSettings, fillMountSelect, ovDefaults } from "../features/settings/settings.js";
 import { wire as wireRuns, loadRun, labelResolutions, DEPTH_LABELS } from "../features/runs/runs.js";
 import { wire as wireCollisions, rerunCollision } from "../features/collisions/collisions.js";
+import { wire as wireReference } from "../features/reference/reference.js";
+import { wire as wireReferences } from "../features/references/references.js";
 
 const video = $("#video");
 
@@ -71,6 +73,8 @@ async function init() {
   wireSettings();
   wireRuns();
   wireCollisions();
+  wireReference();
+  wireReferences();
   if (isNarrow()) { $("#secSettings").open = false; $("#secRuns").open = false; }
   updateTime(0);
   api("/api/version", { quiet: true }).then((v) => {

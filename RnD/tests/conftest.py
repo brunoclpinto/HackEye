@@ -112,3 +112,34 @@ def pytest_configure(config):
                 d[path[-1]] = v
         return c
     collision.load_config = _cfg
+
+
+# v26.4.5: the bird's-eye refiner layer is built by the job phase when its weights exist; the tests never see the real weights
+# (the phase is a no-op without them). The refiner's own tests set the variable to a tiny model. A private MonkeyPatch (not the
+# `monkeypatch` fixture) so the fixture order of the tests that use that fixture themselves does not change.
+@pytest.fixture(autouse=True)
+def _no_birdseye_weights(tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HACKEYE_BIRDSEYE_WEIGHTS", str(tmp_path_factory.getbasetemp() / "no-birdseye-weights.pt"))
+    yield
+    mp.undo()
+
+
+# v26.4.6: ``worldTracks.model: learned`` reads the weights of ``HACKEYE_TRACKS_WEIGHTS`` (default /hackeye-models/Tracks-HackEye26.4.6.pt); the
+# tests never see the real weights (the head falls back to the rule filter without them). The learned head's own tests set the variable.
+@pytest.fixture(autouse=True)
+def _no_tracks_weights(tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HACKEYE_TRACKS_WEIGHTS", str(tmp_path_factory.getbasetemp() / "no-tracks-weights.pt"))
+    yield
+    mp.undo()
+
+
+# v26.4.8: ``decision.model: learned`` reads the weights of ``HACKEYE_DECISION_WEIGHTS`` (default /hackeye-models/Decision-HackEye26.4.8.pt); the
+# tests never see the real weights (the pass falls back to the rule decision without them). The head's own tests set the variable.
+@pytest.fixture(autouse=True)
+def _no_decision_weights(tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HACKEYE_DECISION_WEIGHTS", str(tmp_path_factory.getbasetemp() / "no-decision-weights.pt"))
+    yield
+    mp.undo()

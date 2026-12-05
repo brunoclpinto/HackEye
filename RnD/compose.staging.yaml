@@ -17,6 +17,7 @@ services:
       YOLO_CONFIG_DIR: /debug/lab/.ultralytics
       WANDB_MODE: disabled
       HACKEYE_LAB_DEFAULT_DEVICE: cpu
+      HACKEYE_MODELS_REPO: /hackeye-models-repo
     volumes:
       - .:/rnd
       - ${HACKEYE_MEDIA_HOST_DIR:-${MAIN_REPO:?run via tools/staging.sh}/../../media/hackeye}:/media:ro
@@ -24,3 +25,4 @@ services:
       - ../common:/common
       - ${MAIN_REPO}/../../models:/base-models:ro
       - ${MAIN_REPO}/../HackEye-Models/models:/hackeye-models:ro
+      - ${MAIN_REPO}/../HackEye-Models:/hackeye-models-repo:ro

@@ -31,6 +31,8 @@ RND = Path(__file__).resolve().parents[1]
 TOOLS = RND / "tools"
 # Flat test helpers (``worldtracks_fixtures``) are imported by name, as collision_score.py does; tests/ is not on sys.path by default.
 sys.path.insert(0, str(RND / "tests"))
+sys.path.insert(0, str(RND / "tools"))  # collision_score (read by tools/course/course_fixtures.py)
+sys.path.insert(0, str(RND / "tools" / "course"))  # track_eval, extract_obs (read by the course tools)
 sys.path.insert(0, str(RND / "src"))
 sys.path.insert(0, str(RND))
 
@@ -45,6 +47,17 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "worldmap": ("load_config",),
         "worldtracks_fixtures": ("NAMES", "FIXTURES"),
         "tests.replay": ("fixture_sensors",),
+    },
+    "course/course_eval.py": {
+        "engine.tracking": ("course",),
+        "track_eval": ("BANDS_M", "Labels", "SPLITS", "band_name", "lab_ego", "load_labels", "load_obs", "q"),
+    },
+    "course/course_fixtures.py": {
+        "collision_score": ("ALL_NAMES", "FIXTURES", "run_variant"),
+    },
+    "course/extract_obs.py": {},
+    "course/track_eval.py": {
+        "extract_obs": ("extract_doc",),
     },
     "depth_delta_calibration.py": {
         "collision": ("focal_px", "load_config", "resolve_class_ids", "resolve_settings", "walking_region"),
@@ -97,6 +110,18 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "worldmap": ("KIND_SURFACE", "UNKNOWN", "build", "class_kinds", "load_config"),
         "lab.analysis": ("run_dir",),
     },
+    "reference_report.py": {
+        "lab.stages.reference": ("build_reference",),
+    },
+    "reference_library.py": {
+        "engine": ("reference",),
+        "engine.egosignals": ("gpmf",),
+        "lab.recordings": ("sensors_for",),
+        "lab.stages": ("reference",),
+    },
+    "reference_score.py": {
+        "lab.stages": ("reference",),
+    },
     "worldmap_render.py": {
         "lab.analysis": ("LAB_DIR", "run_dir"),
         "segmentation": ("_CONFIG_DIR", "_load_mapping"),
@@ -108,7 +133,9 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
-TOOL_FILES = sorted(p.name for p in TOOLS.glob("*.py"))
+# v26.4.10: the learned-model tools (student, birdseye, tracking, decision, position) moved to HackEye-Models ``learned/``;
+# tools/course/ holds the course evaluation of v26.4.7 (a rule scorer), listed as "course/<file>".
+TOOL_FILES = sorted([p.name for p in TOOLS.glob("*.py")] + [f"course/{p.name}" for p in (TOOLS / "course").glob("*.py")])
 IMPORTABLE_TOOLS = [t for t in TOOL_FILES if t not in SCRIPTS_WITHOUT_MAIN]
 TRIPLES = [(tool, mod, name) for tool, reads in sorted(FACADE_READS.items()) for mod, names in reads.items() for name in names]
 
