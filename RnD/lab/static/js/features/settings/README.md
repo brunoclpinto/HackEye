@@ -1,6 +1,7 @@
 # features/settings
 
 The per-recording settings form (mount, body, lens, distance), its placeholders and the Config overrides (JSON text + dotted-key selects).
+v26.5.0: the fields whose value is the recording header's (`fromRecording` of the settings response) get a "from recording" tag until edited.
 
 Exports: `wire`, `fillMountSelect`, `ovDefaults` (used by `app/bootstrap.js`).
 

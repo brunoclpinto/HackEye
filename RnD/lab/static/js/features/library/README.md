@@ -4,6 +4,8 @@ The recordings list, proxy build, video attach, recording selection and the URL 
 
 Exports: `wire`, `readHash`, `refreshRecordings`, `selectRecording` (used by `app/bootstrap.js`).
 
+v26.5.0: each row also shows the device line (device, source, LiDAR yes/no; `util/recinfo.js`) and, for a part of a session, "part k of n" with prev / next links.
+
 **Bus handled:** `write-hash`, `refresh-recordings`, `select-recording`.
 **Bus emitted:** `set-busy`, `unload-run`, `label-resolutions`, `load-settings`, `load-runs`, `watch-active-run`, `sync-default-range`.
 **State read/written:** `S.recs`, `S.rec`, `S.run`, `S.pendingSeek`, `S.loadedVideoRec`, `S.rangeTouched`, `S.recPoll`, `S.runPoll`; `video`, `notesPanel`, `reviews`.

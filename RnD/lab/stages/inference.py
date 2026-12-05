@@ -16,6 +16,7 @@ import numpy as np
 
 from lab import recordings
 from lab.stages import collision as stage_collision
+from lab.stages import lidar as stage_lidar
 from lab.stages.frames import _FrameReader
 from lab.store import constants, runs, util
 from lab.store import requests as store_requests
@@ -244,4 +245,8 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         util._log(f"run {run_id}: collision pass failed: {exc!r}")
     if cdoc is not None:
         stage_collision._build_worldmap(run_id, cdoc["id"])
+    try:  # v26.5.0 W3: LiDAR depth score (an extra; nothing runs without a .lidar.bin)
+        stage_lidar.lidar_pass(run_id)
+    except Exception as exc:
+        util._log(f"run {run_id}: lidar score failed: {exc!r}")
     ctx.finish(status="done", progress=1.0)

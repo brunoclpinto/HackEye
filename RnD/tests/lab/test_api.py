@@ -74,6 +74,8 @@ ROUTES: list[tuple[str, list[str]]] = [
     ("/api/runs/{run_id}/frames/{index}/classes.png", ["GET"]),
     ("/api/runs/{run_id}/depth/{index}.png", ["GET"]),
     ("/api/runs/{run_id}/classes", ["GET"]),
+    ("/api/runs/{run_id}/lidar", ["GET"]),
+    ("/api/runs/{run_id}/lidar/{index}.png", ["GET"]),
     ("/api/sounds", ["GET"]),
     ("/api/sounds", ["PUT"]),
     ("/api/sounds", ["DELETE"]),

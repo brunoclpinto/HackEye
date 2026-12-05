@@ -139,7 +139,10 @@ def _settings_response(rec_id: str) -> dict[str, Any]:
         "useHorizon": rs.use_horizon,
         "objectDistanceEffective": groundfuse.resolved_mode(rs.object_distance, rs.use_horizon),  # v26.2.11
     }
-    return {**stored, "resolved": resolved}
+    # v26.5.0: the keys whose value is the one the recording's header gives (the form labels them "from recording")
+    # (only when there are any: a recording without a header, e.g. GoPro, answers exactly as before)
+    from_rec = recordings.settings_from_recording(rec_id, stored)
+    return {**stored, "resolved": resolved, **({"fromRecording": from_rec} if from_rec else {})}
 
 
 @router.get("/api/recordings/{rec_id}/settings")

@@ -118,7 +118,8 @@ def gps_at(s: dict[str, Any], t: float, cfg: dict[str, Any]) -> dict[str, Any] |
     return {
         "lat": round(float(s["gps"][k, 0]), 7) if has else None,
         "lon": round(float(s["gps"][k, 1]), 7) if has else None,
-        "speedMps": round(float(s["gps"][k, 3]), 2),
+        # v26.5.0: an iPhone fix without a valid speed is NaN in the sensors: None here (NaN is not JSON)
+        "speedMps": None if np.isnan(s["gps"][k, 3]) else round(float(s["gps"][k, 3]), 2),
         "dop": round(dop, 2),
         "fix": fix,
         "good": good,

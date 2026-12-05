@@ -7,10 +7,12 @@ hooks installed before any script runs:
   window.__acs     every AudioContext the page creates
   window.__osc     every oscillator the page starts: {f: frequency (Hz), when: start time of the audio clock}
 
-The test recordings (v26.1.14: the footage was renamed, 4928 / 4929 are gone) come from one place, with env overrides:
-  HACKEYE_E2E_RECORDING        a recording of at least 2 minutes with a proxy or room to build one (default Chest-center-0002;
-                               its 0-120 s hold two crosswalk crossings, 41-50 s and 62-65 s)
-  HACKEYE_E2E_SHORT_RECORDING  any short recording for the tests that only need a video to look at (default Chest-center-0005, 88 s)
+The test recordings come from one place, with env overrides (v26.5.0: the GoPro library was removed, the default is the iPhone
+recording of the HackEye app; its folder is <media>/Chest-left-iphone-0014/):
+  HACKEYE_E2E_RECORDING        a recording of at least 2 minutes with a proxy or room to build one (default Chest-left-iphone-0014, 15 min,
+                               4K HEVC; the GoPro default was Chest-center-0002, whose 0-120 s hold two crosswalk crossings)
+  HACKEYE_E2E_SHORT_RECORDING  any recording for the tests that only need a video to look at (default Chest-left-iphone-0014 too: the
+                               library holds one recording; the GoPro default was Chest-center-0005, 88 s)
 """
 import json
 import os
@@ -30,9 +32,11 @@ def scaled(timeout):
     return timeout * _SCALE
 
 
-LONG_REC = os.environ.get("HACKEYE_E2E_RECORDING", "Chest-center-0002")
-SHORT_REC = os.environ.get("HACKEYE_E2E_SHORT_RECORDING", "Chest-center-0005")
-DEFAULT_LONG_REC = "Chest-center-0002"
+DEFAULT_LONG_REC = "Chest-left-iphone-0014"
+DEFAULT_SHORT_REC = "Chest-left-iphone-0014"
+GOPRO_CROSSWALK_REC = "Chest-center-0002"  # the removed GoPro footage with two known crossings at ~41-50 s and ~62-65 s
+LONG_REC = os.environ.get("HACKEYE_E2E_RECORDING", DEFAULT_LONG_REC)
+SHORT_REC = os.environ.get("HACKEYE_E2E_SHORT_RECORDING", DEFAULT_SHORT_REC)
 
 # HACKEYE_E2E_DEVICE=cpu: the Lab's device select defaults to GPU (and sends it explicitly), so a CPU-only staging Lab needs it preselected.
 _DEVICE = os.environ.get("HACKEYE_E2E_DEVICE", "")

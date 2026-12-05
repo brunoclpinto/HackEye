@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from conftest import BASE, DEFAULT_LONG_REC, HOOKS, LONG_REC, SHORT_REC, annotations, api, audio_log, clock, collision_job, open_lab, seek, scaled
+from conftest import BASE, GOPRO_CROSSWALK_REC, HOOKS, LONG_REC, SHORT_REC, annotations, api, audio_log, clock, collision_job, open_lab, seek, scaled
 
 
 import os
@@ -43,6 +43,13 @@ def _session_run():
 def long_run_events():
     ev = api(f"/api/runs/{FULL_RUN}/events.json")["events"]
     return [e for e in ev if e["type"] == "speech"]
+
+
+def late_speech():
+    """Speech events after 10 s: the danger / final ones when the footage has them (the GoPro walk did), else any role (the iPhone
+    walk's first 2 min have a single danger phrase, at 3.5 s)."""
+    ev = [e for e in long_run_events() if e["t"] > 10]
+    return [e for e in ev if e["role"] in ("danger", "final")] or ev
 
 
 def first_gesture(page):
@@ -171,7 +178,7 @@ def test_slow_run_load_does_not_move_the_add_form_time(page, created_reviews):
 
 def test_autofill_is_quick_on_a_slow_link(page):
     """Issue 3. Over a slow link the 118 MB hazards.json used to be needed before auto-fill had any frame."""
-    ev = next(e for e in long_run_events() if e["role"] in ("danger", "final") and e["t"] > 10)
+    ev = next(iter(late_speech()))
     cdp = page.context.new_cdp_session(page)
     cdp.send("Network.enable")
     cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 20,
@@ -190,7 +197,7 @@ def test_autofill_is_quick_on_a_slow_link(page):
 # ---------------------------------------------------------------- auto-fill
 
 def test_autofill_on_long_run(page):
-    sp = [e for e in long_run_events() if e["role"] in ("danger", "final") and e["t"] > 10][:3]
+    sp = late_speech()[:3]
     assert sp
     open_lab(page, LONG_REC, run=FULL_RUN)
     for ev in sp:
@@ -561,7 +568,7 @@ def test_the_run_has_crosswalk_tones_that_alternate_in_and_out():
     assert all(e["frequencyHz"] == 330 for e in tones)
     eps = [e for e in ev if e["type"] == "beeps" and str(e.get("kind", "")).startswith("crosswalk-")]
     assert len(eps) == len(tones)
-    if LONG_REC == DEFAULT_LONG_REC:                          # the known footage: crossings at ~41-50 s and ~62-65 s
+    if LONG_REC == GOPRO_CROSSWALK_REC:                       # the known GoPro footage (removed 2026-12-05; kept for a restored library): crossings at ~41-50 s and ~62-65 s
         ins = [e["t"] for e in tones if e["kind"] == "crosswalk-in"]
         outs = [e["t"] for e in tones if e["kind"] == "crosswalk-out"]
         assert any(40 <= t <= 43 for t in ins) and any(49 <= t <= 52 for t in outs), (ins, outs)
@@ -640,7 +647,7 @@ def test_timeline_draws_beep_bars(page):
 
 # ---------------------------------------------------------------- 14.3 backend validation
 
-def test_beeps_annotation_validation(created_reviews):
+def test_beeps_annotation_validation(created_reviews, durations):
     base = f"/api/recordings/{SHORT_REC}/reviews"
 
     def post(body):
@@ -652,7 +659,7 @@ def test_beeps_annotation_validation(created_reviews):
     ok = post({"kind": "added", "type": "beeps", "t": 0.5, "tEnd": 2.0, "text": "beeps · e2e api", "role": "danger"})
     assert isinstance(ok, dict) and ok["type"] == "beeps" and ok["tEnd"] == 2.0
     created_reviews.append((SHORT_REC, ok["id"]))
-    for bad in ({"tEnd": None}, {"tEnd": 0.5}, {"tEnd": 0.2}, {"tEnd": 99}, {"type": "tone"}):
+    for bad in ({"tEnd": None}, {"tEnd": 0.5}, {"tEnd": 0.2}, {"tEnd": durations[SHORT_REC] + 50}, {"type": "tone"}):   # past the end
         body = {"kind": "added", "type": "beeps", "t": 0.5, "tEnd": 2.0, "text": "beeps · e2e bad", "role": "danger", **bad}
         assert "422" in str(post(body)), bad
     assert "422" in str(post({"kind": "added", "type": "speech", "t": 0.5, "tEnd": 2.0, "text": "x"}))
@@ -1529,7 +1536,7 @@ def test_portrait_left_run_window_overlay_and_label(page):
     ob, pb = page.locator("#orientSel").bounding_box(), page.locator("#profileSel").bounding_box()
     assert ob["y"] < pb["y"], "Orientation is above Resolution"
     assert page.eval_on_selector_all("#orientSel option", "os => os.map(o => o.value)") == ["landscape", "portrait"]
-    assert page.input_value("#orientSel") == "landscape" and page.input_value("#sideSel") == "center"   # from the name
+    assert page.input_value("#orientSel") == "landscape" and page.input_value("#sideSel") == before["cameraSide"]   # from the header / name
     known = {r["id"] for r in api("/api/runs")}
     run_id = None
     try:

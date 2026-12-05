@@ -94,6 +94,7 @@ LAB_DIR/
   runs/<runId>/motion.npz        ego-motion track at full source fps (§5)
   runs/<runId>/masks/<i>.png     overlay masks, i = 0..frameCount-1 (§5)
   runs/<runId>/depth.npz         metric depth maps 120×68, only for depth runs (§5)
+  runs/<runId>/lidar_score.json  v26.5.0, only when the recording has LiDAR and the run has depth (§8 GET /api/runs/{id}/lidar)
   runs/<runId>/collisions/<cid>/hazards.json | events.json | worldmap.npz | birdseye.npz (v26.4.5, optional) | collision.json
                                  one collision run `c<n>` of the analysis run (§5.1): collision output (§7.15), world map (§8.1), its settings / overrides / label
   reviews/<recId>.json           notification reviews / ground truth (§10)
@@ -113,6 +114,26 @@ LAB_DIR/
 
 ## 3. Recordings and proxy  (`lab/store/recordings.py`)
 
+**Folder recordings (v26.5.0, rule 4):** a recording may be a folder `<media>/<name>/` (or `<media>/iphone/<name>/`; a folder named `iphone`
+without a video of its own is a container) holding `<name>.<video>` + `<name>.telemetry.jsonl` [+ `<name>.lidar.bin`]; id = the folder name,
+one chapter. The telemetry header (first line; `K` of the first frame line) gives device, mount, lens, `segment`. A folder with several
+videos and none named like it is skipped; a telemetry file whose first line is no header counts as no telemetry (`source: "video"`).
+Loose files at the top level work as before (a `<stem>.telemetry.jsonl` beside one makes it an app recording). `source` is `meta` for
+`camera.deviceType == "metaGlasses"` / `-meta-<n>` names (VFR ~7 fps, analysed as CFR for now: known issue), `gopro` for GOPR / GP files.
+**Parts (rule 5):** parts of one Start..Stop share `segment.session`; each part is its own recording; `prevId` / `nextId` are the library
+ids of the neighbours (null when absent), `total` = the larger of the parts found and the highest part number, `partial` when the
+referenced previous part is not in the library.
+**Settings from the header (rule 3, `get_settings`):** `cameraLocation` / `cameraSide` / `userHeightM` from `mount`; `hfovDeg` = 2 atan(w / 2 fx) of
+the first frame's `K` (else the scaled `lensCalibration`, else `camera.fieldOfViewDeg` of a landscape file) and `projection` rectilinear
+(iPhone); `orientation` portrait for a native portrait file. A stored null (hfov, user height, location) or projection `auto` means "not
+chosen" and the header value shows; any other stored value wins. `GET .../settings` adds `fromRecording: [keys]` (only when non-empty) =
+keys whose value equals the header's; the form labels them "from recording". `profiles.camera_window`: a source with w < h is always the
+full frame (no 9:16 crop in portrait orientation).
+**Sensors:** `sensors_for` dispatches on `source`: `iphone` / `meta` -> `engine.egosignals.iphone.extract(telemetry)` (cache key = telemetry
+path, size, mtime and the extractor's mtime), else GPMF. Non-array extras (`source`, `imu`, `lens`, ...) are cached as one JSON string.
+The collision stage records rule 1 in `collision.json` `resolved.egoSources` ({source, body: "host", tilt: "host" | "image"}) for a
+sensors dict with `imu.host`; GoPro adds nothing.
+
 **GoPro chapter grouping:** `GOPRnnnn.MP4` is chapter 1 of recording `nnnn`, and `GPccnnnn.MP4` is chapter `cc+1`
 (`GP01` → 2, `GP02` → 3, …). Any other video file in `/media` is its own single-chapter recording with `id = file stem`.
 Chapters play back-to-back as one continuous timeline. Unreadable files are skipped (logged). Recordings are sorted by id.
@@ -127,7 +148,15 @@ Chapters play back-to-back as one continuous timeline. Unreadable files are skip
   "width": 3840, "height": 2160, "fps": 23.976,      // of the first chapter
   "inputSizes": {"544p": [960, 544], "576p": [1024, 576], ...},   // model input [w, h] per offered resolution (§ run request); options that would upscale are omitted
   "inputSizesPortrait": {"544p": [544, 960], ...},                // the same for the portrait window (§5 Orientation)
-  "nameHints": {"cameraLocation": "chest", "cameraSide": "center"},  // from a name <Location>-<side>-<nnnn>, else {}
+  "nameHints": {"cameraLocation": "chest", "cameraSide": "center"},  // from a name <Location>-<side>-<nnnn> (or -iphone- / -meta-<nnnn>), else {}
+  // v26.5.0 (every recording has these keys; null / {} when not applicable):
+  "source": "gopro",                 // "iphone" | "meta" (a HackEye app recording: telemetry header) | "gopro" | "video"
+  "device": null,                    // header device.marketing (or model), e.g. "iPhone 12 Pro Max"
+  "telemetry": null, "lidar": null,  // paths of <name>.telemetry.jsonl / <name>.lidar.bin; lidar null when absent or header lidar.enabled false
+  "startUtc": null,                  // header start.utc
+  "orientationNative": "landscape",  // "portrait" when height > width (the file is upright as the phone was held)
+  "segment": null,                   // header segment + links: {"session","part","previous","count","total","prevId","nextId","partial"}
+  "headerDefaults": {},              // the settings the header fixes: cameraLocation, cameraSide, userHeightM, hfovDeg, projection, orientation
   "proxy": {"status": "missing|building|ready|error", "progress": 0.0, "error": null}
 }
 ```
@@ -683,6 +712,8 @@ Endpoints are plain `def` (threadpool). JSON responses are gzip-compressed (`min
 | `GET /api/runs/{runId}/frames/{i}/mask.png` | | the mask PNG (`Cache-Control: max-age=86400`); fallback only |
 | `GET /api/runs/{runId}/frames/{i}/classes.png` | | 8-bit grayscale PNG of `grids[i]` (positional, frame-aligned class ids), `Cache-Control: max-age=86400`; 404 unknown frame, 409 run not done. `grids.npz` cached for 2 runs, keyed by mtime |
 | `GET /api/runs/{runId}/depth/{i}.png` | | 8-bit RGB PNG of `depth.npz[i]` (120×68): turbo colormap on log depth, **near = warm (red)** — relative depth normalised per frame between its 2nd and 98th percentile, metric depth over 0.5–30 m; `Cache-Control: max-age=86400`; 404 when the run has no depth or `i` is out of range |
+| `GET /api/runs/{runId}/lidar` | | v26.5.0 (LiDAR is optional, rule 2): `runs/<id>/lidar_score.json` or JSON `null` (recording without LiDAR, run without depth, not scored). `{version, recording, runId, depthKind, units, aligned (`per-frame-median` for relative depth, else null), frames, matched (frames with a LiDAR frame within 70 ms of video time), lidarFrames, bands: [{lo, hi, n, coverage, medAbsRel, biasRel, biasM}] for 0-1, 1-2, 2-3, 3-5, 5-8 m, near (the 0-5 m pool), basis (`raw`: bands / near are the stored `depth.npz`), scaled: {bands, near, frames, collision} or null}`. `scaled` is the same score with each frame's depth multiplied by that frame's `ego.depthScale` of the run's newest collision run (`hazards.json`; frames with a null scale are skipped; null for relative depth or without a collision run) = the depth the logic uses. The run's depth (`range` kind converted to z with the collision's resolved `hfovDeg`) is compared with the LiDAR depth resampled to the 120×68 grid by area (scaling alone, spec section 5) of the nearest LiDAR frame; `n` = LiDAR cells in the band, `coverage` = share of them with run depth (NaN outside a portrait window lowers it), `medAbsRel` = median abs((run - lidar) / lidar), `biasRel` / `biasM` = signed medians. Written after the world map by `lab.stages.lidar.lidar_pass`; `run.json` `lidar`: null without LiDAR, `{overlay: true, score: {relErr, bias, coverage, matched, basis} or null}` with (the numbers are the `scaled` ones when present, `basis` `scaled`, else `raw`); the run-panel line says "(as used)" for scaled. |
+| `GET /api/runs/{runId}/lidar/{i}.png` | | RGBA PNG of the LiDAR frame nearest to analysed frame `i` (native size, upright; turbo log scale 0.5-30 m like the depth layer, no measurement transparent); 404 without LiDAR or when no LiDAR frame is within 70 ms |
 | `GET /api/runs/{runId}/classes` | | `{mapping, classes: [{id, name, level}], levels: [{level, label, color, opacity}]}` from the safety mapping matching the run's `classNames` (`segmentation.find_mapping`, no GPU); default opacity 0 for level 0, else 1; 404 if no `classNames` or no mapping matches |
 | `POST /api/runs/{runId}/worldmap` | `collision` optional | v26.2 step 1 spike (§8.1): builds `worldmap.npz` of that collision run (its stored overrides re-applied) from the stored files (since v26.2.6 the analysis job already builds it after the collision pass; the endpoint stays for re-builds), synchronously, pure numpy (never the GPU queue); `{"version", "elapsedSeconds", "frames", "msMean", "msP95", "worldmap": "/api/runs/<id>/worldmap?collision=<cid>"}`; 404 without `grids.npz` / `hazards.json`; 409 run not done |
 | `GET /api/runs/{runId}/worldmap` | `collision` optional | `{"exists": false}` or `{"exists": true, "collision": "<cid>", "frames", "cellM", "origin": [col, row], "width", "height", "msMean", "msP95", "builtAt"}` (v26.2.7: `builtAt` = `worldmap.npz` mtime in ns, as a string) |

@@ -1,0 +1,24 @@
+// node tests of util/recinfo.js (v26.5.0): the device line, the part chain and the "from recording" keys.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { deviceLine, partInfo, fromRecordingKeys } from "../../lab/static/js/util/recinfo.js";
+
+test("deviceLine", () => {
+  assert.equal(deviceLine({ device: "iPhone 12 Pro Max", source: "iphone", lidar: "/m/x.lidar.bin" }), "iPhone 12 Pro Max · iPhone · LiDAR yes");
+  assert.equal(deviceLine({ device: "iPhone 12", source: "iphone", lidar: null }), "iPhone 12 · iPhone · LiDAR no");
+  assert.equal(deviceLine({ source: "gopro" }), "GoPro");
+  assert.equal(deviceLine({ source: "meta", lidar: null }), "Meta glasses · LiDAR no");
+  assert.equal(deviceLine({}), "video file");
+});
+
+test("partInfo", () => {
+  assert.equal(partInfo({ segment: null }), null);
+  assert.deepEqual(partInfo({ segment: { part: 2, total: 3, prevId: "a", nextId: "c", partial: false } }), { text: "part 2 of 3", prevId: "a", nextId: "c", partial: false });
+  assert.equal(partInfo({ segment: { part: 2, total: 2, prevId: null, partial: true } }).text, "part 2 of 2 (earlier parts not in the library)");
+});
+
+test("fromRecordingKeys", () => {
+  assert.deepEqual([...fromRecordingKeys({ fromRecording: ["hfovDeg"] })], ["hfovDeg"]);
+  assert.equal(fromRecordingKeys({}).size, 0);
+  assert.equal(fromRecordingKeys(null).size, 0);
+});

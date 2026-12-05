@@ -2018,3 +2018,64 @@ Head-center-0001 has no true real-course episode (0 frames): I and W 0.34 false 
 2. **Cross-repo coupling.** HackEye-Models tools depend on the HackEye engine API at a given commit; a breaking engine change needs `learned/test.sh` re-run. The course helper copies in `tools/course/` can drift from `learned/tracking`.
 3. **Student `.pt` (58 MB) is now tracked** in HackEye-Models, per that repo's rule (releases tracked); GitHub warns above 50 MB.
 4. **Student epochs:** the v26.4.9 plan says the release had 4 epochs; DECISIONS v26.4.2 and the run log say 8. The model README uses 8.
+
+## v26.5.0 — the Lab on iPhone footage: host IMU, lens from K, optional LiDAR (plan [`plans/v26.5.0.md`](plans/v26.5.0.md); 2026-12-05; branch `v26.5`; collision v26.2.14, worldmap unchanged, 0 drift on GoPro)
+**Prompt.** User, 2026-12-05: production runs on mobile devices (iOS and Android), with the iPhone 12 Pro Max as the device for now. "from this point onward mobile device IMU is a given, even if an external device is being used and supplies its own IMU, the IMU from the mobile device hosting the app will always be present and taken into consideration." "take into account that lidar may not be present". "first order of business is adapting hackeye lab to the new footage + sensors." The GoPro library was removed from `~/media/hackeye` by the user; the first real recording is `Chest-left-iphone-0014`:
+- 15 min, 3840x2160 HEVC at 30 fps, landscapeLeft, chest, left side;
+- 27,219 frames, 0 drops;
+- IMU at 100 Hz, 906 GPS fixes;
+- 12,767 LiDAR frames at 320x180.
+
+The recordings come from the iOS app's Capture feed (`Apple/` v26.1.1, now in `main`).
+
+**Decisions (current rules, in `lab/CONTRACTS.md`):**
+1. **The host IMU is always there.** Body signals (cadence, stationary, heading, walking speed) come from the phone hosting the app. Camera tilt comes from the camera's own IMU when it has one, from the host when the phone is the camera, and otherwise from the image. `collision.json` `resolved.egoSources` records which; GoPro runs add nothing.
+2. **LiDAR is optional.** It is an extra (score, overlay); a run without LiDAR has `lidar: null`.
+3. **The lens comes from the recording.** `hfovDeg` comes from the first frame's `K` (68.9° on the iPhone 12 Pro Max wide), with fallbacks to `lensCalibration` and then `fieldOfViewDeg`; the projection is rectilinear. Manual settings still override.
+4. **Folder recordings:** `<media>/<name>/` or `<media>/iphone/<name>/`. Loose files keep the old layout.
+5. **Parts:** a recording split at an orientation change is a chain of Lab recordings (`segment`), shown as "part k of n" with prev / next links. No stitching yet.
+
+**Implementation:**
+- **`engine.egosignals.iphone`** (W1): telemetry reader. `extract` returns the GPMF keys in video time.
+  - Raw accel is `-(acc + grav)·g`, mapped per orientation into the GoPro channel order (up, right, back): portrait (y, x, z), portraitUpsideDown (-y, -x, z), landscapeLeft (x, -y, z), landscapeRight (-x, y, z).
+  - `gyro_bias_corrected`: CoreMotion has already removed the gyro bias, so `heading_series` skips `estimate_bias` (source "device"). Before this, the Lab's own bias removal injected 17° per 60 s.
+- **`engine.egosignals.lidar`:** `HELIDAR1` reader with lazy offset reads and nearest-frame lookup by video time (within 70 ms).
+- **Lab** (W2):
+  - folder discovery, recording extras (`source`, `device`, `telemetry`, `lidar`, `segment`, `headerDefaults`), settings defaults from the header with a "from recording" tag;
+  - `sensors_for` dispatch and cache (extras kept as JSON);
+  - a native portrait file is always the full frame (`profiles.camera_window`);
+  - `gps_at` gives NaN speed as `null` (it broke `hazards.json`);
+  - E2E runs on `Chest-left-iphone-0014`.
+- **LiDAR stage** (W3): `runs/<id>/lidar_score.json` scores the raw `depth.npz` (`basis: raw`) and the depth as the collision pass uses it (`scaled`: × per-frame `ego.depthScale` of the newest collision run). Also `GET /api/runs/<id>/lidar`, a run-panel line, and a "LiDAR" overlay layer (off by default).
+- **`tools/iphone_check.py`:** the importer gates on a real recording.
+
+**Verification** (`Chest-left-iphone-0014`):
+- **Importer gates:**
+
+  | gate | result |
+  |---|---|
+  | (a) accel vs CoreMotion gravity | 2.94° median |
+  | (b) 60 s heading change vs CoreMotion | 5.74° median, target 5, **missed**; whole walk −119.5 vs −119.5° |
+  | (b2) heading vs GPS course | 10.5° median (information) |
+  | (c) cadence in band | 95.4% of moving time, 1.86 Hz median |
+  | (d) chest pitch within ±25° | 99.2% (−7.4° median) |
+  | (e) LiDAR | 4.96 m median centre depth; every frame within 70 ms |
+
+- **Gate Lab run `2502efafebe6`** (0–450 s, 6 fps, 736p, M-1280 + DA2 metric):
+  - 2,700 frames in 10.4 min;
+  - hfov 68.9° rectilinear; egoSources host / host; heading and cadence from the IMU;
+  - cadence 1.89 Hz, speed 1.31 m/s vs GPS 1.23;
+  - 70 speech lines and beeps in 450 s;
+  - LiDAR matched on all 2,700 frames.
+- **First measured depth check.** Raw DA2 metric reads 1.86× the LiDAR (0–5 m bias +2.9 m). The gait / ground-plane depth scale (0.518) brings it to 9% median error at 0–5 m (bias −3%; 7–9% from 2 to 8 m). So the body-based calibration holds on a new camera. Below 2 m the scaled depth still reads 0.7–1.0 m too far (DA2 compresses the near range).
+- 0 drift on the GoPro corpus (`test_equivalence_quick`, review fixtures). Unit suite, `tools/check.sh` and E2E: see the commit.
+
+**Known / possible issues:**
+1. **Heading over 60 s:** gyro heading vs CoreMotion is 5.74° median (p90 16°), against GPS course 10.5°. The phone's fused attitude (CoreMotion, Android rotation vector) could be the heading source on mobile (v26.5 analysis).
+2. **External cameras:** the tilt label says "image", but the engine still takes pitch / roll from the host IMU's gravity (one sensor stream). That's wrong for Meta glasses or a head camera with the phone on the body. No such footage yet.
+3. **Rules tuned on a 118° fisheye:** side limits, reach and the step thresholds were tuned on GoPro HERO5 footage; on a 69° rectilinear lens the field is narrower and the items are larger. Unreviewed on iPhone.
+4. **Near range below 2 m:** the scaled DA2 depth is +0.7 to +1.0 m too far. LiDAR could anchor it where present (v26.5.x).
+5. **Student depth:** `kind=range` assumes an equidistant lens; on a rectilinear iPhone, the student's `range_to_z` is approximate.
+6. **Meta glasses:** VFR (about 7 fps) is analysed as CFR; no K and no LiDAR. Portrait recordings without `K` get no hfov default.
+7. **E2E:** the iPhone recording has few danger phrases in its first 120 s, so the E2E speech tests fall back to any speech event. The GoPro crosswalk assertions are guarded (`GOPRO_CROSSWALK_REC`).
+8. **GoPro media is gone:** the GoPro media tests skip, and the GoPro review fixtures still run (they are self-contained).

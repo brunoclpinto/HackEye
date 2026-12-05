@@ -5,8 +5,8 @@
 #   RnD/tests/e2e/run.sh -k audio -x     # extra args go to pytest
 #   LAB_URL=http://127.0.0.1:8765 PW_TAG=v1.63.0-noble RnD/tests/e2e/run.sh
 #
-# Needs the `lab` compose service running. The test recordings default to Chest-center-0002 (>= 2 min) and Chest-center-0005
-# (short); override with HACKEYE_E2E_RECORDING / HACKEYE_E2E_SHORT_RECORDING (missing proxies are built first).
+# Needs the `lab` compose service running. The test recordings default (v26.5.0) to the iPhone recording Chest-left-iphone-0014
+# (>= 2 min, long and short; the GoPro library was removed); override with HACKEYE_E2E_RECORDING / HACKEYE_E2E_SHORT_RECORDING (missing proxies are built first).
 # The session analyses the first 120 s of the long one itself and deletes that run's directory afterwards. The Playwright image is
 # ~3.5 GB; pull it once with
 #   docker pull mcr.microsoft.com/playwright/python:v1.63.0-noble

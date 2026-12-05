@@ -12,6 +12,7 @@
   <h1>HackEye Lab</h1>
   <span id="verBadge" class="muted ver"></span>
   <span id="runBadge" class="muted"></span>
+  <span id="lidarLine" class="muted" hidden></span>
 </header>
 
 <div class="layout">
@@ -159,6 +160,7 @@
         <label class="inline"><input type="checkbox" id="maskChk" checked> Mask</label>
         <label class="inline">Opacity <input id="maskOpacity" type="range" min="0" max="1" step="0.05" value="0.45"></label>
         <label class="inline" title="Depth map of the run (only for runs analysed with a depth model)"><input type="checkbox" id="depthChk" disabled> Depth</label>
+        <label class="inline" title="LiDAR depth of the recording at the nearest frame (only for recordings with a .lidar.bin)"><input type="checkbox" id="lidarChk" disabled> LiDAR</label>
         <label class="inline"><input type="checkbox" id="regionChk" checked> Region</label>
         <label class="inline"><input type="checkbox" id="laneChk" checked> Lane</label>
         <label class="inline"><input type="checkbox" id="horizonChk"> Horizon</label>

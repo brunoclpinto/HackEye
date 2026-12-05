@@ -787,3 +787,17 @@ def test_auto_stationary() -> None:
 
 def test_sensor_heading_mutation() -> None:
     check(sc_heading(_ser()), LITS["heading"])
+
+
+def test_gps_at_reports_an_invalid_speed_as_none_not_nan() -> None:
+    """v26.5.0: an iPhone fix with a negative CoreLocation speed is NaN in the sensors; the ego block must stay JSON."""
+    from engine.egosignals import series as f
+
+    s = {
+        "gps_t": np.array([0.0, 1.0]),
+        "gps": np.array([[41.0, -8.0, 10.0, np.nan, np.nan], [41.0, -8.0, 10.0, 1.5, 1.5]]),
+        "gps_fix": np.array([3, 3]),
+        "gps_dop": np.array([1.0, 1.0]),
+    }
+    assert f.gps_at(s, 0.0, {})["speedMps"] is None  # type: ignore[index]
+    assert f.gps_at(s, 1.0, {})["speedMps"] == 1.5  # type: ignore[index]

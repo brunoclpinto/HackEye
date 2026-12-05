@@ -17,6 +17,22 @@ from lab.stages import worldmap as stage_worldmap
 from lab.store import constants, runs, util
 
 
+def ego_sources(sens: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Rule 1 (v26.5.0): which device each ego signal comes from. None for a sensors dict without the ``imu``
+    marker (GoPro GPMF: the camera's own IMU feeds everything, as before, and nothing is added to the output).
+
+    A dict with ``imu.host`` has the phone's IMU: body signals (cadence, stationary, heading / yaw, walking speed)
+    come from the host; pitch / roll / horizon come from the camera IMU when the dict has one that is not the host
+    (``imu.camera`` is a name other than ``"host"``), from the host when the phone is the camera (``imu.camera ==
+    "host"``), else from the image. The sensors dict is one set of arrays (the host's) in v26.5.0: a separate
+    camera IMU stream (an external camera) is a later version, so for it the tilt falls back to the image."""
+    imu = (sens or {}).get("imu")
+    if not isinstance(imu, dict) or not imu.get("host"):
+        return None
+    tilt = "host" if imu.get("camera") == "host" else "image"
+    return {"source": (sens or {}).get("source"), "body": "host", "tilt": tilt}
+
+
 def _build_worldmap(run_id: str, cid: str) -> None:
     """v26.2.6: the world map is built with the run, after the collision pass. A failure is logged; the run is done."""
     try:
@@ -122,6 +138,7 @@ def collision_pass(
         )  # v26.2.11: GoPro telemetry (None: no gpmd stream = v26.2.10 behaviour)
         if sens is not None:
             extra["sensors"] = sens
+        routes = ego_sources(sens)  # rule 1: host IMU for the body signals; None for GoPro (output unchanged)
         if job is not None:  # only a job reports (a synchronous pass calls exactly as before)
             extra["progress"] = lambda i, n: job.report(0.4 * i / max(n, 1))
         from lab import sounds as lab_sounds  # the Lab-wide sound profile (v26.1.16): the tone intervals
@@ -155,6 +172,7 @@ def collision_pass(
                 **hazards.get("settings", {}),
                 "distanceSource": hazards.get("distanceSource"),
                 "projection": hazards.get("projection"),
+                **({"egoSources": routes} if routes else {}),
             },
             "overrides": overrides,
             "label": "",

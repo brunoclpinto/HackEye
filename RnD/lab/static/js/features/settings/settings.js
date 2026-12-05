@@ -4,6 +4,7 @@ import { markDefault } from "../../util/ui.js";
 import { api } from "../../api.js";
 import { on, emit } from "../../bus.js";
 import { S } from "../../state.js";
+import { fromRecordingKeys } from "../../util/recinfo.js";
 
 export function fillMountSelect() {
   const sel = $("#mountSel");
@@ -67,6 +68,26 @@ function applySettingsToForm() {
   $("#horizonSel").value = String(s.useHorizon ?? true);
   syncObjDist();
   updateSettingPlaceholders();
+  markFromRecording(s);
+}
+
+/** v26.5.0: "from recording" next to the fields whose value is the one the recording's header gives. */
+const FROM_REC_FIELDS = { userHeightM: "#userHeightInput", cameraSide: "#sideSel", cameraLocation: "#locSel", hfovDeg: "#hfovInput", projection: "#projSel", orientation: "#orientSel" };
+function markFromRecording(s) {
+  const keys = fromRecordingKeys(s);
+  for (const [key, sel] of Object.entries(FROM_REC_FIELDS)) {
+    const label = $(sel)?.closest("label");
+    if (!label) continue;
+    let tag = label.querySelector(".from-rec");
+    if (!keys.has(key)) { tag?.remove(); continue; }
+    if (!tag) {
+      tag = document.createElement("span");
+      tag.className = "from-rec hint";
+      tag.textContent = " from recording";
+      tag.title = "The value in this recording's header (mount, lens K, orientation). Change it to override.";
+      label.append(tag);
+    }
+  }
 }
 /** v26.2.11: ground-contact / ground+depth need the horizon: with it off they are greyed out (hint shown) and a selected one falls back to depth. */
 function syncObjDist() {
@@ -135,6 +156,7 @@ function allOverrides() {
 }
 
 export function wire() {
+  for (const sel of Object.values(FROM_REC_FIELDS)) $(sel)?.addEventListener("input", () => $(sel).closest("label")?.querySelector(".from-rec")?.remove());
   on("load-settings", loadSettings);
   on("put-settings", putSettings);
   on("all-overrides", allOverrides);

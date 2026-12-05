@@ -98,7 +98,10 @@ def heading_series(
     """Heading in degrees at ``times`` (0 at the first time; + = right turn, same sign as the flow heading) and an info
     dict {"biasDegPerS", "biasSource"}."""
     gt, rate = yaw_rate(s, cfg)
-    bias, src = estimate_bias(gt, rate, stat_t, stat, cfg)
+    if "gyro_bias_corrected" in s and bool(np.asarray(s["gyro_bias_corrected"])):
+        bias, src = np.zeros_like(rate), "device"  # the device already removed the gyro bias (CoreMotion, v26.5.0)
+    else:
+        bias, src = estimate_bias(gt, rate, stat_t, stat, cfg)
     dt = np.diff(gt, prepend=gt[0])
     dt[0] = 0.0
     cum = np.degrees(np.cumsum((rate - bias) * dt))
@@ -182,6 +185,8 @@ def crop(s: dict[str, Any], t0: float, t1: float) -> dict[str, Any]:
         for k in keys:
             if k in s:
                 out[k] = s[k][m]
+    if "gyro_bias_corrected" in s:
+        out["gyro_bias_corrected"] = s["gyro_bias_corrected"]
     return out
 
 

@@ -1,0 +1,28 @@
+// Pure helpers of the library list (v26.5.0): what a recording says about its device, source, LiDAR and part of a session.
+
+const SOURCE_LABEL = { iphone: "iPhone", meta: "Meta glasses", gopro: "GoPro", video: "video file" };
+
+/** "iPhone 12 Pro Max · iPhone · LiDAR yes" (device only when the header names one; no LiDAR note for GoPro / plain video). */
+export function deviceLine(r) {
+  const parts = [];
+  if (r.device) parts.push(r.device);
+  parts.push(SOURCE_LABEL[r.source] ?? r.source ?? "video file");
+  if (r.source === "iphone" || r.source === "meta") parts.push(`LiDAR ${r.lidar ? "yes" : "no"}`);
+  return parts.join(" · ");
+}
+
+/** The part chain of a recording: {text: "part 2 of 3", prevId, nextId, partial} or null when it is not a part of a session. */
+export function partInfo(r) {
+  const seg = r.segment;
+  if (!seg || !seg.part) return null;
+  const total = seg.total ?? seg.count ?? seg.part;
+  return {
+    text: `part ${seg.part} of ${total}${seg.partial ? " (earlier parts not in the library)" : ""}`,
+    prevId: seg.prevId ?? null,
+    nextId: seg.nextId ?? null,
+    partial: !!seg.partial,
+  };
+}
+
+/** The settings keys the header gave, as a Set (the form shows "from recording" next to them). */
+export const fromRecordingKeys = (s) => new Set(Array.isArray(s?.fromRecording) ? s.fromRecording : []);

@@ -333,8 +333,17 @@ def test_hover_on_a_video_item_shows_its_tooltip_and_click_selects_it_on_video_a
 
 
 def box_empty(page):
-    """A point of the video that no item covers: the top-left corner of the image."""
+    """A point of the video that no item covers: the first of a few image corners / edges whose hover shows no item tooltip
+    (the top-left corner is covered by a wall outline in the iPhone footage)."""
     b = page.evaluate(BOX, "#overlay")
+    pts = [(3, 3), (b["w"] - 4, 3), (3, b["h"] - 4), (b["w"] - 4, b["h"] - 4), (b["w"] / 2, 3), (b["w"] / 2, b["h"] - 4)]
+    for dx, dy in pts:
+        x, y = b["l"] + dx, b["t"] + dy
+        page.mouse.move(x - 2, y - 2)
+        page.mouse.move(x, y)
+        page.wait_for_timeout(150)
+        if page.is_hidden("#itemTip"):
+            return x, y
     return b["l"] + 3, b["t"] + 3
 
 

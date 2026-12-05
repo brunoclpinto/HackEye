@@ -12,8 +12,10 @@ export class Overlay {
     this.video = video;
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
-    this.layers = { mask: true, region: true, lane: true, horizon: false, hazards: true, showAll: false, depth: false };
+    this.layers = { mask: true, region: true, lane: true, horizon: false, hazards: true, showAll: false, depth: false, lidar: false };
     this.hasDepth = false;    // the loaded run has depth maps (set by app)
+    this.hasLidar = false;    // the run's recording has LiDAR (v26.5.0; set by runs.js)
+    this.lcache = new Map();  // key -> {img, ready, failed}: lidar/<i>.png
     this.outlines = true;     // item shapes: true = mask-edge outlines (when present), false = bounding boxes
     this.hudEl = null;        // set by app: element receiving the HUD lines
     this.maskOpacity = 0.45;
@@ -104,6 +106,7 @@ export class Overlay {
     this.cache.clear();
     this.ccache.clear();
     this.dcache.clear();
+    this.lcache.clear();
     this.style = null;
     this.styleState = run ? "pending" : "png";
     this.lastK = -2;
@@ -176,6 +179,7 @@ export class Overlay {
     this.curFrame = f;
 
     if (this.layers.depth && this.hasDepth) this.drawDepth(k);
+    if (this.layers.lidar && this.hasLidar) this.drawLidar(k);
     if (this.layers.mask) this.drawMask(k, t);
     if (this.layers.lane && f.lane?.length) this.drawLane(f.lane);
     if (this.layers.region && f.region?.rows?.length) this.drawRegion(f.region);
@@ -338,6 +342,27 @@ export class Overlay {
       if (d?.ready) {
         this.ctx.save();
         this.ctx.globalAlpha = 0.5;
+        this.ctx.drawImage(d.img, 0, 0, this.cw, this.ch);
+        this.ctx.restore();
+        return;
+      }
+    }
+  }
+
+  /** v26.5.0: LiDAR depth of the recording at the frame nearest to analysed frame k (transparent where it did not measure); same rules as drawDepth. */
+  drawLidar(k) {
+    const key = this.key(k);
+    const fresh = !this.lcache.has(key);
+    const e = this.lru(this.lcache, key, () => ({ img: null, ready: false }));
+    if (fresh) {
+      this.loadImage(e, k, `/api/runs/${this.run.id}/lidar/${this.frames[k].index}.png`);
+      e.img.onerror = () => { e.failed = true; };
+    }
+    for (let j = k; j >= 0 && this.frames[k].t - this.frames[j].t <= STALE_MASK_S; j--) {
+      const d = this.lcache.get(this.key(j));
+      if (d?.ready) {
+        this.ctx.save();
+        this.ctx.globalAlpha = 0.6;
         this.ctx.drawImage(d.img, 0, 0, this.cw, this.ch);
         this.ctx.restore();
         return;

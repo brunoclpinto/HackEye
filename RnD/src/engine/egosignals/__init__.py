@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from engine.egosignals import iphone, lidar
 from engine.egosignals.cadence import (
     CORROBORATED_RATIO_FRAC,
     estimate_cadence,
@@ -31,6 +32,7 @@ from engine.egosignals.imu import (
     wrap_deg,
     yaw_rate,
 )
+from engine.egosignals.lidar import LidarReader
 from engine.egosignals.series import (
     IMU_STATIONARY_DEFAULT,
     auto_stationary,
@@ -44,6 +46,7 @@ from engine.egosignals.series import (
 __all__ = [
     "CORROBORATED_RATIO_FRAC",
     "IMU_STATIONARY_DEFAULT",
+    "LidarReader",
     "auto_stationary",
     "build",
     "concat",
@@ -63,6 +66,8 @@ __all__ = [
     "heading_series",
     "hilights",
     "hold_last",
+    "iphone",
+    "lidar",
     "load",
     "motion_energy",
     "motion_series",

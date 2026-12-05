@@ -57,3 +57,14 @@ test("isActive: queued or running", () => {
   assert.deepEqual(isActive({ status: "cancelled" }), false);
   assert.deepEqual(isActive({}), false);
 });
+
+test("lidarLine: the run panel line of the LiDAR score (v26.5.0 W3)", async () => {
+  const { lidarLine } = await import("../../lab/static/js/features/runs/runs.js");
+  assert.equal(lidarLine(null), null);
+  assert.equal(lidarLine({ near: { medAbsRel: null } }), null);
+  assert.equal(lidarLine({ near: { lo: 0, hi: 5, medAbsRel: 0.123, biasRel: -0.031, coverage: 0.8 } }), "LiDAR 0-5 m: rel err 12%, bias -3%, coverage 80%");
+  assert.equal(lidarLine({ aligned: "per-frame-median", near: { medAbsRel: 0.2, biasRel: 0.01, coverage: 0.5 } }),
+    "LiDAR 0-5 m: rel err 20%, bias +1%, coverage 50% (relative depth, scaled per frame)");
+  assert.equal(lidarLine({ near: { medAbsRel: 0.9, biasRel: 0.8, coverage: 1 }, scaled: { near: { lo: 0, hi: 5, medAbsRel: 0.1, biasRel: -0.04, coverage: 0.9 } } }),
+    "LiDAR 0-5 m (as used): rel err 10%, bias -4%, coverage 90%");
+});

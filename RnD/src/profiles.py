@@ -71,14 +71,16 @@ def camera_window(src_w: int, src_h: int, orientation: str = "landscape", side: 
     """The part of the source frame an analysis run looks at, in source pixels ``{x0, y0, w, h}``.
 
     landscape: the full frame (the largest 16:9 window of a 16:9 source is the frame itself; ``side`` then only
-    moves the lane through the collision settings). portrait: the largest 9:16 window, full height, so
+    moves the lane through the collision settings). A source that is already portrait (w < h) is always the full frame.
+    portrait (of a landscape source): the largest 9:16 window, full height, so
     ``w = h * 9 / 16``; ``left`` starts at x = 0, ``right`` ends at x = src_w, ``center`` is centred. Never stretched,
     never upscaled (the window is a crop; scaling to the resolution is ``short_side_spec`` on the window)."""
     if orientation not in ORIENTATIONS:
         raise ValueError(f"orientation must be one of {list(ORIENTATIONS)}")
     if side not in SIDES:
         raise ValueError(f"side must be one of {list(SIDES)}")
-    if orientation == "landscape":
+    if orientation == "landscape" or src_w < src_h:
+        # v26.5.0: a native portrait file (an iPhone held upright) is already the portrait view: the whole frame is used
         return {"x0": 0, "y0": 0, "w": src_w, "h": src_h}
     w = min(src_w, src_h * PORTRAIT_ASPECT[0] // PORTRAIT_ASPECT[1])
     x0 = {"left": 0, "center": (src_w - w) // 2, "right": src_w - w}[side]
