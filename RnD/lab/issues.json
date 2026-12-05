@@ -98,7 +98,7 @@
     {"id": "O44", "group": "open", "title": "E2E speech tests fall back to any speech event (v26.5.0)",
      "details": ["Chest-left-iphone-0014 has few danger phrases in its first 120 s; the GoPro crosswalk assertions are guarded by GOPRO_CROSSWALK_REC."]},
     {"id": "O45", "group": "open", "title": "GoPro media removed: GoPro media tests skip (v26.5.0)",
-     "details": ["The review fixtures still run (self-contained); the last GoPro runs are archived in ~/media/hackeye-gopro-runs/."]},
+     "details": ["The review fixtures still run (self-contained); the last GoPro runs were archived, then deleted with the other GoPro leftovers on 2026-12-05 (user)."]},
     {"id": "5", "group": "decision", "title": "Beeps near people",
      "details": ["A person within 5 steps with unknown motion beeps, even 2–3 steps beside the path (`unknownMotionBeepSteps`, `movingLaneHalfWidthM`; v26.1.12).", "A receding person we catch up on gets no beeps; you ticked those at 43.2 s."]},
     {"id": "6", "group": "decision", "title": "Finals: rule 6 vs rule 9b",
