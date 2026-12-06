@@ -42,6 +42,15 @@ def _keep_image_range(it: Item, d_img: float, short_m: float) -> None:
         set_position(it, d_img, right * d_img / fwd)
 
 
+def _keep_image_far(it: Item, d_img: float, far_m: float) -> None:
+    """v26.5.5: a judged wall's face is placed farther than its (LiDAR-fused) image distance ``d_img`` by more than
+    ``far_m``: pull the position in to ``d_img + far_m`` along the same ray (bearing, clock and role unchanged)."""
+    fwd, right = it.distance_m, it.lateral_m
+    lim = d_img + far_m
+    if fwd > lim > 0.0:
+        set_position(it, lim, right * lim / fwd)
+
+
 def map_source(
     items: list[Item],
     tracks: dict[int, Any],
@@ -71,12 +80,17 @@ def map_source(
       distance (and lateral, along the same ray) is taken from the image. It covers a solid snap too (the item
       inside a solid was moved to the solid's front, 0.5-1.3 m short). Judged walls (``roles.mapJudgedClasses``)
       are left to the face / edge test.
+    * v26.5.5 ``lidarFarM`` (0.3; 0 = off): a JUDGED wall's face distance (the nearest protruding face cell; the wall's
+      edge cells alongside the path are nearer and not counted) is at most ``lidarFarM`` beyond the image distance
+      while that is within ``image_near_m``: the face read 0.8-2.9 m farther than the LiDAR wall (10.2, 523.3, 613.0,
+      901.2 s of 0014).
     The image item stays the carrier of the identity, the overlay (bbox, outline), the confirmation and the speech
     bookkeeping."""
     net_steps, net_frames = float(cfg.get("imageNetSteps", 3.0)), int(cfg.get("imageNetFrames", 2))
     pad, min_cells = float(cfg.get("regionPadM", 2.0)), int(cfg.get("regionMinCells", 2))
     jump_m, jump_frac = float(cfg.get("maxTrackJumpM", 3.0)), float(cfg.get("maxTrackJumpFrac", 0.35))
     short_m = float(cfg.get("lidarShortM", 0.3))
+    far_m = float(cfg.get("lidarFarM", 0.3))
     pose = smap.pose
     for it in items:
         if it.lane_part or it.ghost or it.coasting:
@@ -92,6 +106,8 @@ def map_source(
         if it.group == "static":
             if judged:  # the face / edge test: already the map's
                 it.srcsel = "map" if it.image_dl is not None else "image"
+                if image_near_m > 0.0 and far_m > 0.0 and it.image_dl is not None and 0.0 < d_img <= image_near_m:
+                    _keep_image_far(it, d_img, far_m)  # v26.5.5
             elif not net:
                 reg = smap.region(it, pad, min_cells)
                 if reg is not None:

@@ -38,6 +38,11 @@ DEFAULTS: dict[str, Any] = {
     "emaSeconds": 0.5,
     "holdSeconds": 3.0,
     "holdOut": 0,
+    "itemMaxM": 5.5,  # v26.5.5: an item reads the LiDAR depth under its lowest rows up to this range (0 = off)
+    "itemMinCells": 3,
+    "itemMinShare": 0.25,
+    "itemThinCols": 8,  # a mask this many depth columns wide or less reads the near edge (percentile) of its LiDAR
+    "itemThinPercentile": 5.0,
     "height": {
         "minPoints": 200,
         "iterations": 100,
@@ -99,6 +104,14 @@ class LidarDepth:
         self.min_px = int(c["minPixels"])
         self.tau_s = float(c["emaSeconds"])
         self.hold_s = float(c["holdSeconds"])
+        self.item_max_m = float(c["itemMaxM"])
+        self.pref_min = (
+            int(c["itemMinCells"]),
+            float(c["itemMinShare"]),
+            int(c["itemThinCols"]),
+            float(c["itemThinPercentile"]),
+        )
+        self.pref: Arr | None = None  # the frame's ``prefer_raw`` (set by the caller each frame)
         self.static_lut = static_lut
         self.dh, self.dw, self.gh, self.gw = dh, dw, gh, gw
         self.ri = np.minimum(gh - 1, ((np.arange(dh) + 0.5) / dh * gh).astype(int))
@@ -150,6 +163,17 @@ class LidarDepth:
         elif self.log_s is not None and t - self.seen_t > self.hold_s:
             self.log_s = None
         return n
+
+    def prefer_raw(self, lid: Arr | None) -> Arr | None:
+        """v26.5.5: the LiDAR depth in raw units (``lid / scale``) where measured within ``itemMaxM``, else NaN; None
+        without LiDAR / scale / the option. ``item_depth_m`` reads it before the fused map (the fusion blends the 4-5 m
+        zone back to the object-shrunk mono and a thin item's LiDAR pixels are a minority of its mask)."""
+        s = self.scale
+        if lid is None or s is None or self.item_max_m <= 0.0:
+            return None
+        with np.errstate(invalid="ignore"):
+            ok = np.isfinite(lid) & (lid > 0) & (lid <= self.item_max_m)
+        return np.where(ok, lid / s, np.nan).astype(np.float32)
 
     def fuse_raw(self, mono: Arr, lid: Arr | None) -> Arr:
         """The mono map (raw units) with the near LiDAR blended in, in raw units (so that ``scale`` x result =

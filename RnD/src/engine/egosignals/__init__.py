@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from engine.egosignals import iphone, lidar
+from engine.egosignals import android, iphone, lidar, mobile
 from engine.egosignals.cadence import (
     CORROBORATED_RATIO_FRAC,
     estimate_cadence,
@@ -51,6 +51,7 @@ __all__ = [
     "CORROBORATED_RATIO_FRAC",
     "IMU_STATIONARY_DEFAULT",
     "LidarReader",
+    "android",
     "attitude_heading",
     "auto_stationary",
     "build",
@@ -76,6 +77,7 @@ __all__ = [
     "is_mobile",
     "lidar",
     "load",
+    "mobile",
     "motion_energy",
     "motion_series",
     "nearest",

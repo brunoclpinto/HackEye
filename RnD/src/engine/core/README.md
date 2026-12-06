@@ -175,7 +175,7 @@ Only the functions below read config. Paths are relative to the config dict pass
   `classes.<static|moving|feature>`, `classes.people|fast|thin|landmark` (optional).
 - `settings.py` (`resolve_settings`): `defaultMount`, `mountPresets.<m>.{cameraHeightM, horizon, depthLevelPrior?}`,
   `defaultHfovDeg`, `body.{defaultCameraLocation?, defaultUserHeightM, stepLengthRatio,
-  cameraLocations.<loc>.{heightRatio, heightOffsetM?, horizon, sideOffsetM?}}`, `distance.objectDistance`,
+  cameraLocations.<loc>.{heightRatio, heightRatioMobile? (v26.5.5), heightOffsetM?, horizon, sideOffsetM?}}`, `distance.objectDistance`,
   `distance.useHorizon`.
 - `distfuse.py`: `settings(dist_cfg)` reads `groundDepth` (defaults in the function); `prior_interp`, `rho_at`,
   `correct_depth`, `resolve` read `priorCurve`, `extrapolate`, `rhoMin`, `maxCorrectedM`, `minRowsBelowHorizon`,
@@ -204,3 +204,6 @@ Only the functions below read config. Paths are relative to the config dict pass
 - **No cycles.** Internal edges: `classes -> log`, `settings -> log`, `config -> paths`, `groundgeom -> geom, lens` (and
   `settings` under TYPE_CHECKING), `settings -> lens` (TYPE_CHECKING), `types -> clock` (and `geom` under TYPE_CHECKING).
   `log`, `clock` (`lens` under TYPE_CHECKING), `geom` (same), `lens`, `paths`, `pose`, `distfuse` import no core module at run time.
+
+
+**v26.5.5:** `CollisionSettings.camera_height_mobile_m` (last field) = `heightRatioMobile x userHeight + heightOffsetM` of the body location (None without the key, without body mode, or when `cameraHeightM` was typed). `mobile_height_prior(settings, mobile, lidar_active)` (called once in `engine.pipeline.stages.setup`) returns the settings with `camera_height_m` replaced by it for a mobile rig WITHOUT LiDAR; GoPro, LiDAR runs (the LiDAR measures the height) and typed heights get the same object back. Only `chest` has the key (0.79 = the LiDAR height 1.41 m / 1.78 m on Chest-left-iphone-0014).

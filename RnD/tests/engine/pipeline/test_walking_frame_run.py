@@ -60,7 +60,9 @@ def _run(
     config["depth"]["mobile"]["objectFactor"] = 1.0  # v26.5.2 phone depth tuning: not under test here
     for k in ("nearHold", "sideHold", "peopleBeside"):  # v26.5.3 memory rules: not under test here
         config["roles"][k]["enabled"] = False
-    args = (*args[:4], dataclasses.replace(args[4], hfov_deg=69.0, projection="rectilinear"), *args[5:])
+    # v26.5.5: no mobile camera height prior here (the lane of the two rigs is compared)
+    phone = dataclasses.replace(args[4], hfov_deg=69.0, projection="rectilinear", camera_height_mobile_m=None)
+    args = (*args[:4], phone, *args[5:])
     if mobile:
         kw["sensors"] = _mobile(kw["sensors"])
     if foe_deg is not None:  # v26.5.3: a focus of expansion `foe_deg` right of the camera axis on every motion frame

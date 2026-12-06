@@ -86,12 +86,13 @@ def _unpack_sensors(cached: dict[str, Any]) -> dict[str, Any] | None:
     return out
 
 
-def _iphone_module_stamp() -> str:
-    """mtime of the iPhone extractor: a change of its mapping rebuilds the cache."""
+def _iphone_module_stamp(name: str = "iphone") -> str:
+    """mtime of the phone extractor (``iphone`` / ``android``): a change of its mapping rebuilds the cache."""
     try:
-        import engine.egosignals.iphone as mod
+        import importlib
 
-        return str(int(Path(mod.__file__).stat().st_mtime))
+        mod = importlib.import_module(f"engine.egosignals.{name}")
+        return str(int(Path(str(mod.__file__)).stat().st_mtime))
     except (ImportError, OSError, TypeError, AttributeError):
         return "0"
 
@@ -100,7 +101,8 @@ def sensors_for(rec_id: str) -> dict[str, Any] | None:
     """v26.2.11: the device telemetry of a recording on the recording's time line, cached in
     ``LAB_DIR/sensors/<recId>.npz`` (kept across version wipes like the proxies; the cache records the source
     files' size / mtime and is rebuilt when they change). v26.5.0 dispatches on the recording's ``source``: an
-    ``iphone`` / ``meta`` folder recording reads its ``.telemetry.jsonl`` (``engine.egosignals.iphone.extract``,
+    ``iphone`` / ``meta`` folder recording reads its ``.telemetry.jsonl`` (``engine.egosignals.iphone.extract``; an
+    ``android`` one (v26.5.5) goes through ``engine.egosignals.mobile.extract`` to the Android reader,
     the host IMU; its non-array extras ``source`` / ``imu`` / ``lens`` / ... are kept in the cache as one JSON
     string), anything else is GoPro GPMF (``src/sensors.py``). None for a recording without telemetry (an empty
     marker is cached too) or an unknown id."""
@@ -108,14 +110,19 @@ def sensors_for(rec_id: str) -> dict[str, Any] | None:
     if rec is None:
         return None
     tele = str(rec.get("telemetry") or "")
-    phone = rec.get("source") in ("iphone", "meta") and bool(tele)
+    phone = rec.get("source") in ("iphone", "meta", "android") and bool(tele)
+    android = rec.get("source") == "android"
     try:
         import sensors
     except ImportError:
         return None
     if phone:
         st = Path(tele).stat()
-        key = f"iphone|{tele}|{st.st_size}|{int(st.st_mtime)}|{_iphone_module_stamp()}"
+        key = (
+            f"android|{tele}|{st.st_size}|{int(st.st_mtime)}|{_iphone_module_stamp('android')}"
+            if android
+            else f"iphone|{tele}|{st.st_size}|{int(st.st_mtime)}|{_iphone_module_stamp()}"
+        )
     else:
         key = ";".join(
             f"{c['file']}|{Path(c['file']).stat().st_size}|{int(Path(c['file']).stat().st_mtime)}"
@@ -127,10 +134,10 @@ def sensors_for(rec_id: str) -> dict[str, Any] | None:
         return _unpack_sensors(cached)
     got: dict[str, Any] | None
     if phone:
-        from engine.egosignals import iphone  # lazy: the GoPro path never needs it
+        from engine.egosignals import iphone, mobile  # lazy: the GoPro path never needs it
 
         try:
-            got = iphone.extract(tele)
+            got = mobile.extract(tele) if android else iphone.extract(tele)
         except Exception as exc:  # an unreadable telemetry file is "no sensors", not a failed run
             _log(f"{rec_id}: telemetry unreadable ({exc!r})")
             got = None
@@ -285,21 +292,21 @@ def header_defaults(header: dict[str, Any] | None, width: int, height: int, sour
     hfov = _hfov_from_header(header, width, height)
     if hfov is not None and 10 < hfov < 180:
         out["hfovDeg"] = hfov
-        if source == "iphone":
+        if source in ("iphone", "android"):
             out["projection"] = "rectilinear"
     return out
 
 
 def _folder_candidates() -> list[Path]:
-    """Recording folders: ``<media>/<name>/`` and ``<media>/iphone/<name>/`` (a folder named ``iphone`` that has no
-    video of its own is a container)."""
+    """Recording folders: ``<media>/<name>/`` and ``<media>/iphone/<name>/`` / ``<media>/android/<name>/`` (a folder
+    named ``iphone`` / ``android`` that has no video of its own is a container)."""
     found: list[Path] = []
     try:
         top = sorted(p for p in MEDIA_DIR.iterdir() if p.is_dir())
     except OSError:
         return found
     for d in top:
-        if d.name.lower() == "iphone" and not _folder_video(d):
+        if d.name.lower() in ("iphone", "android") and not _folder_video(d):
             with contextlib.suppress(OSError):
                 found.extend(sorted(p for p in d.iterdir() if p.is_dir()))
         else:
@@ -320,10 +327,29 @@ def _folder_video(folder: Path) -> Path | None:
 
 
 def _source_of(name: str, header: dict[str, Any] | None) -> str:
-    dev = str(((header or {}).get("camera") or {}).get("deviceType") or "")
+    h = header or {}
+    dev = str((h.get("camera") or {}).get("deviceType") or "")
     if dev == "metaGlasses" or re.search(r"-meta-\d+$", name):
         return "meta"
+    # v26.5.5 (spec v2): the header's platform, a v1 file has none (iOS); an android spec string or name also counts
+    if (
+        str(h.get("platform") or "").lower() == "android"
+        or "android" in str(h.get("spec") or "").lower()
+        or re.search(r"-android-\d+$", name)
+    ):
+        return "android"
     return "iphone"
+
+
+def _depth_file(base: Path) -> Path:
+    """The depth file of a recording: ``<stem>.lidar.bin`` (iOS), else ``<stem>.depth.bin`` (Android, spec v2)."""
+    lid = base.with_name(f"{base.stem}.lidar.bin")
+    return lid if lid.is_file() else base.with_name(f"{base.stem}.depth.bin")
+
+
+def _depth_enabled(header: dict[str, Any] | None) -> bool:
+    h = header or {}
+    return bool(((h.get("depth") or h.get("lidar")) or {}).get("enabled", True))
 
 
 def _phone_extras(
@@ -378,8 +404,8 @@ def _scan_folders() -> list[dict[str, Any]]:
             continue
         tele = d / f"{video.stem}.telemetry.jsonl"
         header = read_header(tele) if tele.is_file() else None
-        lidar_file = d / f"{video.stem}.lidar.bin"
-        enabled = ((header or {}).get("lidar") or {}).get("enabled", True)
+        lidar_file = _depth_file(video)
+        enabled = _depth_enabled(header)
         dur = info.frames / info.fps
         source = _source_of(d.name, header) if header is not None else "video"
         rec = {
@@ -435,7 +461,7 @@ def scan_recordings() -> list[dict[str, Any]]:
         is_gopro = bool(_GOPR.match(first_path.stem))
         tele = first_path.with_name(f"{first_path.stem}.telemetry.jsonl")
         header = read_header(tele) if len(chapters) == 1 and tele.is_file() else None
-        lidar_file = first_path.with_name(f"{first_path.stem}.lidar.bin")
+        lidar_file = _depth_file(first_path)
         rec = {
             "id": rec_id,
             "name": f"GoPro {rec_id}" if is_gopro else rec_id,
@@ -460,7 +486,7 @@ def scan_recordings() -> list[dict[str, Any]]:
     return recs
 
 
-_NAME = re.compile(r"^([A-Za-z]+)-(left|center|right)-(?:(?:iphone|meta)-)?\d+$", re.IGNORECASE)
+_NAME = re.compile(r"^([A-Za-z]+)-(left|center|right)-(?:(?:iphone|meta|android)-)?\d+$", re.IGNORECASE)
 
 
 def name_hints(rec_id: str) -> dict[str, str]:

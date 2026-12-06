@@ -17,9 +17,25 @@ if TYPE_CHECKING:
 __all__ = ["DepthScale", "ground_depth_distance", "item_depth_m"]
 
 
-def item_depth_m(it: Item, dmap: npt.NDArray[Any], gh: int, gw: int, lowest_frac: float) -> float | None:
+def item_depth_m(
+    it: Item,
+    dmap: npt.NDArray[Any],
+    gh: int,
+    gw: int,
+    lowest_frac: float,
+    prefer: npt.NDArray[Any] | None = None,
+    prefer_min: tuple[int, float, int, float] = (3, 0.25, 8, 5.0),
+) -> float | None:
     """Median metric depth under the lowest ``lowest_frac`` of the item's rows (component pixels, mapped by
-    normalised coordinates onto the depth grid); None without a valid pixel."""
+    normalised coordinates onto the depth grid); None without a valid pixel.
+
+    v26.5.5 ``prefer`` (a static item of a mobile rig on a frame with a LiDAR scale: ``LidarDepth.prefer_raw``, the
+    LiDAR depth in raw units, NaN = none or out of range): when at least ``prefer_min[0]`` of those pixels and
+    ``prefer_min[1]`` of them carry it, the median is taken over them alone. A thin item (pole) or one in the 4-5 m
+    blend zone read the mono background / the object-factor-shrunk mono where LiDAR saw the item (1-1.7 m off in the
+    audit). The item's mask is a few depth columns off the LiDAR (camera / LiDAR parallax): a THIN item (<=
+    ``prefer_min[2]`` depth columns) reads the ``prefer_min[3]``-th percentile (its near edge; its neighbours in the
+    mask are farther), a wide one the median. ``prefer`` None: unchanged."""
     # a lane part stands where its base is, not where the whole building's lowest rows are
     if it.depth_cells is not None:
         rr, cc = it.depth_cells
@@ -36,7 +52,16 @@ def item_depth_m(it: Item, dmap: npt.NDArray[Any], gh: int, gw: int, lowest_frac
     dr = np.minimum(dh - 1, ((rr[keep] + 0.5) / gh * dh).astype(int))
     dc = np.minimum(dw - 1, ((cc[keep] + 0.5) / gw * dw).astype(int))
     v = dmap[dr, dc].astype(float)
-    v = v[np.isfinite(v) & (v > 0.0)]
+    ok = np.isfinite(v) & (v > 0.0)
+    if prefer is not None:
+        pv = prefer[dr, dc].astype(float)
+        pk = np.isfinite(pv) & (pv > 0.0)
+        if int(pk.sum()) >= prefer_min[0] and pk.mean() >= prefer_min[1]:
+            width = int(dc.max() - dc.min() + 1)
+            if width <= prefer_min[2]:
+                return float(np.percentile(pv[pk], prefer_min[3]))
+            return float(np.median(pv[pk]))
+    v = v[ok]
     return None if v.size == 0 else float(np.median(v))
 
 

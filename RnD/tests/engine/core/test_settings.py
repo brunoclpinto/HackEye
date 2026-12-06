@@ -27,6 +27,7 @@ _BASE: dict[str, Any] = {
     "use_horizon": True,
     "step_length_user": False,
     "lens": None,
+    "camera_height_mobile_m": None,
 }
 
 _FIELDS = [
@@ -46,6 +47,7 @@ _FIELDS = [
     "use_horizon",
     "step_length_user",
     "lens",
+    "camera_height_mobile_m",
 ]
 
 
@@ -196,6 +198,7 @@ def test_resolve_settings_body_mode_default_height() -> None:
         user_height_m=1.7,
         camera_location="chest",
         camera_side="center",
+        camera_height_mobile_m=0.79 * 1.7,
     )
 
 
@@ -284,6 +287,7 @@ def test_resolve_settings_unknown_location_and_side_edge() -> None:
         user_height_m=1.78,
         camera_location="chest",
         camera_side="center",
+        camera_height_mobile_m=0.79 * 1.78,
     )
 
 
@@ -352,3 +356,23 @@ def test_resolve_settings_minimal_config_body_args_ignored_without_body() -> Non
         projection="rectilinear",
         depth_level_prior=2.5,
     )
+
+
+def test_mobile_height_prior_only_for_a_mobile_rig_without_lidar() -> None:
+    """v26.5.5: heightRatioMobile x height is a prior; GoPro, LiDAR runs and typed heights keep the legacy height."""
+    from engine.core.settings import mobile_height_prior, resolve_settings
+
+    cfg = _real_config()
+    chest = cfg["body"]["cameraLocations"]["chest"]
+    assert "heightRatioMobile" in chest
+    s = resolve_settings(cfg, camera_location="chest", user_height_m=1.78)
+    assert s.camera_height_m == pytest.approx(0.72 * 1.78)
+    assert s.camera_height_mobile_m == pytest.approx(chest["heightRatioMobile"] * 1.78)
+    assert mobile_height_prior(s, False, False) is s  # GoPro (not mobile)
+    assert mobile_height_prior(s, True, True) is s  # LiDAR run: measures its own height
+    m = mobile_height_prior(s, True, False)
+    assert m.camera_height_m == pytest.approx(chest["heightRatioMobile"] * 1.78)
+    typed = resolve_settings(cfg, camera_location="chest", user_height_m=1.78, camera_height_m=1.2)
+    assert typed.camera_height_mobile_m is None and mobile_height_prior(typed, True, False) is typed
+    legacy = resolve_settings(cfg)  # no body mode
+    assert legacy.camera_height_mobile_m is None and mobile_height_prior(legacy, True, False) is legacy

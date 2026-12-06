@@ -255,7 +255,7 @@ class PlaneAnchor:
             "emaSeconds": float(cfg.get("emaSeconds", 8.0)),
             "gamma": float(cfg.get("gamma", 3.5)),
             "hRefUnits": float(cfg.get("hRefUnits", 2.46)),
-            "gain": float(cfg.get("gain", 1.069)),
+            "gain": float(cfg.get("gain", 0.96)),
             "minFraction": float(cfg.get("minFraction", 0.0)),
         }
 

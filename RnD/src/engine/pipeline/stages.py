@@ -59,6 +59,7 @@ from engine.core.settings import (
     HORIZON_HOLD_S,
     MIN_TRACK_AGE_S,
     WARMUP_S,
+    mobile_height_prior,
 )
 from engine.core.types import (
     LANE_PART_ID_BASE,
@@ -384,6 +385,9 @@ def setup(
     _mob0 = bool(
         s.sensors is not None and s.config["ego"].get("sensors", True) and _is_mobile(s.sensors) and _proj != "fisheye"
     )
+    # v26.5.5: the mobile camera height prior (no LiDAR only; a LiDAR run measures its own height; GoPro: unchanged)
+    _lid_mode = str(((s.config.get("depth") or {}).get("lidar") or {}).get("mode", "auto"))
+    s.settings = mobile_height_prior(s.settings, _mob0, s.lidar_in is not None and _lid_mode != "off")
     s.cell_scale = _cells.scale_for(
         s.k_lens
         if s.k_lens is not None
@@ -955,6 +959,7 @@ def _lidar_depth(s: RunState, f: FrameState) -> Any:
         "lidarHeightM": None if L.last_fit is None or L.last_fit[0] != f.t else _r(L.last_fit[1], 3),
         "lidarPitchDeg": None if L.last_fit is None or L.last_fit[0] != f.t else _r(L.last_fit[2], 2),
     }
+    L.pref = L.prefer_raw(lid)  # v26.5.5: read by the item depth (``item_depth_m``)
     return L.fuse_raw(f.dmap, lid) if f.lid_scale is not None else f.dmap
 
 
@@ -1022,7 +1027,15 @@ def detection(s: RunState, f: FrameState) -> None:
             f.dmap = _lidar_depth(s, f)
         for it in f.items:
             it.depth_on = True
-            it.depth_raw = _item_depth_m(it, f.dmap, s.gh, s.gw, s.depth_rows_frac)
+            it.depth_raw = _item_depth_m(
+                it,
+                f.dmap,
+                s.gh,
+                s.gw,
+                s.depth_rows_frac,
+                s.lidar.pref if s.lidar is not None and f.lid_scale is not None and it.group == "static" else None,
+                s.lidar.pref_min if s.lidar is not None else (3, 0.25, 8, 5.0),
+            )
 
 
 def tracking(s: RunState, f: FrameState) -> None:
@@ -2338,6 +2351,7 @@ STAGES: list[Stage] = [
             "lat_off",
             "lens",
             "lens_all",
+            "lid_scale",
             "lidar",
             "obj_factor",
             "obj_lut",

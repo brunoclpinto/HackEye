@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +20,7 @@ __all__ = [
     "SIDE_SIGN",
     "WARMUP_S",
     "CollisionSettings",
+    "mobile_height_prior",
     "resolve_projection",
     "resolve_settings",
 ]
@@ -54,6 +56,9 @@ class CollisionSettings:
     # v26.5.1: the calibrated lens (a source ``K``, any image size; the engine scales it to its grid). None = the
     # hfov-only lens of ``hfov_deg`` + ``projection`` (the old behaviour, GoPro)
     lens: Lens | None = None
+    # v26.5.5: the camera height prior of a MOBILE rig (phone harness) without LiDAR: ``heightRatioMobile`` x height of
+    # the location, None when the location has none or the height was typed. ``mobile_height_prior`` applies it.
+    camera_height_mobile_m: float | None = None
 
 
 AUTO_FISHEYE_HFOV_DEG = 100.0
@@ -105,6 +110,7 @@ def resolve_settings(
     cam_h = float(preset["cameraHeightM"])
     horizon = float(preset["horizon"])
     step = None
+    mobile_h = None
     if body and (camera_location is not None or user_height_m is not None):
         locs = body["cameraLocations"]
         loc = camera_location or body.get("defaultCameraLocation", "chest")
@@ -119,6 +125,8 @@ def resolve_settings(
             side = "center"
         cam_h = float(spec["heightRatio"]) * body_h + float(spec.get("heightOffsetM", 0.0))
         step = float(body["stepLengthRatio"]) * body_h
+        if "heightRatioMobile" in spec:  # v26.5.5: measured on a phone-on-chest harness with LiDAR (a prior only)
+            mobile_h = float(spec["heightRatioMobile"]) * body_h + float(spec.get("heightOffsetM", 0.0))
         horizon = float(spec["horizon"])
         lat_off = SIDE_SIGN[side] * float(spec.get("sideOffsetM", 0.0))
     dcfg = config.get("distance", {})
@@ -130,6 +138,7 @@ def resolve_settings(
     use_h = bool(dcfg.get("useHorizon", True) if use_horizon is None else use_horizon)
     if camera_height_m is not None:
         cam_h = float(camera_height_m)
+        mobile_h = None  # a typed camera height wins over every prior
     if step_length_m is not None:
         step = float(step_length_m)
     return CollisionSettings(
@@ -148,4 +157,15 @@ def resolve_settings(
         object_distance=object_distance,
         use_horizon=use_h,
         step_length_user=step_length_m is not None,
+        camera_height_mobile_m=mobile_h,
     )
+
+
+def mobile_height_prior(settings: CollisionSettings, mobile: bool, lidar_active: bool) -> CollisionSettings:
+    """v26.5.5: a mobile rig WITHOUT LiDAR takes the camera height of its mobile prior (``heightRatioMobile`` x
+    height of the body location). A GoPro run (not mobile), a LiDAR run (it measures its own height) and a typed
+    height are returned unchanged (same object)."""
+    h = getattr(settings, "camera_height_mobile_m", None)
+    if not mobile or lidar_active or h is None:
+        return settings
+    return dataclasses.replace(settings, camera_height_m=h)

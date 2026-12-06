@@ -583,3 +583,27 @@ def test_lidar_range_keeps_the_image_distance_when_the_map_is_nearer_v26_5_4() -
     smap, wt = _ApplySmap(), _Wt({3: _track(y=3.0)})
     source.map_source(items, _tracks(items), smap, wt, DEFAULT_CFG, 10.0, 0.7, 1.2, counts, 5.0)
     assert items[0].srcsel == "track" and items[0].distance_m == pytest.approx(4.0)
+
+
+def test_a_judged_wall_face_is_pulled_in_to_the_image_distance_plus_far_v26_5_5() -> None:
+    """``lidarFarM`` (0.3): a judged wall whose face distance is more than 0.3 m beyond the image distance (within
+    ``image_near_m``) is pulled in along its ray; a face nearer, one within 0.3 m, an image beyond the near range, a
+    frame without LiDAR (0) and ``lidarFarM`` 0 are left."""
+    from engine.worldmap import source
+
+    def run(near: float, face: float, d_img: float, cfg: dict[str, Any] | None = None) -> Any:
+        it = _item(1, "static", "building", face, map_judged=True)
+        it.lateral_m = 0.5
+        it.image_dl = (d_img, 0.5, 0.0, 12, 0, "12", 0.0)
+        counts = {"map": 0, "track": 0, "image": 0}
+        conf = {**DEFAULT_CFG, **(cfg or {})}
+        source.map_source([it], _tracks([it]), _ApplySmap(), _Wt(), conf, 10.0, 0.7, 1.2, counts, near)
+        return it
+
+    it = run(5.0, 3.0, 1.84)
+    assert it.distance_m == pytest.approx(2.14) and it.lateral_m == pytest.approx(0.5 * 2.14 / 3.0)
+    assert run(5.0, 2.1, 1.84).distance_m == pytest.approx(2.1)  # within 0.3 m
+    assert run(5.0, 1.5, 1.84).distance_m == pytest.approx(1.5)  # nearer: the face stays
+    assert run(0.0, 3.0, 1.84).distance_m == pytest.approx(3.0)  # no LiDAR frame
+    assert run(2.0, 4.0, 3.0).distance_m == pytest.approx(4.0)  # image beyond the near range
+    assert run(5.0, 3.0, 1.84, {"lidarFarM": 0.0}).distance_m == pytest.approx(3.0)  # off

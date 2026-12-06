@@ -1,4 +1,4 @@
-# iPhone recording for the HackEye Lab (spec v1, 2026-11-29)
+# iPhone recording for the HackEye Lab (spec v1, 2026-11-29; platform-neutral spec v2: section 9)
 
 For the Claude Code session that works on `Apple/` in Xcode. This is what the HackEye Lab (the R&D rig in `RnD/`) needs from a walk recorded with the HackEye iOS app, so the footage can be:
 - analysed and reviewed in the Lab;
@@ -203,5 +203,32 @@ then one record per depth frame:
 - Do not change the existing detection / speech behaviour of the app for this. Recording is a separate mode or a DevDebug option.
 - `DebugFrameSaver` (HEIC per frame) is not needed for Lab recordings; the video replaces it. Keep it for its current debug use.
 
+## 9. Spec v2: platform-neutral (2026-12-06)
+
+Spec v2 makes the recording format platform-neutral so an Android app can write the same three-file recording (`common/docs/android-recording.md`). **Everything above stays valid**: an iPhone file written to v1 (`spec: "hackeye-iphone-recording/1"`, no `platform`, `.lidar.bin`) is read as before, bit for bit, and the iOS app does not have to change. A v2 iOS writer may add the keys below; nothing in them is required of iOS.
+
+| Item | v1 (iPhone) | v2 (platform-neutral) |
+|---|---|---|
+| Header `spec` | `hackeye-iphone-recording/1` | `hackeye-recording/2` (iPhone files may keep v1) |
+| Header `platform` | absent = iOS | `"ios"` or `"android"` (the Lab reads absent as `"ios"`) |
+| Name | `<Location>-<side>-iphone-<NNNN>` | `<Location>-<side>-<iphone\|android\|meta>-<NNNN>` |
+| Folder at the Lab | `~/media/hackeye/iphone/<name>/` | `.../android/<name>/` |
+| Video | `.mov` | `.mp4` / `.mov` / `.mkv`; pixels written upright, rotation tags ignored |
+| Frame `t` / `video.firstFrameHostT` | host clock (`mach` time) | the **camera clock**; equals the host clock unless `camera.timestampSource` is `unknown` (Android), then `sync` lines map it |
+| IMU lines | `imu` (CoreMotion device motion, 100 Hz) | iOS: `imu`; Android: one line per sensor `accl` (m/s^2, with gravity, +g up at rest), `gyro` (+ `sensor`, `bias`), `grav`, `rotvec` (quaternion x y z w; ROTATION_VECTOR is absolute, GAME_ROTATION_VECTOR is not a compass) |
+| Display orientation | `video.orientation` (UIDeviceOrientation names) | the same names plus `video.displayRotation` (0 / 90 / 180 / 270, Android `Display.getRotation()`); the Lab's axis map is keyed by it |
+| GPS | `gps` (CoreLocation) | the same line; Android adds `provider`, `mock`, `altMsl`; missing values are -1 |
+| Lens | `K` per frame, `camera.lensCalibration` (AVCameraCalibrationData) | the same `K` and `intrinsicMatrix` (written pixels); Android keeps the Camera2 values under `lensCalibration.android` and `distortion.{coeffs, corrected}` |
+| Depth file | `<name>.lidar.bin`, header `spec: "hackeye-iphone-lidar/1"` | the same `HELIDAR1` container; Android `<name>.depth.bin`, header `spec: "hackeye-depth/2"` and a `sensor` field: `lidar` (default, iOS), `tof` (Camera2 `DEPTH16`), `arcore` (Raw Depth). Depth in metres, float16, upright, confidence 0 / 1 / 2 |
+| Header depth block | `lidar: {enabled, file}` | `depth: {enabled, sensor, file}` (the Lab reads either) |
+| New line type | | `sync` `{t, cam}`: a (host, camera) clock pair |
+
+**Clock rule for every platform:** sensor / location lines are on the host clock; frame lines, `firstFrameHostT` and depth records are on the camera clock. On iOS and on Android with `REALTIME` the two are the same clock.
+
+**What the Lab does (`RnD/src/engine/egosignals/mobile.py`):** `platform_of(header)` picks the reader (`iphone` or `android`), both return the same `extract()` keys, and the depth container is read by one `LidarReader`. The Lab's recording discovery marks a recording `source: "android"` from `platform`, an `android` spec string or an `-android-` name.
+
+**Open until a real Android recording exists:** the Android axis map and sign tests are synthetic; the camera-clock sync, the `K` transform and the depth sources are untested on a device (section 11 of the Android spec lists the checks).
+
 ## Changes
 - v1 (2026-11-29): first version.
+- v2 (2026-12-06): section 9, the platform-neutral spec v2 (Android). The iPhone v1 format is unchanged.

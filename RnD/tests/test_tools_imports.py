@@ -128,6 +128,17 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.recordings": ("sensors_for",),
         "lab.stages": ("reference",),
     },
+    "mobile_prior_check.py": {  # v26.5.5: the mobile camera-height prior and the no-LiDAR plane gain against LiDAR
+        "collision": ("load_config", "resolve_settings", "run_collision"),
+        "engine.pipeline": ("object_correct", "object_kinds"),
+        "lab.collisions": ("source_lens",),
+        "lab.recordings": ("get_recording", "get_settings", "sensors_for"),
+        "lab.sounds": ("profile",),
+        "lab.stages": ("lidar",),
+        "lab.stages.collision": ("ego_sources", "lidar_provider"),
+        "lab.store": ("constants", "runs"),
+        "worldmap": ("load_config",),
+    },
     "reference_check.py": {  # v26.5.2: a library reference scored against LiDAR + GPS
         "engine": ("reference",),
         "lab.collisions": ("lens_of",),

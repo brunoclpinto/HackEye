@@ -132,6 +132,38 @@ functions call `cadence`, `imu` and `gpmf` through `engine.egosignals.*`.
 - `sensor_heading` mutates its `sser` argument in place (keep it).
 - Code moved verbatim; numerics bit-identical.
 
+## iphone.py, lidar.py (v26.5.0), android.py, mobile.py (v26.5.5)
+
+Phone recordings (spec `common/docs/iphone-recording.md` v1 + section 9 v2, `common/docs/android-recording.md`) as the same sensors dict
+`gpmf.extract` returns, so `imu` / `series` / `cadence` work unchanged.
+
+| name | kind | purpose |
+|---|---|---|
+| `iphone.extract` / `read_telemetry` / `lens_from` / `map_axes` | functions | iOS telemetry (CoreMotion `imu` lines), v26.5.0; **unchanged in v26.5.5** |
+| `lidar.open` -> `LidarReader` | function / class | the `HELIDAR1` depth container (iOS LiDAR `.lidar.bin`, Android `.depth.bin`; header `sensor` = `lidar` / `tof` / `arcore`) |
+| `android.extract` / `read_telemetry` | functions | Android telemetry: per-sensor `accl` / `gyro` / `grav` / `rotvec` lines, camera-clock `sync`, `K`, fused `gps` |
+| `android.orientation_of`, `map_axes`, `enu_to_nwu`, `quat_mul` | functions | display rotation -> axis map key; ROTATION_VECTOR (ENU) -> the CoreMotion x-north / y-west / z-up frame |
+| `android.clock_offset`, `first_frame_cam_t` | functions | camera clock -> host clock offset from the `sync` pairs; camera-clock time of video frame 0 |
+| `android.depth16_to_metres`, `arcore_confidence` | functions | reference decode of Camera2 `DEPTH16` / ARCore confidence into metres + 0/1/2 |
+| `mobile.platform_of`, `read_header`, `extract`, `depth_sensor`, `first_frame_t`, `open_depth` | functions | the platform facade: `extract` dispatches on the header's `platform` (absent = iOS) |
+
+### Android axis map (v26.5.5)
+SensorEvent frame = the natural-orientation device frame (x right, y up, z out of the screen), not rotated with the screen: CoreMotion's
+portrait frame, so `iphone.AXIS_MAP` is reused, keyed by `video.displayRotation` (else `video.orientation`):
+`0` portrait (y, x, z); `90` landscapeLeft (x, -y, z); `180` portraitUpsideDown (-y, -x, z); `270` landscapeRight (-x, y, z), as (up, right, back).
+Accelerometer / gravity read +g up at rest (the GPMF reaction convention): no sign flip (iOS flips CoreMotion's gravity-down). Gyro rad/s,
+right-hand rule: a right turn gives gyro . up < 0 -> positive `yaw_rate`.
+
+### Android outputs / invariants
+- Same keys as the iPhone dict, `source` "android", `imu {"host": True, "camera": "host"}`, extra `clock` {cameraSource, offsetS, syncPairs, synced}.
+- Sensor / gps times are host time, frame times camera time; with `camera.timestampSource` "unknown" the median of `sync` host - cam
+  shifts the camera clock; no `sync` -> offset 0, `clock.synced` False.
+- `gyro_bias_corrected`: True for `TYPE_GYROSCOPE`, True for the uncalibrated type when every line has `bias` (subtracted), else False.
+- `q` / `heading` only from `TYPE_ROTATION_VECTOR` (absolute, ENU rotated to x north / y west); a GAME_ROTATION_VECTOR becomes `game_q` /
+  `game_q_t` and never feeds the walking frame.
+- None without accelerometer + gyro; tolerant of a missing `end`, unknown line types and a truncated last line.
+- The iPhone path is untouched: `mobile.extract` of an iOS file returns exactly `iphone.extract`.
+
 ## Contract rules moved from `lab/CONTRACTS.md` (v26.3.0 Phase 7)
 
 The rules below used to be sections of the Lab contract. Section references (`§n`) point to `lab/CONTRACTS.md`; `§7.x`, `§8.1` and `§9.x` live in the README that the index of `lab/CONTRACTS.md` names. Text is verbatim apart from file paths; legacy names (`collision._X`, `src/x.py`) are facades of the engine names.

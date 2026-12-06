@@ -2254,3 +2254,38 @@ The cell conversion adds about 21 beeps (c6 → c16), unreviewed.
    - mono 1–1.5 m off (596.8, 621.8, 628.7, 730.7, 746.2 s).
 6. **Phantom cyclists** with tracks under 1 s at 168.7 and 323.2 s (2 samples).
 7. **c1's `worldmap.npz` / `birdseye.npz`** need a rebuild after the offline fusion (the recreated review run has them).
+
+## v26.5.5 — remaining false warnings, body calibration, recording spec v2 (plan [`plans/v26.5.5.md`](plans/v26.5.5.md); 2026-12-06; user "lets make the project advance as much as possible before i start devoting my time into reviews"; 0 drift on GoPro)
+**Built** (W1, W2 and W3, Sonnet, in parallel):
+- **Wall faces pulled to the image depth** (`source.lidarFarM` 0.3; mobile, LiDAR-scaled frames, image within 5 m). The face / edge test spoke the nearest protruding face cell, 0.8–2.9 m farther than the wall, while image depth and LiDAR agree on the wall (median 0.0 m). It can only move a face nearer.
+- **LiDAR under static items** (`depth.lidar.item*`; mobile, LiDAR-scaled frames): the LiDAR pixels under the mask's lowest rows (≤ 5.5 m, ≥ 3 pixels, ≥ 25% of the selection). Thin masks (≤ 8 depth columns) read the 5th percentile, their near edge.
+  - Two causes:
+    - between 4 and 5 m the fusion fades out the LiDAR, and the object-factor mono read 0.91 of LiDAR, with 16% more than 1 m off;
+    - a pole's LiDAR pixels are a minority of its mask, and parallax shifts the mask 2–3 columns.
+  - Movers are excluded: it reordered track roles and lost real events.
+- **Mobile camera-height prior** (`heightRatioMobile` chest 0.79, from the LiDAR height 1.408 m over the walk / 1.78 m). It applies to mobile rigs without LiDAR and without a typed height; LiDAR runs use their measured height and GoPro keeps 0.72. The no-LiDAR `planeTrack.gain` moves from 1.069 to 0.96 (the height change predicts 0.974): the old gain was absorbing the wrong height.
+- **Recording spec v2** (`common/docs/iphone-recording.md` §9, new `common/docs/android-recording.md` with an Android Studio prompt and a 30 s device test):
+  - header `platform: ios | android`, Camera2 intrinsics / distortion, `SENSOR_TIMESTAMP` source plus `sync` lines, Android sensor lines, depth container `sensor: lidar | tof | arcore`;
+  - v1 iPhone files stay valid;
+  - `engine.egosignals.mobile` (dispatch) and `engine.egosignals.android` (axis map per `displayRotation`, reusing the iPhone map; `rotationVector` → heading, `gameRotationVector` never used as heading; the uncalibrated gyro's bias is applied only when present);
+  - Lab source detection for Android folders.
+
+**Measured** (`Chest-left-iphone-0014`, offline passes on `e7680c2e2761`; the review collision c1 is untouched):
+- **Audit, beeps:** 203 (real 159 / wrong 7 / phantom 2) → **199 (160 / 2 / 2)**; LiDAR-backed real 127 → 131.
+- **Audit, speech:** 117 (59 / 2 / 2) → **117 (60 / 1 / 2)**.
+- **Recall:** two beeps for one pole at 721.0 / 721.5 s are gone. The first rested on a wrong 2.5 m (LiDAR 4.0 m), and the pole is still announced "in 5" at 727.5 s, so the user didn't reach it there. A third real beep (730.5 s) is still present but now audited as wrong.
+- **Phantom cyclists at 168.7 / 323.2 s are real:** they overtake from the left edge with tracks of about 0.5 s, and LiDAR confirms an object there. The audit's 1 s confirmation is the limit. No change.
+- **No-LiDAR bands, 0–5 m** (half 1 / half 2): 5.9% / 10.5% → 6.0% / 10.4%; 3–5 m bias −0.2% on the check half. Object factor kept at 0.75: no no-LiDAR predictor was found; the band score prefers 0.65, but the factor also feeds LiDAR runs.
+- **LiDAR-on output** with and without the height prior is identical.
+- **Android reader:** 35 synthetic tests; the iPhone path is bit-identical (`mobile.extract == iphone.extract`).
+
+**Known / possible issues:**
+1. **Still wrong:**
+   - 534.4 s (no LiDAR return on the pole itself);
+   - 619.3 s (a dark or glass wall with no return);
+   - 698.2 s (mono wall depth 1.2 m too far, with no LiDAR fallback);
+   - 238.5 s (a person at 5.5 m, beyond fusion).
+2. **The 0.79 chest ratio comes from one recording and one mount.**
+3. **No-LiDAR 1–2 m still reads 14–18% too far** (objects).
+4. **Android is untested on a device:** axis signs, camera clock, the K transform, gyro bias, upright video, ToF / ARCore depth and `rotationVector` heading accuracy.
+5. **An optional no-LiDAR-only object factor (0.65)** is open.

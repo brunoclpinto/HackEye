@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 import numpy.typing as npt
+import pytest
 
 from engine.core.lens import Lens
 from engine.depthscale import lidar
@@ -164,3 +165,65 @@ def test_object_correct_scales_only_the_object_pixels() -> None:
     out = lidar.object_correct(mono, grid, lut, 0.75)
     assert np.allclose(out[:, : DW // 2], 3.0) and np.allclose(out[:, DW // 2 :], 4.0)
     assert out.dtype == mono.dtype and np.all(mono == 4.0)  # the input is not touched
+
+
+def test_prefer_raw_is_the_lidar_in_raw_units_within_the_item_range_v26_5_5() -> None:
+    L = _new()
+    mono = _depth(0.4)
+    L.update_scale(0.0, 0.2, mono, _ground(1.4, 0.0), _grid())
+    lid = np.full((DH, DW), np.nan, dtype=np.float32)
+    lid[10, 10], lid[11, 11], lid[12, 12] = 2.0, 5.4, 5.6
+    out = L.prefer_raw(lid)
+    assert out is not None
+    assert out[10, 10] == pytest.approx(2.0 / 0.4, rel=1e-3) and out[11, 11] == pytest.approx(5.4 / 0.4, rel=1e-3)
+    assert np.isnan(out[12, 12]) and np.isnan(out[0, 0])  # beyond itemMaxM / no measurement
+    assert L.prefer_raw(None) is None
+    assert _new({"itemMaxM": 0}).prefer_raw(lid) is None  # off
+    assert _new().prefer_raw(lid) is None  # no scale yet
+
+
+def test_item_depth_reads_the_lidar_pixels_of_a_thin_item_v26_5_5() -> None:
+    """A pole 6 columns wide: LiDAR measured 2 of them (1.5 m), the fused map holds the background (3 m) elsewhere.
+    The median over the LiDAR pixels wins when there are enough of them; else the fused median stays."""
+    import dataclasses
+
+    from engine.depthscale.scale import item_depth_m
+
+    dmap = np.full((DH, DW), 3.0, dtype=np.float32)
+    prefer = np.full((DH, DW), np.nan, dtype=np.float32)
+    rr, cc = np.meshgrid(np.arange(30, 40), np.arange(40, 46), indexing="ij")
+    prefer[30:40, 44:46] = 1.5
+    dmap[30:40, 44:46] = 1.5
+    it = _bare_item()
+    it = dataclasses.replace(it, depth_cells=(rr.ravel() * GH // DH, cc.ravel() * GW // DW))
+    plain = item_depth_m(it, dmap, GH, GW, 1.0)
+    assert plain == pytest.approx(3.0)  # the legacy median reads the background
+    assert item_depth_m(it, dmap, GH, GW, 1.0, prefer) == pytest.approx(1.5)
+    assert item_depth_m(it, dmap, GH, GW, 1.0, prefer, (3, 0.9, 8, 20.0)) == pytest.approx(3.0)  # too small a share
+    assert item_depth_m(it, dmap, GH, GW, 1.0, None) == pytest.approx(3.0)
+    # a thin mask (6 columns) reads the near edge of its LiDAR pixels, a wide one (> itemThinCols) their median
+    prefer[30:40, 40:44] = 3.0
+    assert item_depth_m(it, dmap, GH, GW, 1.0, prefer) == pytest.approx(1.5)  # the near edge: the pole
+    assert item_depth_m(it, dmap, GH, GW, 1.0, prefer, (3, 0.25, 4, 20.0)) == pytest.approx(3.0)  # "wide": the median
+
+
+def _bare_item() -> Any:
+    from engine.core.types import Item
+
+    return Item(
+        group="static",
+        class_name="pole",
+        bbox=[0.3, 0.4, 0.4, 0.6],
+        contact_y=0.6,
+        distance_m=3.0,
+        lateral_m=0.0,
+        bearing=0.0,
+        clock=12,
+        pan=0.0,
+        area_frac=0.01,
+        clipped=False,
+        touches=True,
+        lane_hit=True,
+        along_path=False,
+        lane_cover=1.0,
+    )
