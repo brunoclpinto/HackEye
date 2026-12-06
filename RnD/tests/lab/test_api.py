@@ -48,6 +48,7 @@ ROUTES: list[tuple[str, list[str]]] = [
     ("/api/runs/{run_id}/collisions/compare", ["GET"]),
     ("/api/runs/{run_id}/collisions/{cid}", ["PATCH"]),
     ("/api/runs/{run_id}/collisions/{cid}", ["DELETE"]),
+    ("/api/runs/{run_id}/collisions/{cid}/audit", ["GET"]),  # v26.5.6
     ("/api/runs/{run_id}/worldmap", ["POST"]),
     ("/api/runs/{run_id}/worldmap", ["GET"]),
     ("/api/runs/{run_id}/worldmap/pose.json", ["GET"]),

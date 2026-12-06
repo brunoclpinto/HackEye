@@ -1,6 +1,7 @@
 // Canvas overlay: mask PNG, walking region, danger lane, horizon, role-coloured item outlines / boxes, ego HUD. Frame-synchronised to the <video>.
 import { ROLE_COLOR, lastAtOrBefore } from "../../util/index.js";
 import { itemTooltip, showTip } from "../../util/selection.js";
+import { egoExtraLines } from "../../util/ego.js";
 
 const PRELOAD = 20;          // frames each side of the playhead
 const CACHE_MAX = 160;       // LRU size (> 2*PRELOAD+1)
@@ -242,6 +243,7 @@ export class Overlay {
           `cadence  ${cad ? `${cad} steps/min` : "—"}${mark(e.cadenceHz, est.cadence ? "est" : "")}`,
           `step  ${sl ? `${sl} m` : "—"}${mark(e.stepLengthM, est.stepLength ? "est" : this.fixedStep != null ? "set" : "default")}`,
           `heading  ${hd ? `${hd > 0 ? "+" : ""}${hd}°` : "—"}`,
+          ...egoExtraLines(e, this.head?.settings?.walkingFrame ?? null),   // v26.5.6: phone runs only
         ];
       }
     }

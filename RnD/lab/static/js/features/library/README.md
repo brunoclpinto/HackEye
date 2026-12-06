@@ -17,3 +17,7 @@ The rules below used to be sections of the Lab contract. Section references (`§
 ### 9 Frontend — library and proxy
 
 **Library and proxy:** each recording shows duration, size, fps, chapter count and a proxy tag; "Build proxy" / "Retry build proxy" starts a build; the list polls every 2 s while a proxy builds. The video is attached once the proxy is ready.
+
+## v26.5.6
+
+The recording line (`util/recinfo.js deviceLine`) names Android sources: `Pixel 8 · Android · depth tof · LiDAR yes` (the header's `depth.sensor` as `depthSensor`, `platform` ios / android in the recording dict); every mobile source (iPhone, Meta glasses, Android) shows `LiDAR yes` / `LiDAR no`.

@@ -362,6 +362,10 @@ def _phone_extras(
     rec["lidar"] = str(lidar) if lidar else None
     rec["device"] = dev.get("marketing") or dev.get("model") or None
     rec["startUtc"] = (h.get("start") or {}).get("utc")
+    # v26.5.6: for the Lab's recording line: the phone platform and the depth sensor the header names (None when none)
+    src = rec.get("source")
+    rec["platform"] = "android" if src == "android" else ("ios" if src in ("iphone", "meta") else None)
+    rec["depthSensor"] = str(((h.get("depth") or h.get("lidar")) or {}).get("sensor") or "") or None
     seg = h.get("segment") or None
     rec["segment"] = (
         {"session": seg.get("session"), "part": seg.get("part"), "previous": seg.get("previous")}

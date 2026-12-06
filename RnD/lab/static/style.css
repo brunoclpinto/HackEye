@@ -334,3 +334,12 @@ button.link[hidden] { display: none; }
 .ref-flag-anchor { background: rgba(120,200,255,0.18); border-color: rgba(120,200,255,0.4); }
 .refs-status { font-size: 12px; color: var(--muted); } .refs-status.ok { color: #4ade80; } .refs-status.err { color: #ff6b6b; }
 #refsPng img { display: block; max-width: 100%; height: auto; margin-top: 8px; border: 1px solid var(--border); border-radius: 5px; }
+
+/* ---------------- audit labels in the review list (v26.5.6) ---------------- */
+.rv-audit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.rv-audit select { min-height: 36px; max-width: 100%; }
+.rv-audit-badge { font-size: 11px; font-weight: 700; border-radius: 8px; padding: 1px 7px; border: 1px solid var(--border); background: var(--panel2); color: var(--fg); }
+.rv-audit-badge.real { color: #4ade80; border-color: #4ade80; }
+.rv-audit-badge.wrong, .rv-audit-badge.beside { color: var(--caution); border-color: var(--caution); }
+.rv-audit-badge.phantom { color: var(--imminent); border-color: var(--imminent); }
+.rv-audit-badge.unknown, .rv-audit-badge.surface { color: var(--muted); }

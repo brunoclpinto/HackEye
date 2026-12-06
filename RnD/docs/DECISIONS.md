@@ -2289,3 +2289,36 @@ The cell conversion adds about 21 beeps (c6 → c16), unreviewed.
 3. **No-LiDAR 1–2 m still reads 14–18% too far** (objects).
 4. **Android is untested on a device:** axis signs, camera clock, the K transform, gyro bias, upright video, ToF / ARCore depth and `rotationVector` heading accuracy.
 5. **An optional no-LiDAR-only object factor (0.65)** is open.
+
+## v26.5.6 — the Lab ready for iPhone reviews, plus no-LiDAR objects (plan [`plans/v26.5.6.md`](plans/v26.5.6.md); 2026-12-06; 0 drift on GoPro; the iPhone engine output is unchanged)
+**Built** (W1 Lab UI, W2 no-LiDAR objects, Sonnet, in parallel):
+- **Audit in the Lab:** `GET /api/runs/<id>/collisions/<cid>/audit`. It is read-only (the collision directory is never written, as a test checks). The cache is `runs/<id>/audit/<cid>.json`, keyed on the hazards / events / LiDAR / VERSION signature, and is removed with its collision. The labelling moved to `lab.stages.audit`, and `tools/speech_audit.py` re-exports it.
+  - The review panel has a "Label events" button that puts a badge on every event: real / wrong / phantom / beside / unknown / surface, or "no LiDAR".
+  - The tooltip gives the reason: said distance, LiDAR distance and error, track, lane.
+  - A filter offers All / Suspect / one class, and a summary line gives the counts.
+  - On the 15-minute review run the endpoint takes 2.5 s.
+- **HUD on phones:** ψw and its source, the FOE shifts, `groundVisibleFromM`, camera height and its source, and `depthScaleSource`; GoPro is unchanged.
+- **Settings:** the heading select gains `device`, and a walking-frame select is added (auto / camera / foe / gps).
+- **Recording line:** the platform, the depth sensor and LiDAR yes / no for every mobile source (`platform` and `depthSensor` added to the recording dict).
+- **`depth.mobile.objectFactorNoLidar`:** an optional key, absent by default.
+- **`tools/speech_audit.py`:** a repeated `--set` used to drop every group but the last. That is fixed and tested.
+
+**Measured** (`Chest-left-iphone-0014`):
+- **No-LiDAR object factor** (band score = the mean of 1–2, 2–3 and 3–5 m; half 1 / half 2):
+  - 0.75: 0.0943 / 0.1259;
+  - 0.70: 0.0887 / 0.1126;
+  - **0.65: 0.0859 / 0.1070**, with the 1–2 m bias at +7.7% / +6.1% against +14.2% / +18.0%.
+- **But the audit with LiDAR off rejects it:**
+  - beeps 159 (real 101, wrong 23) at 0.75;
+  - 186 (117, 32) at 0.70, with 13 real events lost;
+  - 192 (102, 47) at 0.65, with 21 lost.
+  - **The factor stays at 0.75.** The depth score alone is not a valid tuning target for speech.
+- **Why objects read too far at 1–2 m without LiDAR:** binned by mono distance, the object LiDAR/mono ratio is flat at 0.65–0.83 from 1.25 to 8 m. The 1–2 m excess is regression to the mean, as at 0–1 m (v26.5.4); there is no clipping or class effect.
+  - The ground under the base is 29–41% too far at 1–2 m, because the ground isn't visible below about 2.4 m.
+  - Ground contact is better at 2–5 m (median 11–15% vs 14%) but wasn't shipped.
+
+**Known / possible issues:**
+1. **No-LiDAR objects read about 0.7 of their true distance at every range**, so they come out too near, while the 0.75 object factor shrinks them further. The audit prefers today's balance; review will tell.
+2. **Untested levers:** ground contact for objects from 2 m out, a near-range per-class correction, and an object factor of 0.78–0.80.
+3. **The audit's first request on a run computes it** (seconds); after that it is cached.
+4. **Timeline badges:** only the review list carries them, not the timeline strip.

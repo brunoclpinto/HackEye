@@ -59,3 +59,15 @@ def test_tally_counts_classes() -> None:
     t = sa.tally(rows, "speech")
     assert (t["total"], t["real"], t["wrong"], t["lidarReal"]) == (2, 1, 1, 1)
     assert sa.tally(rows, "beeps")["phantom"] == 1
+
+
+def test_repeated_set_flags_are_all_kept() -> None:
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("_sa", Path(__file__).resolve().parents[1] / "tools" / "speech_audit.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    argv = ["run", "--set", "a.b=1", "--json", "x.json", "--set", "c=2", "d=3"]
+    assert mod.set_args(argv) == ["a.b=1", "c=2", "d=3"]

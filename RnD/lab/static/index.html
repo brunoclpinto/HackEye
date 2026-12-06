@@ -118,11 +118,13 @@
             <option value="on">On</option><option value="off">Off</option></select></label>
         </div>
         <div class="two">
-          <label>Heading <select id="ovHeading" data-key="ego.headingSource" title="Where the heading comes from: auto, the gyro (IMU) or the image flow">
-            <option value="auto">Auto</option><option value="imu">IMU</option><option value="flow">Flow</option></select></label>
+          <label>Heading <select id="ovHeading" data-key="ego.headingSource" title="Where the heading comes from: auto, the gyro (IMU), the phone's own fused attitude (device) or the image flow">
+            <option value="auto">Auto</option><option value="imu">IMU</option><option value="device">Device</option><option value="flow">Flow</option></select></label>
           <label>Horizon <select id="ovHorizon" data-key="horizon.source" title="Where the horizon row comes from: the image, gravity (IMU) or both fused">
             <option value="image">Image</option><option value="gravity">Gravity</option><option value="fused">Fused</option></select></label>
         </div>
+        <label>Walking frame <select id="ovWalking" data-key="ego.walkingFrame" title="What the lane, &quot;ahead&quot; and the spoken clock follow: auto, the camera axis, the focus of expansion (foe) or the GPS course (phones only; a GoPro always follows the camera)">
+          <option value="auto">Auto</option><option value="camera">Camera</option><option value="foe">FOE</option><option value="gps">GPS</option></select></label>
         <label>Cadence <select id="ovCadence" data-key="ego.cadenceSource" title="Where the step cadence comes from: auto, the IMU or the image">
           <option value="auto">Auto</option><option value="imu">IMU</option><option value="image">Image</option></select></label>
         <label>Config overrides (this re-run only)
@@ -304,6 +306,11 @@
         </span>
         <button type="button" id="rvRetrain" title="Fine-tune the learned decision head (decision.model learned) on the reviews, fixtures and today's; CPU, a few minutes">Retrain</button>
         <a id="rvExport" href="#" download="notification-reviews.json" hidden>Export</a>
+      </div>
+      <div class="rv-audit">
+        <button type="button" id="rvAuditBtn" disabled title="Label every phrase and beep as real, wrong distance, phantom, beside the path or unknown (read-only: uses the recording's LiDAR when it has one, else the tracks and the lane)">Label events</button>
+        <select id="rvAuditFilter" aria-label="Show events by audit label" hidden></select>
+        <span id="rvAuditSum" class="hint" aria-live="polite"></span>
       </div>
       <div id="rvAddForm" class="rv-addform" hidden>
         <div class="row">

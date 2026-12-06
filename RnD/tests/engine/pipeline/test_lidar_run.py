@@ -23,7 +23,11 @@ TRUE_SCALE = 0.3  # metres per raw unit of the fixture's mono depth (the plane a
 
 
 def _run(
-    mobile: bool, lidar_fn: Any = None, config_depth: dict[str, Any] | None = None, object_factor: float | None = None
+    mobile: bool,
+    lidar_fn: Any = None,
+    config_depth: dict[str, Any] | None = None,
+    object_factor: float | None = None,
+    no_lidar_factor: float | None = None,
 ) -> dict[str, Any]:
     args, kw = _wf._tp._call(worldmap.load_config())
     cfg = args[3]
@@ -31,6 +35,8 @@ def _run(
         cfg["depth"]["lidar"].update(config_depth)
     if object_factor is not None:
         cfg["depth"]["mobile"]["objectFactor"] = object_factor
+    if no_lidar_factor is not None:
+        cfg["depth"]["mobile"]["objectFactorNoLidar"] = no_lidar_factor
     import dataclasses
 
     args = (*args[:4], dataclasses.replace(args[4], hfov_deg=69.0, projection="rectilinear"), *args[5:])
@@ -91,6 +97,18 @@ def test_the_object_factor_only_moves_a_phone_and_only_the_object_depth() -> Non
         if a["hazards"] and b["hazards"]
     ]
     assert d, "the fixture window has items"
+
+
+def test_the_no_lidar_object_factor_is_read_only_without_lidar() -> None:
+    unset = _run(True, _provider(), {"mode": "off"})  # key unset: falls back to objectFactor
+    assert unset["settings"]["depthMobile"] == {"objectFactor": 0.75}
+    no_lidar = _run(True, no_lidar_factor=0.6)
+    assert no_lidar["settings"]["depthMobile"] == {"objectFactor": 0.6}
+    off = _run(True, _provider(), {"mode": "off"}, no_lidar_factor=0.6)
+    assert off["settings"]["depthMobile"] == {"objectFactor": 0.6}
+    with_lidar = _run(True, _provider(), no_lidar_factor=0.6)
+    assert with_lidar == _run(True, _provider(), no_lidar_factor=0.3)  # a LiDAR run never reads it
+    assert with_lidar["settings"]["depthMobile"]["objectFactor"] == 0.75
 
 
 def test_a_held_out_lidar_frame_keeps_the_held_scale() -> None:

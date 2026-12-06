@@ -10,6 +10,7 @@ from fastapi import APIRouter, Body, HTTPException, Query
 from lab import collisions, reviews
 from lab.api import rundata, worldmap
 from lab.api.deps import _cid, _coll_call, _collision, _run
+from lab.stages import audit as audit_stage
 
 router = APIRouter()
 
@@ -76,6 +77,7 @@ def delete_collision(run_id: str, cid: str) -> dict[str, Any]:
     _cid(run, cid)
     count = reviews.count_for_collision(run["request"]["recording"], run_id, cid)
     _coll_call(collisions.delete, run_id, cid, count)
+    audit_stage.forget(run_id, cid)
     with rundata._hz_lock:
         rundata._hz_cache.pop((run_id, cid), None)
     with worldmap._wm_lock:

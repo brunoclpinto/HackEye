@@ -616,8 +616,14 @@ def setup(
             (_kinds == wmap.KIND_SURFACE) | (_kinds == wmap.KIND_OBJECT),  # static ground and static objects
         )
     _mob = (s.config.get("depth") or {}).get("mobile") or {}
-    if s.mobile and s.plane and float(_mob.get("objectFactor", 1.0)) != 1.0 and s.depth_maps is not None:
-        s.obj_factor = float(_mob["objectFactor"])
+    # v26.5.6: a mobile rig WITHOUT LiDAR uses ``objectFactorNoLidar`` when set (LiDAR runs keep ``objectFactor``)
+    _of = float(
+        _mob.get("objectFactorNoLidar", _mob.get("objectFactor", 1.0))
+        if s.lidar is None
+        else _mob.get("objectFactor", 1.0)
+    )
+    if s.mobile and s.plane and _of != 1.0 and s.depth_maps is not None:
+        s.obj_factor = _of
         _kinds = wmap.class_kinds(
             s.worldmap_config if s.worldmap_config is not None else wmap.load_config(), list(s.class_names)
         )

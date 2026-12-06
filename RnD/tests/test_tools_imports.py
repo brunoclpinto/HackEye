@@ -161,6 +161,7 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.collisions": ("collision_dir",),
         "lab.recordings": ("get_recording",),
         "lab.stages": ("collision", "lidar"),
+        "lab.stages.audit": ("CLASSES", "audit", "classify", "lidar_stats", "tally"),
         "lab.store": ("runs",),
     },
     "worldmap_render.py": {

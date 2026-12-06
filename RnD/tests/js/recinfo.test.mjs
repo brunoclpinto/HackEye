@@ -9,6 +9,8 @@ test("deviceLine", () => {
   assert.equal(deviceLine({ source: "gopro" }), "GoPro");
   assert.equal(deviceLine({ source: "meta", lidar: null }), "Meta glasses · LiDAR no");
   assert.equal(deviceLine({}), "video file");
+  assert.equal(deviceLine({ device: "Pixel 8", source: "android", depthSensor: "tof", lidar: "/m/x.depth.bin" }), "Pixel 8 · Android · depth tof · LiDAR yes");
+  assert.equal(deviceLine({ source: "android", lidar: null }), "Android · LiDAR no");
 });
 
 test("partInfo", () => {

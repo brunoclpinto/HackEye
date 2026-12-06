@@ -1,13 +1,16 @@
 // Pure helpers of the library list (v26.5.0): what a recording says about its device, source, LiDAR and part of a session.
 
-const SOURCE_LABEL = { iphone: "iPhone", meta: "Meta glasses", gopro: "GoPro", video: "video file" };
+const SOURCE_LABEL = { iphone: "iPhone", android: "Android", meta: "Meta glasses", gopro: "GoPro", video: "video file" };
 
-/** "iPhone 12 Pro Max · iPhone · LiDAR yes" (device only when the header names one; no LiDAR note for GoPro / plain video). */
+const MOBILE = new Set(["iphone", "meta", "android"]);
+
+/** "iPhone 12 Pro Max · iPhone · LiDAR yes" (device only when the header names one; Android adds the depth sensor; no LiDAR note for GoPro / plain video). */
 export function deviceLine(r) {
   const parts = [];
   if (r.device) parts.push(r.device);
   parts.push(SOURCE_LABEL[r.source] ?? r.source ?? "video file");
-  if (r.source === "iphone" || r.source === "meta") parts.push(`LiDAR ${r.lidar ? "yes" : "no"}`);
+  if (r.source === "android" && r.depthSensor) parts.push(`depth ${r.depthSensor}`);   // v26.5.6: the header's depth sensor (tof, arcore, ...)
+  if (MOBILE.has(r.source)) parts.push(`LiDAR ${r.lidar ? "yes" : "no"}`);
   return parts.join(" · ");
 }
 

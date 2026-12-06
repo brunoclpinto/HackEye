@@ -5,7 +5,8 @@
 
 Run it in the Lab container (``docker exec rnd-lab-1 sh -c "cd /rnd && python tools/speech_audit.py ..."``). ``--config`` / ``--set`` re-run the
 collision pass offline on the run (a new collision dir, read, and deleted again: nothing is left in the store). The audit needs the recording's
-LiDAR (``lab.stages.lidar``); without it only the track / lane tests run.
+LiDAR (``lab.stages.lidar``); without it only the track / lane tests run. The labelling (``lab/stages/audit.py``, v26.5.6) is shared with the Lab's
+``GET /api/runs/<id>/collisions/<cid>/audit``.
 
 Truth per event (item at the frame nearest to the event, ``hazards.json``):
 
@@ -31,7 +32,6 @@ from __future__ import annotations
 
 import json
 import sys
-from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -39,204 +39,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import engine.core.paths  # noqa: E402,F401  (loads src/engine before tests/ shadows it)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import cv2  # noqa: E402
-import numpy as np  # noqa: E402
-
-LIDAR_MAX_M = 5.5
-MIN_CELLS = 8
-MIN_COVER = 0.3
-FREE_CELLS, FREE_MAX_M = 40, 4.5
-LOOKBACK_S = 1.0  # a beep goes on after its item left the frame: the item's last frame within this window
-TRACK_AGE_S = 1.0
-LANE_MARGIN_M = 0.7  # = roles.peopleBeside.besideMarginM
-CLASSES = ("real", "wrong", "phantom", "beside", "unknown", "surface")
-WORST = ("phantom", "beside", "wrong", "unknown", "real", "surface")  # tie-break order of an episode's tones
+from lab.stages.audit import CLASSES, audit, classify, lidar_stats, tally  # noqa: E402,F401  (the labelling lives in the Lab since v26.5.6)
 
 # Named configs: every v26.5.2 / v26.5.3 feature off as dotted collision overrides (v26.5.3 = the shipped default).
 OFF_53 = {"roles.nearHold.enabled": "off", "roles.sideHold.enabled": "off", "roles.peopleBeside.enabled": "off", "cells.mode": "off"}
 OFF_52 = {"depth.lidar.mode": "off", "depth.mobile.objectFactor": 1.0}
 CONFIGS = {"v26.5.3": {}, "v26.5.2": dict(OFF_53), "v26.5.1": {**OFF_53, **OFF_52}}
-
-
-def lidar_stats(item: dict[str, Any], lid: np.ndarray[Any, Any] | None, lens: dict[str, Any]) -> dict[str, Any] | None:
-    """LiDAR depth inside the item's outline (``outlineFull`` or ``bboxFull``, fractions of the frame) on the LiDAR grid ``lid`` (h, w): {n,
-    cover, zMed, zNear, xc} or None without LiDAR / outline."""
-    if lid is None:
-        return None
-    h, w = lid.shape
-    poly = item.get("outlineFull")
-    mask = np.zeros((h, w), np.uint8)
-    if poly and len(poly) >= 3:
-        pts = np.array([[p[0] * w, p[1] * h] for p in poly], np.float32).round().astype(np.int32)
-        cv2.fillPoly(mask, [pts], 1)
-    elif item.get("bboxFull"):
-        x0, y0, x1, y1 = item["bboxFull"]
-        mask[int(y0 * h) : max(int(y0 * h) + 1, int(np.ceil(y1 * h))), int(x0 * w) : max(int(x0 * w) + 1, int(np.ceil(x1 * w)))] = 1
-    else:
-        return None
-    cells = int(mask.sum())
-    if cells == 0:
-        return None
-    v = lid[mask > 0]
-    v = v[np.isfinite(v) & (v > 0)]
-    ys, xs = np.nonzero(mask)
-    # the base band (bottom 30% of the outline's rows): LiDAR sees the ground / foot of an object there; ``rowAlive`` = LiDAR returns across
-    # the whole rows of that band (the sensor is working there), so an empty band is free space, not a dropout
-    y0, y1 = ys.min(), ys.max()
-    rows = slice(int(y1 - 0.3 * (y1 - y0)), y1 + 1)
-    band = mask[rows] > 0
-    bv = lid[rows][band]
-    st: dict[str, Any] = {"n": int(len(v)), "cells": cells, "cover": round(len(v) / cells, 3), "xc": float(xs.mean() + 0.5) / w,
-                          "baseCells": int(band.sum()), "baseN": int((np.isfinite(bv) & (bv > 0)).sum()),
-                          "rowAlive": round(float((np.isfinite(lid[rows]) & (lid[rows] > 0)).mean()), 3)}
-    if len(v):
-        st["zMed"] = float(np.median(v))
-        st["zNear"] = float(np.percentile(v, 20))
-    return st
-
-
-def classify(item: dict[str, Any] | None, wt: dict[str, Any] | None, ls: dict[str, Any] | None, lens: dict[str, Any], step_m: float,
-             lane_half: float, warning: bool, age_s: float = 0.0) -> tuple[str, dict[str, Any]]:
-    """(class, details) of one event's item. ``wt`` the world track of the item's image track (None), ``ls`` ``lidar_stats``."""
-    if item is None:
-        return "unknown", {"why": "no item"}
-    d = float(item.get("distanceM") or 0.0)
-    lat = float(item.get("lateralM") or 0.0)
-    confirmed = bool(wt and (wt.get("trusted") or float(wt.get("age") or 0.0) >= TRACK_AGE_S)) or age_s >= TRACK_AGE_S
-    on_course = bool(item.get("collision")) or bool(wt and wt.get("onCourse"))
-    det: dict[str, Any] = {"d": round(d, 2), "lat": round(lat, 2), "track": confirmed, "held": item.get("held"), "source": item.get("source"), "depthM": item.get("depthM"),
-                           "contactY": item.get("contactY"), "clipped": item.get("clipped"),
-                           "lidarN": ls["n"] if ls else None, "lidarCover": ls["cover"] if ls else None}
-    have = bool(ls and "zMed" in ls and d <= LIDAR_MAX_M and ls["n"] >= MIN_CELLS and (ls["cover"] >= MIN_COVER or ls["n"] >= 3 * MIN_CELLS))
-    free = bool(ls and ls["baseN"] == 0 and ls["baseCells"] >= FREE_CELLS and ls["rowAlive"] >= 0.3 and d <= FREE_MAX_M
-                and item.get("heldFromMemory") is None)
-    if have:
-        assert ls is not None
-        z, zn = ls["zMed"], ls["zNear"]
-        det.update(zMed=round(z, 2), zNear=round(zn, 2), cover=ls["cover"])
-        # lateral at the LiDAR depth: the engine's lateral moved along the item's own ray from d to z
-        fx, cx, w = float(lens["fx"]), float(lens["cx"]), float(lens["w"])
-        lat = lat + ((ls["xc"] * w - cx) / fx) * (z - d)
-        det["latLidar"] = round(lat, 2)
-    in_lane = abs(lat) <= lane_half + LANE_MARGIN_M or on_course
-    ctx = item.get("role") in ("none", "context")
-    det["inLane"] = in_lane
-    if have:
-        tol = max(step_m, 0.2 * z)
-        err = min(abs(d - z), abs(d - zn))
-        det["err"] = round(d - z, 2)
-        if err <= tol:
-            cls = "real"
-        elif min(z, zn) - d > max(2.0, 0.5 * d) and not confirmed:
-            cls = "phantom"  # LiDAR sees open space / far surface where the item is said to be
-        elif confirmed:
-            cls = "wrong"
-        else:
-            cls = "phantom"
-        if cls in ("real", "wrong") and warning and not ctx and not in_lane:
-            cls = "beside"
-        det["basis"] = "lidar"
-        return cls, det
-    det["basis"] = "track"
-    if free and not confirmed:
-        det["basis"] = "lidar-free"
-        return "phantom", det
-    if not confirmed:
-        return "unknown", det
-    if warning and not ctx and not in_lane:
-        return "beside", det
-    return "real", det
-
-
-def audit(run_id: str, hazards: dict[str, Any], events: list[dict[str, Any]], reader: Any, grid_hw: tuple[int, int] = (68, 120)) -> dict[str, Any]:
-    """Label every speech line and beeps episode. Returns {rows, speech, beeps} (rows: one dict per event)."""
-    from lab.stages import lidar as stage_lidar
-
-    frames = hazards["frames"]
-    ft = np.array([f["t"] for f in frames])
-    st = hazards["settings"]
-    lens = st["lens"]
-    lane_half = float(st.get("laneHalfWidthM", 0.6))
-    step_m = float(st.get("stepLengthM") or 0.67)
-    cache: dict[int, np.ndarray[Any, Any] | None] = {}
-    runs: dict[Any, list[float]] = {}  # image track -> [start of the current run, last seen] and per frame the run's age, built once
-    age: list[dict[Any, float]] = []
-    for fr in frames:
-        cur: dict[Any, float] = {}
-        for x in fr["hazards"]:
-            r = runs.get(x["trackId"])
-            if r is None or fr["t"] - r[1] > 0.5:
-                r = runs[x["trackId"]] = [fr["t"], fr["t"]]
-            r[1] = fr["t"]
-            cur[x["trackId"]] = fr["t"] - r[0]
-        age.append(cur)
-
-    def lidar_at(t: float) -> np.ndarray[Any, Any] | None:
-        if reader is None:
-            return None
-        k = reader.at_video_t(float(t))
-        if k is None:
-            return None
-        if k not in cache:
-            cache.clear()
-            cache[k] = stage_lidar.to_grid(reader.read(k)[0], grid_hw[1], grid_hw[0])
-        return cache[k]
-
-    def label(t: float, tid: Any, warning: bool) -> tuple[str, dict[str, Any]]:
-        i = int(np.clip(np.searchsorted(ft, t), 0, len(ft) - 1))
-        if i > 0 and abs(ft[i - 1] - t) < abs(ft[i] - t):
-            i -= 1
-        fr = frames[i]
-        item = next((x for x in fr["hazards"] if x["trackId"] == tid), None)
-        j = i
-        while item is None and j > 0 and t - ft[j] < LOOKBACK_S:
-            j -= 1
-            fr = frames[j]
-            item = next((x for x in fr["hazards"] if x["trackId"] == tid), None)
-        if item is None:
-            return "unknown", {"why": "item not in frame"}
-        i = j
-        wt = next((w for w in fr.get("worldTracks", []) if tid in (w.get("imageTracks") or [])), None)
-        ls = lidar_stats(item, lidar_at(fr["t"]), lens)
-        cls, det = classify(item, wt, ls, lens, step_m, lane_half, warning, age[i].get(tid, 0.0))
-        det.update(className=item.get("className"), role=item.get("role"))
-        return cls, det
-
-    rows = []
-    tones = [e for e in events if e["type"] == "tone" and str(e.get("kind", "")).startswith(("collision", "proximity"))]
-    for e in events:
-        if e["type"] == "speech" and e.get("text"):
-            tid = e.get("trackId")
-            warning = e.get("role") in ("danger", "final")
-            if tid is None:
-                cls, det = "surface", {}
-            else:
-                cls, det = label(e["t"], tid, warning)
-                if det.get("className") in ("crosswalk", "curb", "lane-line-dashed", "continuous solid") or e.get("urgency") == "none" and det.get("role") == "none" and det.get("className") in ("crosswalk", "curb"):
-                    cls = "surface"
-            rows.append({"type": "speech", "t": round(e["t"], 3), "text": e["text"], "role": e.get("role"), "cls": cls, **det})
-        elif e["type"] == "beeps":
-            kind = str(e.get("kind", ""))
-            if not kind.startswith(("collision", "proximity")):
-                rows.append({"type": "beeps", "t": round(e["t"], 3), "text": e.get("text", kind), "kind": kind, "cls": "surface"})
-                continue
-            tid = e.get("trackId")
-            ts = [x["t"] for x in tones if x.get("trackId") == tid and e["t"] - 1e-6 <= x["t"] <= e.get("tEnd", e["t"]) + 1e-6] or [e["t"]]
-            labs = [label(t, tid, True) for t in ts]
-            cnt = Counter(c for c, _ in labs)
-            cls = max(cnt, key=lambda c: (cnt[c], -WORST.index(c)))
-            det = next(d for c, d in labs if c == cls)
-            rows.append({"type": "beeps", "t": round(e["t"], 3), "tEnd": e.get("tEnd"), "text": e.get("text", kind), "kind": kind, "tones": len(ts),
-                         "toneCls": dict(cnt), "cls": cls, **det})
-    return {"rows": rows, **{k: tally(rows, k) for k in ("speech", "beeps")}}
-
-
-def tally(rows: list[dict[str, Any]], typ: str) -> dict[str, Any]:
-    sub = [r for r in rows if r["type"] == typ]
-    out: dict[str, Any] = {c: sum(1 for r in sub if r["cls"] == c) for c in CLASSES}
-    out["total"] = len(sub)
-    out["lidarReal"] = sum(1 for r in sub if r["cls"] == "real" and r.get("basis") == "lidar")
-    return out
 
 
 def render(name: str, a: dict[str, Any]) -> str:
@@ -299,6 +107,18 @@ def compare(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
     return sorted(out, key=lambda s: float(s[2:11]))
 
 
+def set_args(argv: list[str]) -> list[str]:
+    """Every ``key=value`` after any ``--set`` (v26.5.6: a repeated ``--set`` used to drop all but the last group)."""
+    out: list[str] = []
+    on = False
+    for a in argv:
+        if a.startswith("--"):
+            on = a == "--set"
+        elif on and "=" in a:
+            out.append(a)
+    return out
+
+
 def main() -> None:
     argv = sys.argv[1:]
     if not argv:
@@ -324,9 +144,9 @@ def main() -> None:
     reader = stage_lidar.open_reader(rec)
     if "--config" in opt:
         name = val("--config") or "v26.5.3"
-        overrides = {**CONFIGS[name], **parse_set([a for a in argv[opt["--set"] + 1 :] if "=" in a and not a.startswith("--")] if "--set" in opt else [])}
+        overrides = {**CONFIGS[name], **parse_set(set_args(argv))}
     elif "--set" in opt:
-        name, overrides = "custom", parse_set([a for a in argv[opt["--set"] + 1 :] if "=" in a and not a.startswith("--")])
+        name, overrides = "custom", parse_set(set_args(argv))
     else:
         name, overrides = val("--collision") or "c1", None
     if overrides is None:
