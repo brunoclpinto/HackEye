@@ -34,6 +34,33 @@ def ego_sources(sens: dict[str, Any] | None) -> dict[str, Any] | None:
     return {"source": (sens or {}).get("source"), "body": "host", "tilt": tilt}
 
 
+def lidar_provider(rec: dict[str, Any] | None, depth_hw: tuple[int, int], hold_out: int = 0) -> Any:
+    """v26.5.2: the engine's LiDAR input: ``t -> (h, w) float32 LiDAR depth (m, NaN = none) on the depth grid`` of
+    the LiDAR frame
+    nearest to video time ``t`` (within 70 ms, ``stages.lidar.to_grid``: the spec's alignment rule), or None.
+    ``hold_out`` n > 0:
+    every n-th LiDAR frame (record index % n == 0) is withheld (None), for the held-out score. None without LiDAR
+    (the engine
+    never reads files)."""
+    from lab.stages import lidar as stage_lidar
+
+    reader = stage_lidar.open_reader(rec)
+    if reader is None:
+        return None
+    cache: dict[int, np.ndarray[Any, Any]] = {}
+
+    def at(t: float) -> np.ndarray[Any, Any] | None:
+        k = reader.at_video_t(float(t))
+        if k is None or (hold_out > 0 and k % hold_out == 0):
+            return None
+        if k not in cache:
+            cache.clear()
+            cache[k] = stage_lidar.to_grid(reader.read(k)[0], depth_hw[1], depth_hw[0])
+        return cache[k]
+
+    return at
+
+
 def _build_worldmap(run_id: str, cid: str) -> None:
     """v26.2.6: the world map is built with the run, after the collision pass. A failure is logged; the run is done."""
     try:
@@ -151,6 +178,13 @@ def collision_pass(
         )  # full-frame runs call exactly as before
         if sens is not None:
             extra["sensors"] = sens
+        lid_cfg = (config.get("depth") or {}).get("lidar") or {}
+        if depth is not None and window is None and sens is not None and str(lid_cfg.get("mode", "auto")) != "off":
+            # v26.5.2: the recording's LiDAR (iPhone Pro), optional: the engine uses it on a mobile rig with
+            # anchored depth only
+            provider = lidar_provider(rec, depth["depth"].shape[-2:], int(lid_cfg.get("holdOut", 0)))
+            if provider is not None:
+                extra["lidar"] = provider
         routes = ego_sources(sens)  # rule 1: host IMU for the body signals; None for GoPro (output unchanged)
         if job is not None:  # only a job reports (a synchronous pass calls exactly as before)
             extra["progress"] = lambda i, n: job.report(0.4 * i / max(n, 1))
@@ -186,6 +220,11 @@ def collision_pass(
                 "distanceSource": hazards.get("distanceSource"),
                 "projection": hazards.get("projection"),
                 **({"egoSources": routes} if routes else {}),
+                **(
+                    {"lidar": {"mode": str(lid_cfg.get("mode", "auto")), "holdOut": int(lid_cfg.get("holdOut", 0))}}
+                    if "lidar" in extra
+                    else {}
+                ),
             },
             "overrides": overrides,
             "label": "",

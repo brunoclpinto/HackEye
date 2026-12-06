@@ -94,7 +94,16 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "make_fixture.py": {},
     "sensors_report.py": {
-        "sensors": ("crop", "gps_course_offset", "gps_good", "gps_step_length", "gps_xy", "heading_series", "hilights", "vertical_signals"),
+        "sensors": (
+            "crop",
+            "gps_course_offset",
+            "gps_good",
+            "gps_step_length",
+            "gps_xy",
+            "heading_series",
+            "hilights",
+            "vertical_signals",
+        ),
         "collision": ("_sensor_series", "estimate_cadence", "load_config"),
         "lab.analysis": ("get_run", "run_dir"),
         "lab.collisions": ("collision_dir", "resolve"),
@@ -119,6 +128,12 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.recordings": ("sensors_for",),
         "lab.stages": ("reference",),
     },
+    "reference_check.py": {  # v26.5.2: a library reference scored against LiDAR + GPS
+        "engine": ("reference",),
+        "lab.collisions": ("lens_of",),
+        "lab.recordings": ("get_recording", "sensors_for"),
+        "lab.stages": ("lidar", "reference"),
+    },
     "reference_score.py": {
         "lab.stages": ("reference",),
     },
@@ -138,9 +153,13 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
 
 # v26.4.10: the learned-model tools (student, birdseye, tracking, decision, position) moved to HackEye-Models ``learned/``;
 # tools/course/ holds the course evaluation of v26.4.7 (a rule scorer), listed as "course/<file>".
-TOOL_FILES = sorted([p.name for p in TOOLS.glob("*.py")] + [f"course/{p.name}" for p in (TOOLS / "course").glob("*.py")])
+TOOL_FILES = sorted(
+    [p.name for p in TOOLS.glob("*.py")] + [f"course/{p.name}" for p in (TOOLS / "course").glob("*.py")]
+)
 IMPORTABLE_TOOLS = [t for t in TOOL_FILES if t not in SCRIPTS_WITHOUT_MAIN]
-TRIPLES = [(tool, mod, name) for tool, reads in sorted(FACADE_READS.items()) for mod, names in reads.items() for name in names]
+TRIPLES = [
+    (tool, mod, name) for tool, reads in sorted(FACADE_READS.items()) for mod, names in reads.items() for name in names
+]
 
 
 def _load_tool(file_name: str) -> ModuleType:
@@ -211,9 +230,7 @@ def test_every_tool_listed() -> None:
 
 @pytest.mark.parametrize("tool", TOOL_FILES)
 def test_table_covers_static_reads(tool: str) -> None:
-    listed = {
-        (mod, name.split(".")[0]) for mod, names in FACADE_READS.get(tool, {}).items() for name in names
-    }
+    listed = {(mod, name.split(".")[0]) for mod, names in FACADE_READS.get(tool, {}).items() for name in names}
     static = {(mod, name) for mod, names in _static_reads(TOOLS / tool).items() for name in names}
     assert static <= listed, f"{tool} reads names missing from FACADE_READS: {sorted(static - listed)}"
 

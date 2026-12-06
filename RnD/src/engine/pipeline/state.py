@@ -61,6 +61,11 @@ class RunState:
     lens: Any = None
     depth_t: Any = None
     depth_maps: Any = None
+    lidar_in: Any = None
+    lidar: Any = None
+    obj_factor: Any = None
+    obj_lut: Any = None
+    lid_cfg: Any = None
     anchor_mode: Any = None
     relative: Any = None
     plane: Any = None
@@ -229,6 +234,8 @@ class FrameState:
     k: Any = None
     geo: Any = None
     dmap: Any = None
+    lid_scale: Any = None
+    lid_out: Any = None
     items: Any = None
     a_hz: Any = None
     a_raw: Any = None

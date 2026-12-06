@@ -225,6 +225,21 @@
     "thresholds": {"beep": 0.0, "speak": 0.0}
   },
   "perception": {"keyframeEvery": 1},
+  "depth": {
+    "lidar": {
+      "mode": "auto",
+      "nearM": 5.0,
+      "blendM": 1.0,
+      "minM": 0.5,
+      "maxM": 5.0,
+      "minPixels": 300,
+      "emaSeconds": 0.5,
+      "holdSeconds": 3.0,
+      "holdOut": 0,
+      "height": {"minPoints": 200, "iterations": 100, "inlierM": 0.04, "minInlierFraction": 0.5, "maxNormalDeg": 35.0, "maxM": 8.0, "windowSeconds": 10.0, "minFits": 5}
+    },
+    "mobile": {"objectFactor": 0.75}
+  },
   "pathChange": {"headingDeg": 20.0, "sustainSeconds": 2.0, "referenceTauSeconds": 30.0, "onSurfaceChange": false},
   "speech": {
     "globalMinGapSeconds": 2.5, "contextMaxDelaySeconds": 3.0, "contextMaxItems": 3, "summaryHoldSeconds": 0.5,

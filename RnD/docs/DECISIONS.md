@@ -2120,3 +2120,40 @@ The recordings come from the iOS app's Capture feed (`Apple/` v26.1.1, now in `m
 6. **Distortion:** the iPhone distortion table is stored, not applied (wide lens; the video's distortion correction state is not in the header).
 7. **Lab UI:** the heading select doesn't offer `device`; it works through a JSON override.
 8. **`tools/equivalence.py capture --only X`** rewrites `manifest.json` with only X. Patch the corpus by hand, or capture everything.
+
+## v26.5.2 — depth on the new base (plan [`plans/v26.5.2.md`](plans/v26.5.2.md); 2026-12-06; collision v26.2.14, 0 drift on GoPro)
+**Built** (W1 depth and W2 reference, Sonnet, in parallel on separate files):
+- **LiDAR scale anchor** (`engine.depthscale.lidar`, config `depth.lidar`). Per keyframe, `median(LiDAR / mono)` over the static pixels with LiDAR in 0.5–5 m (≥ 300 pixels; hold 3 s, then the plane scale), smoothed by a log-space EMA of 0.5 s. `ego.depthScaleSource` is `lidar | plane`.
+- **Near fusion:** `used = w·L + (1−w)·scale·mono`, with `w = clip((5 − L)/1, 0, 1)` (no step at the hand-over). It feeds items, the ground corrector and the live map. The engine receives LiDAR as an optional per-frame input (`lidar=`) and never reads files.
+- **Camera height and pitch from the LiDAR ground plane** (RANSAC + SVD on the walkable points): `ego.lidarHeightM`, `lidarPitchDeg`, `cameraHeightM` (10 s median) and its source. `groundVisibleFromM` uses the LiDAR height.
+- **Non-LiDAR tuning** (mobile and plane only): `depth.mobile.objectFactor` 0.75 on the plane-scaled mono depth of static-object pixels. Against LiDAR, ground pixels read 1.0–1.05 but objects 0.6–0.8 in both halves of the walk. A near correction based on depth alone can't fix 0–1 m, because the ground is first seen at about 2.4 m.
+- **Score v2:** `lidar_score.json` gains `used` and `used.heldOut`. `depth.lidar.holdOut` withholds every n-th LiDAR record (scoring only; default off).
+- **Reference library on iPhone:** `engine.reference.rectify` and `engine.student.labels` go through the `Lens` (pinhole K: rectify is the identity apart from the window; the GoPro path is bit-identical). The stage uses telemetry times and the host-IMU gait (`sensors_for`), and `tools/reference_check.py` is new. A reference of `Chest-left-iphone-0014` 0–450 s is in `/media/reference`.
+
+**Measured** (`Chest-left-iphone-0014`, collisions on run `e7680c2e2761`):
+
+| Measure | v26.5.1 | v26.5.2 |
+|---|---|---|
+| LiDAR on, held-out 0–450 s, 0–5 m | 8.5% / −1.8% | 5.8% / −0.3% |
+| LiDAR on, held-out 0–450 s, 0–1 m | +1.05 m | +0.58 m |
+| LiDAR on, held-out 0–450 s, 1–2 m | +0.78 m | +0.18 m |
+| LiDAR on, held-out 0–450 s, 3–5 m | 8.6% | 5.4% |
+| LiDAR on, held-out 450–907 s, 0–5 m | 26.6% / +26.3% | 9.4% / +0.7% |
+| Scale source | — | LiDAR on 99.5% of frames |
+| LiDAR off, tuned 0–450 s (fit), 0–5 m | 8.5% | 8.3% |
+| LiDAR off, tuned 0–450 s (fit), 1–2 m | +0.78 m | +0.43 m |
+| LiDAR off, tuned 450–907 s (check), 0–5 m | 26.6% / +26.3% | 17.2% / +13.1% |
+| LiDAR off, tuned 450–907 s (check), 1–2 m | +0.96 m | +0.46 m |
+
+- **Camera height** from LiDAR: 1.41 m median (p10–p90 1.33–1.53), against the 1.28 m body setting (1.78 m × the chest ratio, about 9% low; the setting is unchanged). LiDAR pitch vs gravity pitch: +0.16° median difference, MAD 1.3°, correlation 0.93. Visible ground: 2.69 m.
+- **Reference vs LiDAR:** 5.6–7.1% median relative error at 0–8 m. Path vs GPS ratio 0.935, with minutes 1–7 at 0.94–1.12 and an rms of 1–2.5 m. The first minute is GPS warm-up.
+- **Speech, full walk vs v26.5.1** (c1: 114 speech lines, 116 beeps): LiDAR on gives 123 / 169, LiDAR off tuned gives 114 / 176. There are more beeps because object distances shrink. Unreviewed.
+
+**Known / possible issues:**
+1. **The no-LiDAR scale level is still scene-driven:** the plane scale stays near 0.52 while the LiDAR-implied scale swings 0.38–0.57. That leaves +13% on 450–907 s; the gait does not track it.
+2. **0–1 m is still +0.4 to +0.6 m too far on held-out frames.** LiDAR fusion makes it exact where a record exists. O41 is partly addressed.
+3. **Unreviewed speech:** more beeps, from the shorter object distances.
+4. **Offline world map:** `lab/stages/worldmap.py` gets the LiDAR scale but not the near fusion. The live map does.
+5. **Collision re-runs don't refresh `lidar_score.json`.**
+6. **Library permissions:** `/media/reference` was root-owned and needed `chown 1000` (a fresh mount may repeat it). The library `run.json` says end 907 s for a 0–450 s reference.
+7. **The camera height setting (chest ratio) is about 9% low** vs LiDAR. When LiDAR is present the LiDAR height is used.

@@ -40,7 +40,19 @@ __all__ = [
 ]
 
 # The per-frame values of the skipped perception stages that later stages (and the output) read.
-HELD_FIELDS: tuple[str, ...] = ("a_now", "dc_rep", "dmap", "ds", "geo", "group", "k", "level", "raw", "region")
+HELD_FIELDS: tuple[str, ...] = (
+    "a_now",
+    "dc_rep",
+    "dmap",
+    "ds",
+    "geo",
+    "group",
+    "k",
+    "level",
+    "lid_out",
+    "raw",
+    "region",
+)
 
 
 def every(config: dict[str, Any]) -> int:

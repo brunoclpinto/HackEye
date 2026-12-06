@@ -23,12 +23,18 @@ def run_collision(
     worldmap_config: Any = None,
     progress: Any = None,
     sensors: Any = None,
+    lidar: Any = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Per-frame hazards and the speech/tone event list. ``motion`` = {"t","dx","dy"} arrays or None.
 
     ``sensors`` (v26.2.11): the recording's device telemetry (``sensors.extract``, on the recording's time line) or None; with it the heading
     comes from the gyro (``ego.headingSource``), the cadence / stationary from the accelerometer, and the ego block gains the gravity pitch /
     roll and the GPS fix. Without it the pass is exactly the v26.2.10 one.
+
+    ``lidar`` (v26.5.2): None, or a callable ``t -> (Dh, Dw) float array | None`` (video time -> the frame's LiDAR depth in
+    metres, planar z, resampled to the depth map's grid, NaN = no measurement; None = no LiDAR frame at that time). The Lab reads the
+    file; the engine never does. Used only on a mobile rig with relative (anchored) depth and ``depth.lidar.mode`` not "off": it
+    anchors the depth scale, fuses into the near range and measures the camera height (``ego.depthScaleSource: "lidar"``).
 
     ``sounds`` (v26.1.16): the Lab's sound profile ({"kinds": {...}, "speechRate"}, see ``resolve_sounds``) or None = the defaults of
     ``collision.json`` ``tones``; it sets the pitch, duration and repeat interval of the tone events.
@@ -57,6 +63,7 @@ def run_collision(
         worldmap_config,
         progress,
         sensors,
+        lidar,
     )
 
     for i in range(s.n):

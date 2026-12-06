@@ -32,7 +32,7 @@ import numpy.typing as npt
 
 from engine import birdseye
 from engine import reference as ref
-from lab import recordings
+from lab import collisions, recordings
 from lab.stages.frames import _FrameReader
 from lab.store import collision_docs as cdocs
 from lab.store import runs, util
@@ -66,6 +66,15 @@ class ModelLike(Protocol):
     def infer(self, images: list[Arr]) -> tuple[Arr, Arr, Arr, Arr]: ...
 
     def release(self) -> None: ...
+
+
+def _source_lens(resolved: dict[str, Any], src_w: int, src_h: int) -> Any:
+    """The calibrated pinhole ``Lens`` of the run's collision (``resolved.lens``, source K, in grid pixels) scaled to
+    the source frame; None for GoPro / hfov-only runs (the equidistant fisheye of ``hfovDeg``)."""
+    lens = collisions.lens_of(resolved)
+    if lens is None or lens.model != "pinhole":
+        return None
+    return lens.scaled_to(src_w, src_h)
 
 
 def reference_dir(run_id: str) -> Path:
@@ -163,8 +172,11 @@ def build_reference(
     report: Report | None = None,
     model_factory: Callable[[], ModelLike] | None = None,
     reader_factory: Callable[[dict[str, Any]], Any] | None = None,
+    end_s: float | None = None,
 ) -> dict[str, Any]:
     """Build the reference of ``run_id`` and write its files; returns the ``reference.json`` document (``done``).
+    ``end_s`` (v26.5.2, tools / tests only; the job never passes it) stops the keyframes at that recording time, inside
+    the run's range: the reference of the first part of a longer run.
     ``report(fraction)`` is called between windows (it raises ``errors._Cancelled`` when the job was cancelled). The
     model (``model_factory()``, default DA3-BASE on the GPU) is created here and released before the CPU steps."""
     t_start = time.perf_counter()
@@ -194,6 +206,13 @@ def build_reference(
     out = runs.run_dir(run_id)
     cdir = cdocs.collision_dir(run_id, cid)
     src_w, src_h = int(run.get("srcW") or rec["width"]), int(run.get("srcH") or rec["height"])
+    lens = _source_lens(resolved, src_w, src_h)
+    sens: dict[str, Any] | None = None
+    if lens is not None:  # a phone: the calibrated pinhole lens; per-frame times from its telemetry
+        try:
+            sens = recordings.sensors_for(req["recording"])
+        except Exception as exc:  # no telemetry: nominal times, as GoPro
+            util._log(f"run {run_id}: sensors unavailable for the reference reader ({exc!r})")
 
     with np.load(out / "grids.npz") as z:
         grids, grid_t = z["grids"], np.asarray(z["t"], dtype=np.float64)
@@ -225,17 +244,25 @@ def build_reference(
         int(spec["h"]),
         float(cfg["rectLongFovDeg"]),
         float(cfg["outScale"]),
+        lens,
     )
     wgeom = geom.scaled(0.5)  # the work grid (model output, depth, hindsight) is half the rectified view
     work_w, work_h = wgeom.out_w, wgeom.out_h
-    mx, my = ref.rectify_map_geom(src_w, src_h, hfov, geom, clamp=False)
-    wmx, wmy = ref.rectify_map_geom(src_w, src_h, hfov, wgeom, clamp=False)
+    mx, my = ref.rectify_map_geom(src_w, src_h, hfov, geom, clamp=False, lens=lens)
+    wmx, wmy = ref.rectify_map_geom(src_w, src_h, hfov, wgeom, clamp=False, lens=lens)
     valid_work, gx_map, gy_map = _work_maps(wmx, wmy, src_w, src_h, gw, gh)
 
     fps = float(cfg["fps"])
     start, end = float(req["start"]), float(req["end"])
+    if end_s is not None:
+        end = min(end, float(end_s))
     n_nominal = math.floor((end - start) * fps + 1e-9)
-    reader = (reader_factory or _FrameReader)(rec)
+    if reader_factory is not None:
+        reader = reader_factory(rec)
+    elif lens is not None:
+        reader = _FrameReader(rec, frame_times=(sens or {}).get("frame_t"))
+    else:
+        reader = _FrameReader(rec)
     rects: list[Arr | None] = []
     kinds: list[Arr] = []
     try:
@@ -455,7 +482,7 @@ def build_reference(
         [frames[i].rng for i in range(n)],
         kinds,
         valid_work,
-        (src_w, src_h, hfov, wgeom),
+        (src_w, src_h, hfov, wgeom, lens),
         t_kf,
         bands,
     )
@@ -517,6 +544,7 @@ def build_reference(
             **cfg,
             "cameraHeightM": cam_h,
             "hfovDeg": hfov,
+            "lens": None if lens is None else lens.to_dict("K"),  # v26.5.2: the source-size pinhole lens of a phone
             "srcW": src_w,
             "srcH": src_h,
             "window": run.get("window"),
@@ -691,7 +719,7 @@ def _depth_scores(
     rngs: Sequence[Arr],
     kinds: Sequence[Arr],
     valid_work: Arr,
-    geo: tuple[int, int, float, ref.RectGeom],
+    geo: tuple[Any, ...],
     t_kf: Arr,
     bands: list[float],
     *,
@@ -707,10 +735,11 @@ def _depth_scores(
     off in the build, whose numbers and document stay as they were."""
     if depth_npz is None or depth_npz["units"] != "metric":
         return {"bands": []}
-    src_w, src_h, hfov, wgeom = geo
+    src_w, src_h, hfov, wgeom = geo[:4]
+    lens = geo[4] if len(geo) > 4 else None
     d_t, d_maps = depth_npz["t"], depth_npz["depth"]
     dh, dw = d_maps.shape[1:]
-    rows, cols, inside = ref.grid_to_rect_geom(src_w, src_h, hfov, wgeom, dw, dh)
+    rows, cols, inside = ref.grid_to_rect_geom(src_w, src_h, hfov, wgeom, dw, dh, lens)
     scales = _depth_scales(hazards, len(d_t))
     secant: Arr = np.ones((dh, dw), np.float32)
     if to_range:
@@ -719,7 +748,7 @@ def _depth_scores(
         sx = (np.arange(dw, dtype=np.float64) + 0.5) * src_w / dw - 0.5
         sy = (np.arange(dh, dtype=np.float64) + 0.5) * src_h / dh - 0.5
         px, py, front = source_plane(
-            np.broadcast_to(sx[None, :], (dh, dw)), np.broadcast_to(sy[:, None], (dh, dw)), src_w, src_h, hfov
+            np.broadcast_to(sx[None, :], (dh, dw)), np.broadcast_to(sy[:, None], (dh, dw)), src_w, src_h, hfov, lens
         )
         secant = np.where(front, np.sqrt(1.0 + px * px + py * py), np.nan).astype(np.float32)
     near = _nearest(d_t, t_kf)
@@ -876,6 +905,7 @@ def score_against_library(run_id: str, cid: str | None = None) -> dict[str, Any]
     cdir = cdocs.collision_dir(run_id, cid)
     out = runs.run_dir(run_id)
     src_w, src_h, hfov = int(s["srcW"]), int(s["srcH"]), float(s["hfovDeg"])
+    lens = collisions.lens_of({"lens": s["lens"]}) if s.get("lens") else None  # v26.5.2 (phone references)
 
     # the run's keyframes: the reference's, inside the run's range
     start, end = float(req["start"]), float(req["end"])
@@ -902,7 +932,7 @@ def score_against_library(run_id: str, cid: str | None = None) -> dict[str, Any]
             depth_npz = {"t": np.asarray(z["t"], dtype=np.float64), "depth": z["depth"], "units": str(z["units"])}
             depth_kind = str(z["kind"]) if "kind" in z.files else "z"
     wcfg, kind_lut = _kind_lut(run, cdoc)
-    wmx, wmy = ref.rectify_map_geom(src_w, src_h, hfov, wgeom, clamp=False)
+    wmx, wmy = ref.rectify_map_geom(src_w, src_h, hfov, wgeom, clamp=False, lens=lens)
     valid_work, gx_map, gy_map = _work_maps(wmx, wmy, src_w, src_h, gw, gh)
     kinds = [_class_kinds(grids, grid_t, float(t), kind_lut, gy_map, gx_map, valid_work) for t in t_kf]
 
@@ -919,7 +949,7 @@ def score_against_library(run_id: str, cid: str | None = None) -> dict[str, Any]
                 refined = z["kind"]
             if len(refined) == len(wm["t"]):
                 map_refined = _map_scores(wm, wcfg, kind_lut, hind, t_kf, xy, heading, bands, lab_kinds=refined)
-    rngs, geo = list(ref_rng[sel]), (src_w, src_h, hfov, wgeom)
+    rngs, geo = list(ref_rng[sel]), (src_w, src_h, hfov, wgeom, lens)
     depth_doc = _depth_scores(depth_npz, hazards, rngs, kinds, valid_work, geo, t_kf, bands, bias=True)
     # z-depth is compared as the build does (``depth``) and as a ray range
     # (``depthRange``); a range map is the same twice

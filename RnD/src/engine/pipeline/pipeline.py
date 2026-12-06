@@ -41,6 +41,7 @@ class Pipeline:
         worldmap_config: Any = None,
         progress: Any = None,
         sensors: Any = None,
+        lidar: Any = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Per-frame hazards and the speech/tone event list (see ``run_collision`` for the arguments)."""
         self.stats = PipelineStats()
@@ -57,6 +58,7 @@ class Pipeline:
             worldmap_config,
             progress,
             sensors,
+            lidar,
         )
 
         for i in range(s.n):

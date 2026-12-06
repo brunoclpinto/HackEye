@@ -4,15 +4,24 @@ The rectified view is a crop of the lens-axis rectilinear image of an equidistan
 ``f_eq = (src_w / 2) / radians(hfov / 2)``, optical centre at the source centre ``((W - 1) / 2, (H - 1) / 2)``).
 ``rect_geometry`` derives its size, focal length and principal point from the run (analysed window, model input size),
 never from constants tied to one source size; ``RectGeom`` carries them.
+
+v26.5.2: every function takes an optional ``lens`` (``engine.core.lens.Lens`` of the SOURCE frame, pixel centres at
++0.5). None = the equidistant fisheye of ``hfov_deg`` (GoPro; the code path of v26.5.1, bit for bit). A pinhole lens
+(an iPhone: ``K`` of the written frames) makes the rectification the identity apart from the window / scale: the
+source ray of a view pixel is ``((sx + 0.5 - cx) / fx, (sy + 0.5 - cy) / fy)``.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
+
+if TYPE_CHECKING:
+    from engine.core.lens import Lens
 
 __all__ = [
     "RectGeom",
@@ -79,6 +88,19 @@ def _plane_to_src(x: F64, y: F64, src_w: int, src_h: int, f_eq: float) -> tuple[
     return (src_w - 1) / 2.0 + scale * x, (src_h - 1) / 2.0 + scale * y
 
 
+def _pinhole(lens: Lens | None) -> bool:
+    return lens is not None and lens.model == "pinhole"
+
+
+def _to_src(x: F64, y: F64, src_w: int, src_h: int, f_eq: float, lens: Lens | None) -> tuple[F64, F64]:
+    """Source pixel (centres on integers) of the ray ``(x, y, 1)``: the pinhole lens' own projection, else the
+    equidistant fisheye."""
+    if _pinhole(lens):
+        assert lens is not None
+        return x * lens.fx + lens.cx - 0.5, y * lens.fy + lens.cy - 0.5
+    return _plane_to_src(x, y, src_w, src_h, f_eq)
+
+
 def rect_geometry(
     src_w: int,
     src_h: int,
@@ -88,12 +110,15 @@ def rect_geometry(
     input_h: int,
     long_fov_deg: float,
     out_scale: float,
+    lens: Lens | None = None,
 ) -> RectGeom:
     """Rectified view of a run: size = ``(input_w, input_h) * out_scale`` rounded to even numbers; focal from
     ``long_fov_deg`` on the long side, capped (fov reduced) so the long-side edge midpoints of the view stay inside the
     analysed ``window`` (``{x0, y0, w, h}`` in source pixels; None = the whole frame) in the fisheye source; principal
     point where the lens axis falls when the view is centred on the window centre's ray (a centred window gives the
-    image centre; an off-centre one an off-axis crop of the lens-axis rectilinear image)."""
+    image centre; an off-centre one an off-axis crop of the lens-axis rectilinear image). A pinhole ``lens`` (source
+    size) replaces the fisheye: the view is the window rescaled (the focal is capped by the same rule, so a window
+    narrower than ``long_fov_deg`` gives a view of exactly the window)."""
     win = window or {"x0": 0, "y0": 0, "w": src_w, "h": src_h}
     x0, y0, ww, wh = int(win["x0"]), int(win["y0"]), int(win["w"]), int(win["h"])
     f_eq = _f_eq(src_w, hfov_deg)
@@ -105,12 +130,17 @@ def rect_geometry(
     # lens-axis plane coordinates of the window centre's ray
     dx = x0 + (ww - 1) / 2.0 - (src_w - 1) / 2.0
     dy = y0 + (wh - 1) / 2.0 - (src_h - 1) / 2.0
-    r = math.hypot(dx, dy)
-    theta = r / f_eq
-    if theta >= math.radians(89.0):
-        raise ValueError("the window centre is not in front of the lens")
-    rho = math.tan(theta)
-    xc, yc = (rho * dx / r, rho * dy / r) if r > 0.0 else (0.0, 0.0)
+    if _pinhole(lens):
+        assert lens is not None
+        xc = (x0 + (ww - 1) / 2.0 + 0.5 - lens.cx) / lens.fx
+        yc = (y0 + (wh - 1) / 2.0 + 0.5 - lens.cy) / lens.fy
+    else:
+        r = math.hypot(dx, dy)
+        theta = r / f_eq
+        if theta >= math.radians(89.0):
+            raise ValueError("the window centre is not in front of the lens")
+        rho = math.tan(theta)
+        xc, yc = (rho * dx / r, rho * dy / r) if r > 0.0 else (0.0, 0.0)
 
     half = (long_px - 1) / 2.0
 
@@ -120,7 +150,7 @@ def rect_geometry(
         py = np.array([yc, yc]) + (0.0 if long_w else off)
         if float(np.hypot(px, py).max()) >= math.tan(math.radians(89.0)):
             return False
-        sx, sy = _plane_to_src(px, py, src_w, src_h, f_eq)
+        sx, sy = _to_src(px, py, src_w, src_h, f_eq, lens)
         return bool(((sx >= x0) & (sx <= x0 + ww - 1) & (sy >= y0) & (sy <= y0 + wh - 1)).all())
 
     f = f0
@@ -149,7 +179,9 @@ def _centred(out_w: int, out_h: int, rect_hfov_deg: float) -> RectGeom:
     return RectGeom(out_w, out_h, f, (out_w - 1) / 2.0, (out_h - 1) / 2.0, long_fov)
 
 
-def rectify_map_geom(src_w: int, src_h: int, hfov_deg: float, geom: RectGeom, clamp: bool = True) -> tuple[F32, F32]:
+def rectify_map_geom(
+    src_w: int, src_h: int, hfov_deg: float, geom: RectGeom, clamp: bool = True, lens: Lens | None = None
+) -> tuple[F32, F32]:
     """``(map_x, map_y)`` (float32, each ``(geom.out_h, geom.out_w)``, for ``cv2.remap``) of the equidistant fisheye
     source seen through ``geom``. Pixel centres sit on integer coordinates. ``clamp=False`` keeps the coordinates that
     fall outside the source (the caller masks them out); the default clips them to the source."""
@@ -158,7 +190,7 @@ def rectify_map_geom(src_w: int, src_h: int, hfov_deg: float, geom: RectGeom, cl
     v = np.arange(geom.out_h, dtype=np.float64) - geom.cy
     x = np.broadcast_to(u[None, :] / geom.f, (geom.out_h, geom.out_w))
     y = np.broadcast_to(v[:, None] / geom.f, (geom.out_h, geom.out_w))
-    map_x, map_y = _plane_to_src(x, y, src_w, src_h, f_eq)
+    map_x, map_y = _to_src(x, y, src_w, src_h, f_eq, lens)
     if clamp:
         map_x = np.clip(map_x, 0.0, src_w - 1.0)
         map_y = np.clip(map_y, 0.0, src_h - 1.0)
@@ -180,7 +212,7 @@ def rectify_map(
 
 
 def grid_to_rect_geom(
-    src_w: int, src_h: int, hfov_deg: float, geom: RectGeom, grid_w: int, grid_h: int
+    src_w: int, src_h: int, hfov_deg: float, geom: RectGeom, grid_w: int, grid_h: int, lens: Lens | None = None
 ) -> tuple[npt.NDArray[np.int64], npt.NDArray[np.int64], npt.NDArray[np.bool_]]:
     """Where each cell of a ``grid_h x grid_w`` grid laid over the whole fisheye frame lands in the view ``geom``:
     ``(row, col, inside)`` of shape ``(grid_h, grid_w)`` (nearest rectified pixel; ``inside`` is False where the
@@ -190,13 +222,19 @@ def grid_to_rect_geom(
     py = (np.arange(grid_h, dtype=np.float64) + 0.5) * src_h / grid_h - 0.5 - (src_h - 1) / 2.0
     dx = np.broadcast_to(px[None, :], (grid_h, grid_w))
     dy = np.broadcast_to(py[:, None], (grid_h, grid_w))
-    r = np.hypot(dx, dy)
-    theta = r / f_eq
-    front = theta < math.radians(89.0)
-    rho = np.where(front, np.tan(np.where(front, theta, 0.0)), 0.0)
-    safe_r = np.where(r > 0.0, r, 1.0)
-    x = np.where(r > 0.0, rho * dx / safe_r, 0.0)
-    y = np.where(r > 0.0, rho * dy / safe_r, 0.0)
+    if _pinhole(lens):
+        assert lens is not None
+        front: npt.NDArray[np.bool_] = np.ones((grid_h, grid_w), dtype=bool)
+        x = (dx + (src_w - 1) / 2.0 + 0.5 - lens.cx) / lens.fx
+        y = (dy + (src_h - 1) / 2.0 + 0.5 - lens.cy) / lens.fy
+    else:
+        r = np.hypot(dx, dy)
+        theta = r / f_eq
+        front = theta < math.radians(89.0)
+        rho = np.where(front, np.tan(np.where(front, theta, 0.0)), 0.0)
+        safe_r = np.where(r > 0.0, r, 1.0)
+        x = np.where(r > 0.0, rho * dx / safe_r, 0.0)
+        y = np.where(r > 0.0, rho * dy / safe_r, 0.0)
     u = np.rint(x * geom.f + geom.cx).astype(np.int64)
     v = np.rint(y * geom.f + geom.cy).astype(np.int64)
     inside: npt.NDArray[np.bool_] = front & (u >= 0) & (u < geom.out_w) & (v >= 0) & (v < geom.out_h)

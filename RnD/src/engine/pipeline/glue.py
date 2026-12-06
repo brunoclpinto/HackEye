@@ -9,12 +9,22 @@ from engine.core import groundgeom
 from engine.core.groundgeom import ego_frame
 from engine.core.types import Item, trusted_track
 from engine.decision.features import item_features, rows_matrix
+from engine.depthscale.lidar import fuse_metres, object_correct
 from engine.output.hazards import hazard_dict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-__all__ = ["LAST_WORLD_TRACKS_MS", "apply_decision", "bottom_distance", "hidden_fn", "predict_velocities"]
+__all__ = [
+    "LAST_WORLD_TRACKS_MS",
+    "apply_decision",
+    "bottom_distance",
+    "fuse_metres",
+    "hidden_fn",
+    "object_correct",
+    "object_kinds",
+    "predict_velocities",
+]
 
 
 # ms of the world-track step per frame of the last run_collision (metrics tool; not in the output)
@@ -108,3 +118,11 @@ def apply_decision(
         if count_age and it.track_id >= 0:
             dec.seen[it.track_id] = dec.seen.get(it.track_id, 0) + 1
     return n
+
+
+def object_kinds(class_names: list[str]) -> Any:
+    """(n,) bool lookup of the classes the world map calls a static object (the Lab's LiDAR score applies the mobile
+    object factor with it, v26.5.2)."""
+    from engine import worldmap
+
+    return worldmap.class_kinds(worldmap.load_config(), list(class_names)) == worldmap.KIND_OBJECT

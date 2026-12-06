@@ -52,6 +52,7 @@ def _run(
     if walking_frame is not None:
         config["ego"]["walkingFrame"] = walking_frame
     config["ego"].update(ego or {})
+    config["depth"]["mobile"]["objectFactor"] = 1.0  # v26.5.2 phone depth tuning: not under test here
     args = (*args[:4], dataclasses.replace(args[4], hfov_deg=69.0, projection="rectilinear"), *args[5:])
     if mobile:
         kw["sensors"] = _mobile(kw["sensors"])

@@ -376,3 +376,16 @@ def test_needs_a_done_run_with_a_collision_run(run_dir: Path) -> None:
     (run_dir / "run.json").write_text(json.dumps({**doc, "status": "running"}))
     with pytest.raises(RuntimeError, match="not done"):
         reference.build_reference(RUN, model_factory=FakeModel, reader_factory=FakeReader)
+
+
+def test_gait_from_iphone_sensors() -> None:
+    """v26.5.2: the gait check takes the telemetry of ``sensors_for`` as it is: the iPhone host IMU has the same
+    ``accl`` / ``accl_t`` keys as GPMF."""
+    from lab.stages import reference as stage
+
+    t = np.arange(0.0, 60.0, 1 / 100.0)
+    accl = np.stack([9.81 + 3.0 * np.sin(2 * np.pi * 1.9 * t), 0 * t, 0 * t], axis=1)  # 1.9 Hz walking
+    sens = {"accl": accl, "accl_t": t, "source": "iphone", "imu": {"host": True, "camera": "host"}}
+    cfg = ref_cfg.load_config()
+    g = stage.gait_from_sensors(sens, 0.0, 60.0, 60.0 * 1.9 * 0.46 * 1.78 / 2.0 * 2.0, 60.0, 1.78, 1.35, cfg)
+    assert g["ok"] is not None and abs(float(g["cadenceHz"]) - 1.9) < 0.15

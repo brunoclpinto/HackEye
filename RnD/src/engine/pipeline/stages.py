@@ -70,6 +70,7 @@ from engine.core.types import (
 )
 from engine.decision import features as decision_features
 from engine.decision import runtime as decision_mod
+from engine.depthscale import lidar as _lidar
 from engine.depthscale.anchors import (
     DepthAnchor as _DepthAnchor,
 )
@@ -339,6 +340,7 @@ def setup(
     worldmap_config: Any,
     progress: Any,
     sensors: Any,
+    lidar: Any = None,
 ) -> RunState:
     """The setup block of ``run_collision`` (everything before the frame loop): builds, fills and returns the run state ``s``."""
     s = RunState()
@@ -354,6 +356,7 @@ def setup(
     s.worldmap_config = worldmap_config
     s.progress = progress
     s.sensors = sensors
+    s.lidar_in = lidar
     if s.worldmap_config is None:
         s.worldmap_config = wm_config.default_config_loader()
     s.grids = np.asarray(s.grids)
@@ -557,6 +560,37 @@ def setup(
     s.mobile = bool(s.sser is not None and _is_mobile(s.sensors) and s.projection != "fisheye")
     s.walk_psi = s.walk_valid = None
     s.walk_info = None
+    # v26.5.2: LiDAR depth (optional, mobile rigs): the scale anchor, the near fusion and the ground-plane height; and the
+    # near-range correction of the scaled mono depth of a mobile rig (it is not used on a frame whose scale is LiDAR's)
+    s.lidar = None
+    s.obj_factor = s.obj_lut = None
+    s.lid_cfg = (s.config.get("depth") or {}).get("lidar") or {}
+    if (
+        s.lidar_in is not None
+        and s.mobile
+        and s.relative
+        and s.depth_maps is not None
+        and str(s.lid_cfg.get("mode", "auto")) != "off"
+    ):
+        _kinds = wmap.class_kinds(
+            s.worldmap_config if s.worldmap_config is not None else wmap.load_config(), list(s.class_names)
+        )
+        s.lidar = _lidar.LidarDepth(
+            s.lid_cfg,
+            s.lens,
+            s.depth_maps.shape[-2],
+            s.depth_maps.shape[-1],
+            s.gh,
+            s.gw,
+            (_kinds == wmap.KIND_SURFACE) | (_kinds == wmap.KIND_OBJECT),  # static ground and static objects
+        )
+    _mob = (s.config.get("depth") or {}).get("mobile") or {}
+    if s.mobile and s.plane and float(_mob.get("objectFactor", 1.0)) != 1.0 and s.depth_maps is not None:
+        s.obj_factor = float(_mob["objectFactor"])
+        _kinds = wmap.class_kinds(
+            s.worldmap_config if s.worldmap_config is not None else wmap.load_config(), list(s.class_names)
+        )
+        s.obj_lut = _kinds == wmap.KIND_OBJECT
     wf = str(s.ego_cfg.get("walkingFrame", "camera"))
     if wf not in ("auto", "camera"):
         raise ValueError(f"ego.walkingFrame must be 'auto' or 'camera', not {wf!r}")
@@ -729,6 +763,25 @@ def surface_horizon(s: RunState, f: FrameState) -> None:
     s.h_state = s.horizon
 
 
+def _camera_height_m(s: RunState) -> float:
+    """The camera height the visible-ground distance uses: the LiDAR ground plane's (median over 10 s) when the run has
+    it, else the setting (v26.5.2)."""
+    h = None if s.lidar is None else s.lidar.height_m()
+    return float(s.settings.camera_height_m) if h is None else h
+
+
+def _lidar_ego(s: RunState, f: FrameState) -> dict[str, Any]:
+    """v26.5.2: the ego block's camera height (with its source) and LiDAR fields; nothing without a LiDAR run."""
+    if s.lidar is None:
+        return {}
+    h = s.lidar.height_m()
+    return {
+        "cameraHeightM": _r(float(s.settings.camera_height_m) if h is None else h, 3),
+        "cameraHeightSource": "setting" if h is None else "lidar",
+        **(f.lid_out or {}),
+    }
+
+
 def egosignals_lookup(s: RunState, f: FrameState) -> None:
     f.cadence = f.heading = f.flow_heading = None
     f.stationary = False
@@ -776,7 +829,7 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
                 if s.walk_on:
                     f.walk_src = "gps" if bool(s.walk_valid[f.j]) else "none"
                     f.walk_yaw = float(s.walk_psi[f.j]) if f.walk_src == "gps" else 0.0
-                f.ground_visible = ground_visible_from_m(s.lens, f.pitch_now, s.settings.camera_height_m, f.walk_yaw)
+                f.ground_visible = ground_visible_from_m(s.lens, f.pitch_now, _camera_height_m(s), f.walk_yaw)
     f.walk_cadence = None if f.stationary else f.cadence  # a standing user's bob is not a gait
     if s.sser is not None and s.ego_cfg.get("rollCorrect", False):
         f._roll = math.radians(f.ego_sens.get("rollCorrectDeg") or 0.0)
@@ -801,6 +854,24 @@ def surface_crosswalk(s: RunState, f: FrameState) -> None:
     )
     if f.cw_change:
         s.cw_marks.append((f.t, f.cw_change))
+
+
+def _lidar_depth(s: RunState, f: FrameState) -> Any:
+    """v26.5.2: the frame's LiDAR (None = none / held out): scale anchor, ground-plane height, near fusion. Sets
+    ``f.lid_scale`` (the smoothed scale while it holds) and ``f.lid_out`` (the ego block's LiDAR fields); returns the
+    depth map (raw units) the items, the ground and the map read."""
+    lid = s.lidar_in(f.t)
+    L = s.lidar
+    n = L.update_scale(f.t, f.dt, f.dmap, lid, f.grid)
+    f.lid_scale = L.scale
+    if lid is not None:
+        L.add_fit(f.t, L.fit_plane(lid, None if f.region is None else f.region.mask))
+    f.lid_out = {
+        "lidarPixels": n,
+        "lidarHeightM": None if L.last_fit is None or L.last_fit[0] != f.t else _r(L.last_fit[1], 3),
+        "lidarPitchDeg": None if L.last_fit is None or L.last_fit[0] != f.t else _r(L.last_fit[2], 2),
+    }
+    return L.fuse_raw(f.dmap, lid) if f.lid_scale is not None else f.dmap
 
 
 def detection(s: RunState, f: FrameState) -> None:
@@ -857,6 +928,13 @@ def detection(s: RunState, f: FrameState) -> None:
                     f.region, f.dmap, f.a_hz, s.settings.camera_height_m, s.gh, s.gw, s.f, s.anchor_rows
                 )
                 s.anchor.update(f.t, f.dt, f.a_raw, f.a_cells)
+        f.lid_scale = None
+        if (
+            s.obj_factor is not None
+        ):  # v26.5.2: a mobile rig: the plane-scaled mono reads static objects too far (tuned on LiDAR)
+            f.dmap = _lidar.object_correct(f.dmap, f.grid, s.obj_lut, s.obj_factor)
+        if s.lidar is not None:
+            f.dmap = _lidar_depth(s, f)
         for it in f.items:
             it.depth_on = True
             it.depth_raw = _item_depth_m(it, f.dmap, s.gh, s.gw, s.depth_rows_frac)
@@ -934,7 +1012,7 @@ def tracking(s: RunState, f: FrameState) -> None:
                 it.lateral_m = (it.lateral_m - s.lat_off) * (f.d_s / it.distance_m) + s.lat_off
                 it.distance_m = f.d_s
         if s.relative:  # anchored ground metres (before the level c)
-            f.a_t = s.anchor.value
+            f.a_t = s.anchor.value if f.lid_scale is None else f.lid_scale
             it.depth_raw = None if (f.a_t is None or it.depth_raw is None) else f.a_t * it.depth_raw
         if it.depth_raw is not None:
             f.tr.dhist.append((f.t, it.depth_raw))  # relative: anchored metres, the level c applies at use
@@ -982,6 +1060,10 @@ def depthscale(s: RunState, f: FrameState) -> None:
             s.depth_scale_source = "ground" if s.c_source == "ground" else "prior"
         f.a_now = s.anchor.value
         f.ds = None if f.a_now is None else f.level
+        if (
+            f.lid_scale is not None
+        ):  # v26.5.2: LiDAR's scale replaces the plane / gait level (``a_now`` x ``ds`` = metres per unit)
+            f.a_now, f.ds, f.level, s.c_source, s.depth_scale_source = f.lid_scale, 1.0, 1.0, "lidar", "lidar"
     else:
         f.ds, f.a_now, s.c_source, s.depth_scale_source, f.level = 1.0, None, "metric", "metric", None
     f.dc_rep = None
@@ -1737,6 +1819,7 @@ def output_frame(s: RunState, f: FrameState) -> None:
                 "scaleSource": "gait" if s.scale.from_gait else "prior" if s.scale.k is not None else "none",
                 "estimated": {"speed": f.speed_known, "cadence": f.cadence is not None, "stepLength": False},
                 **({"groundVisibleFromM": _r(f.ground_visible, 2)} if s.mobile else {}),
+                **_lidar_ego(s, f),
                 **({"walkYawDeg": _r(f.walk_yaw, 2), "walkYawSource": f.walk_src} if s.walk_on else {}),
             },
             "pathChange": bool(f.path_change),
@@ -1813,6 +1896,13 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
         )
     if s.walk_on:  # v26.5.1: only for a mobile rig (GoPro output is unchanged)
         s.hazards_doc["settings"]["walkingFrame"] = {"mode": "walking", **(s.walk_info or {})}
+    if (
+        s.obj_factor is not None or s.lidar is not None
+    ):  # v26.5.2: only for a mobile rig with anchored depth (GoPro unchanged)
+        s.hazards_doc["settings"]["depthMobile"] = {
+            **({"objectFactor": s.obj_factor} if s.obj_factor is not None else {}),
+            **({"lidar": {k: s.lidar.cfg[k] for k in ("nearM", "blendM", "holdOut")}} if s.lidar is not None else {}),
+        }
     if s.coast.on:
         for tid in list(s.coast.active):
             s.coast._end(tid, float(s.times[-1]) if s.n else 0.0, "end")
@@ -1930,7 +2020,6 @@ STAGES: list[Stage] = [
             "mt",
             "pitch_now",
             "roll_now",
-            "settings",
             "sser",
             "stat",
             "stationary",
@@ -2019,6 +2108,9 @@ STAGES: list[Stage] = [
             "lat_off",
             "lens",
             "lens_all",
+            "lidar",
+            "obj_factor",
+            "obj_lut",
             "plane",
             "projection",
             "region",
@@ -2038,6 +2130,7 @@ STAGES: list[Stage] = [
             "items",
             "j",
             "k",
+            "lid_scale",
         ),
         "geometry",
         detection,
@@ -2058,6 +2151,7 @@ STAGES: list[Stage] = [
             "k",
             "keyframe",
             "lat_off",
+            "lid_scale",
             "matches",
             "min_span",
             "next_id",
@@ -2121,6 +2215,7 @@ STAGES: list[Stage] = [
             "lat_off",
             "level",
             "level_prior",
+            "lid_scale",
             "obj_mode",
             "plane",
             "prior_c",

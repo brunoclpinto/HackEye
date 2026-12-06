@@ -30,7 +30,7 @@ from engine.egosignals import lidar as lidar_reader
 from lab import recordings
 from lab.store import constants, runs, util
 
-VERSION = 1
+VERSION = 2  # v26.5.2: + ``used`` (the fused depth) and its held-out frames
 BANDS = ((0.0, 1.0), (1.0, 2.0), (2.0, 3.0), (3.0, 5.0), (5.0, 8.0))
 NEAR = (0.0, 5.0)
 MIN_COVER = 0.5  # a depth cell takes the LiDAR value when at least this fraction of its LiDAR pixels measured
@@ -153,8 +153,23 @@ def score(
     reader: Any,
     aligned: bool = False,
     scales: np.ndarray[Any, Any] | None = None,
+    fuse: tuple[float, float] | None = None,
+    fused: np.ndarray[Any, Any] | None = None,
+    hold_out: int = 0,
+    held: bool | None = None,
+    objfix: tuple[np.ndarray[Any, Any], np.ndarray[Any, Any], float] | None = None,
 ) -> dict[str, Any]:
-    """The score document body (bands, near, frames, matched) of ``depth`` (N, 68, 120) planar z at video ``times``."""
+    """The score document body (bands, near, frames, matched) of ``depth`` (N, 68, 120) planar z at video ``times``.
+
+    v26.5.2: ``fuse`` = (nearM, blendM) scores the depth the pass USED: the scaled mono with the LiDAR blended in
+    (``engine.depthscale.lidar.fuse_metres``) on the frames where ``fused[i]`` (the pass's ``depthScaleSource``
+    was lidar)
+    and the LiDAR record was not withheld (``hold_out`` n: record index % n == 0). ``held`` True keeps only the
+    frames whose
+    LiDAR record was withheld from the pass (the held-out score: the anchor never saw those), False only the others.
+    ``objfix`` = (class grids per frame, object-class lookup, factor): the mobile rig's static-object factor the
+    pass applied
+    to the mono map before scaling (``engine.depthscale.lidar.object_correct``)."""
     pa: list[list[np.ndarray[Any, Any]]] = [[] for _ in BANDS]
     pb: list[list[np.ndarray[Any, Any]]] = [[] for _ in BANDS]
     nl = [0] * len(BANDS)
@@ -166,12 +181,23 @@ def score(
         k = reader.at_video_t(float(t))
         if k is None:
             continue
+        is_held = hold_out > 0 and k % hold_out == 0
+        if held is not None and is_held != held:
+            continue
         lid_raw = reader.read(k)[0]
         lid = to_grid(lid_raw, depth.shape[-1], depth.shape[-2])
         matched += 1
-        for j, (a, b, n, n_both) in enumerate(
-            frame_stats(depth[i] if scales is None else depth[i] * float(scales[i]), lid, aligned)
-        ):
+        d0 = depth[i]
+        if objfix is not None and scales is not None:
+            from engine.pipeline import object_correct
+
+            d0 = object_correct(d0, objfix[0][i], objfix[1], objfix[2])
+        d_i = d0 if scales is None else d0 * float(scales[i])
+        if fuse is not None and fused is not None and fused[i] and not is_held:
+            from engine.pipeline import fuse_metres
+
+            d_i = fuse_metres(d_i, lid, fuse[0], fuse[1]).astype(np.float32)
+        for j, (a, b, n, n_both) in enumerate(frame_stats(d_i, lid, aligned)):
             pa[j].append(a)
             pb[j].append(b)
             nl[j] += n
@@ -226,9 +252,13 @@ def _lens(run_id: str) -> Any:
     return None
 
 
-def collision_scales(run_id: str, n: int) -> tuple[str, np.ndarray[Any, Any]] | None:
-    """(collision id, per-frame ``ego.depthScale`` (NaN = null / missing) by frame index) of the run's newest collision
-    run that has a ``hazards.json``, or None."""
+def collision_scales(
+    run_id: str, n: int
+) -> tuple[str, np.ndarray[Any, Any], np.ndarray[Any, Any], dict[str, Any]] | None:
+    """(collision id, per-frame ``ego.depthScale`` (NaN = null / missing) by frame index, per-frame "the scale was
+    LiDAR's"
+    flags (``ego.depthScaleSource == "lidar"``), the hazards ``settings.depthMobile``) of the run's newest
+    collision run that has a ``hazards.json``, or None."""
     cdir = runs.run_dir(run_id) / "collisions"
     cands = sorted(
         (p for p in cdir.glob("c*/hazards.json")) if cdir.is_dir() else [],
@@ -237,15 +267,46 @@ def collision_scales(run_id: str, n: int) -> tuple[str, np.ndarray[Any, Any]] | 
     if not cands:
         return None
     try:
-        frames = json.loads(cands[-1].read_text()).get("frames", [])
+        hz = json.loads(cands[-1].read_text())
+        frames = hz.get("frames", [])
     except (OSError, ValueError):
         return None
     out = np.full(n, np.nan)
+    src = np.zeros(n, dtype=bool)
     for f in frames:
         i, v = f.get("index"), (f.get("ego") or {}).get("depthScale")
         if isinstance(i, int) and 0 <= i < n and isinstance(v, (int, float)):
             out[i] = v
-    return cands[-1].parent.name, out
+            src[i] = (f.get("ego") or {}).get("depthScaleSource") == "lidar"
+    return cands[-1].parent.name, out, src, (hz.get("settings") or {}).get("depthMobile") or {}
+
+
+def _objfix(run_id: str, doc: dict[str, Any], mobile: dict[str, Any]) -> tuple[Any, Any, float] | None:
+    """(class grids, object-class lookup, factor) of the pass's static-object factor (hazards
+    ``settings.depthMobile``), or
+    None when it was not applied."""
+    factor = mobile.get("objectFactor")
+    if not factor:
+        return None
+    from engine.pipeline import object_kinds
+
+    with np.load(runs.run_dir(run_id) / "grids.npz") as z:
+        grids = z["grids"]
+    return grids, object_kinds(doc["classNames"]), float(factor)
+
+
+def lidar_config(run_id: str, cid: str) -> dict[str, Any]:
+    """The ``depth.lidar`` config the collision run ``cid`` used: the current default with its overrides applied."""
+    import collision
+    from lab import collisions
+
+    cfg = collision.load_config()
+    doc = collisions.read_doc(run_id, cid) or {}
+    try:
+        cfg = collisions.apply_overrides(cfg, doc.get("overrides") or {}, "collision")
+    except Exception as exc:  # a key that no longer exists: the defaults score
+        util._log(f"lidar score: overrides of {run_id}/{cid} not applied: {exc!r}")
+    return {"nearM": 5.0, "blendM": 1.0, "holdOut": 0, **((cfg.get("depth") or {}).get("lidar") or {})}
 
 
 def lidar_pass(run_id: str) -> dict[str, Any] | None:
@@ -278,10 +339,28 @@ def lidar_pass(run_id: str) -> dict[str, Any] | None:
     aligned = units == "relative"
     body = score(depth, times, reader, aligned)
     sc = None if aligned else collision_scales(run_id, len(times))
-    scaled = None
+    scaled = used = None
     if sc is not None and np.isfinite(sc[1]).any():
-        sb = score(depth, times, reader, False, sc[1])
+        objfix = _objfix(run_id, doc, sc[3])
+        sb = score(depth, times, reader, False, sc[1], objfix=objfix)
         scaled = {"bands": sb["bands"], "near": sb["near"], "frames": sb["matched"], "collision": sc[0]}
+        if objfix is not None:
+            scaled["objectFactor"] = objfix[2]
+        if sc[2].any():  # v26.5.2: LiDAR was the scale anchor: the depth used (near fusion) and the held-out frames
+            lcfg = lidar_config(run_id, sc[0])
+            fz = (float(lcfg["nearM"]), float(lcfg["blendM"]))
+            ho = int(lcfg["holdOut"])
+            ub = score(depth, times, reader, False, sc[1], fz, sc[2], ho, objfix=objfix)
+            used = {
+                "bands": ub["bands"],
+                "near": ub["near"],
+                "frames": ub["matched"],
+                "collision": sc[0],
+                "holdOut": ho,
+            }
+            if ho > 0:
+                hb = score(depth, times, reader, False, sc[1], fz, sc[2], ho, True, objfix)
+                used["heldOut"] = {"bands": hb["bands"], "near": hb["near"], "frames": hb["matched"]}
     out = {
         "version": VERSION,
         "recording": doc["request"]["recording"],
@@ -293,6 +372,7 @@ def lidar_pass(run_id: str) -> dict[str, Any] | None:
         "basis": "raw",
         **body,
         "scaled": scaled,
+        **({"used": used} if used is not None else {}),
     }
     util._write_json(score_path(run_id), out)
     runs._update_run(run_id, lidar={"overlay": True, "score": summary(out)})
@@ -301,14 +381,23 @@ def lidar_pass(run_id: str) -> dict[str, Any] | None:
 
 def summary(doc: dict[str, Any]) -> dict[str, Any]:
     """The few numbers the run doc keeps."""
-    sc = doc.get("scaled")
-    n = sc["near"] if sc else doc["near"]
+    sc, us = doc.get("scaled"), doc.get("used")
+    ho = (us or {}).get("heldOut")
+    n, basis = (
+        (ho["near"], "held-out")
+        if ho
+        else (us["near"], "used")
+        if us
+        else (sc["near"], "scaled")
+        if sc
+        else (doc["near"], "raw")
+    )
     return {
         "relErr": n["medAbsRel"],
         "bias": n["biasRel"],
         "coverage": n["coverage"],
         "matched": doc["matched"],
-        "basis": "scaled" if sc else "raw",
+        "basis": basis,
     }
 
 

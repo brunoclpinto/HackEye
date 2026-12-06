@@ -7,7 +7,7 @@ and `engine.core` (`paths`, for the config). The GPU model is `engine.infer.refe
 
 **Fields written:** none.
 
-TODO (v26.5.2): `rectify` still takes `hfov` + the equidistant lens; the references are rebuilt on iPhone lenses (`engine.core.lens.Lens`) in v26.5.2.
+**Lens (v26.5.2):** `rect_geometry`, `rectify_map_geom` and `grid_to_rect_geom` take an optional `lens` (an `engine.core.lens.Lens` of the SOURCE frame, pixel centres at +0.5; `engine.student.labels.source_plane` / `source_to_rect` / `range_to_z` / `build_range_map` likewise). `lens=None` (GoPro; the default) is the equidistant fisheye of `hfov`, bit for bit. A pinhole lens (iPhone `K` of the written frames; the stage scales `resolved.lens` of the run's c1 to `srcW x srcH` and stores it in `settings.lens`) makes the rectification the identity apart from the window: source pixel = `x * fx + cx - 0.5`, the same focal cap keeps the view inside the window, the principal point follows the window centre's ray. A phone's reader gets the telemetry `frame_t` (per-frame times); the gait uses `sensors_for` (host IMU).
 
 ## Conventions
 Pixel centres on integer coordinates (`cv2.remap`); camera frame x right, y down, z forward; poses are 4x4 camera-to-world;
@@ -42,6 +42,8 @@ direction, y to its left, heading counter-clockwise from +x.
   stored map times its `depthScale` to the reference ray range as it is: a z-depth map exactly as the build does, a `kind`
   `range` map (student depth variants) exactly, with no secant applied. `depthRange` (z-depth runs only: the map times the secant of each depth cell's source ray, `engine.student.labels.source_plane`, then compared; a range-kind run repeats `depth`) and `biasMedian` per band (signed median of (est - ref) / ref) are score-only: the build's `reference.json` keeps its keys. Output `reference-score.json` in the run folder; tool
   `tools/reference_score.py`; endpoint `GET /api/runs/{id}/reference/score?cid=`.
+
+- **Checking a reference against the sensors (v26.5.2):** `tools/reference_check.py <recording>` scores a library reference against the recording's LiDAR (planar z of the reference range vs the LiDAR frame at the keyframe time, bands 0-1 / 1-2 / 2-3 / 3-5 / 5-8 m: `medAbsRel`, `biasRel`, `biasM`) and its GPS (good fixes, dop <= 2: path-length ratio, rigid-fit rms, per 60 s segments). `build_reference(..., end_s=)` builds the first part of a longer run (tools only). The library directory must be writable by the Lab user (uid 1000); a root-owned mount directory makes the library copy fail (logged).
 
 ### Config keys read
 `gravityAnchor` / `maxTiltCorrDeg` switch and limit the chain's gravity anchoring (C2 in the plan).
