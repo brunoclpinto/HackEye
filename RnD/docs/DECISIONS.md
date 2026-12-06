@@ -2157,3 +2157,58 @@ The recordings come from the iOS app's Capture feed (`Apple/` v26.1.1, now in `m
 5. **Collision re-runs don't refresh `lidar_score.json`.**
 6. **Library permissions:** `/media/reference` was root-owned and needed `chown 1000` (a fresh mount may repeat it). The library `run.json` says end 907 s for a 0–450 s reference.
 7. **The camera height setting (chest ratio) is about 9% low** vs LiDAR. When LiDAR is present the LiDAR height is used.
+
+## v26.5.3 — rules for a 69° camera (plan [`plans/v26.5.3.md`](plans/v26.5.3.md); 2026-12-06; every change gated to mobile rigs, 0 drift on GoPro)
+**Prompt.** Milestone §2.3 (a)–(c), the user's Q1 / Q2 answers and backlog 5–8 ("go with your picks"). No iPhone reviews exist yet, so the gates are objective (tracks, pose, fixtures) and every new phrase is listed for review.
+
+**Built** (W1, then W2, Sonnet):
+- **Near-zone hold** (`roles.nearHold`, `engine.tracking.hold`). A static in-lane danger that leaves the bottom edge (clipped, or nearer than `groundVisibleFromM` + 0.5 m) is held as a ghost at its world-track or last measured position, so it keeps the 0–2 step ladder.
+  - It ends as `passed`, `gone` (≥ 80% ground cells where it should be, for 2 keyframes), `rematch`, `expired` or `lost`.
+  - A mover with a track coasts `moverSeconds` (4 s).
+  - Output: `heldFromMemory` / `held`, `hazards.hold`.
+- **Side hold** (`roles.sideHold`). A tracked mover (age ≥ 1 s, believable speed) whose box touches a side edge, or is within 5° of it, coasts 4 s. Passing-close, "moved away" and "from left / right" read it, with the clock taken from the world position.
+- **Backlog 5** (`roles.peopleBeside`):
+  - a person more than half a lane + 0.7 m off the walking axis, who isn't closing laterally, on a collision course, or a rider, stays silent;
+  - catching up on a person ahead gives a beep, not a phrase.
+- **Backlog 6–8 kept** (checked on iPhone):
+  - rule 9b fired 6 times (buildings in danger runs; beeps carry them);
+  - the 2.0 m/s vehicle level (0.4 would add 3 vehicle phrases and churn);
+  - the 10-step reach (no person at 10–13 steps in the first 2 s).
+- **Grid cells → angles** (`engine.core.cells`). The config values are cells of the GoPro lens (0.4917°/cell). A mobile run scales lengths by `lin` = 0.4917 / its degrees per cell (1.519 on 0014) and areas by `lin²`. Ten keys are converted:
+  - `stationary.enterPx` / `leavePx`;
+  - `minRegionRows`, `passUnderRows`, `boundaryMarginPx`;
+  - `personSplit.valleyRows` / `minPiecePx`, `tree.gapRows`;
+  - `motionMinRowsBelowHorizon`, `groundDepth.minRowsBelowHorizon`.
+  - The flow heading, `pan_shift` and the keyframe box shift use the Lens. **`cells.skip` defaults to `minComponentFraction` and `distance.anchorMinCells`:** a noise filter and a sample count are cell-scale by nature (converting the filter lost 28% of item-frames).
+- **FOE walking frame** (`engine.core.foe`, `ego.walkingFrame: foe`). The focus of expansion is the least-squares point of the Farneback flow lines (weight = magnitude capped at 3 px), taken while the gyro turn rate is < 6°/s and the user is walking; then a causal 20 s median, ±25° clamp. `tools/foe_check.py`.
+
+**Measured** (`Chest-left-iphone-0014`, collisions on `e7680c2e2761`: c1 v26.5.2, c6 W1, c16 final):
+- **Speech / beeps / item-frames:** c1 123 / 169 / 78,044; c6 119 / 173 / 78,052; **c16 120 / 194 / 73,276**. 66 speech lines are identical between c6 and c16.
+- **Near hold:** 10 episodes (1 passed, 9 rematch). Propagated vs re-detected distance: median error 0.25 m. Pass-through pole at 694.5–695.7 s: the pose walked 1.63 m against a 1.60 m exit distance (the gait gave 1.19 m, 73%). It beeps at 695.2 s.
+- **Side hold:** 16 coasts. 5 of them, all people, matter, including a new beep at 147.7 s for a person passing at arm's length.
+- **People beside:** 11 person phrases removed (141.2, 160.0, 228.3, 238.3, 309.8, 453.3, 513.0, 606.0, 616.0, 681.3, 754.2 s), and catch-up beeps at 635.7 / 635.9 / 818.0 s.
+- **FOE ψw:** IQR 5.18° over the whole walk (GPS minus heading: 17.1°). The halves give 6.04° / 1.46°, with medians −4.45° / +0.28° (a step near 300 s). The stability test fails narrowly, so `ego.foe.auto` is false and the default stays `camera`. With `foe`, the clock changes on 50% / 14.5% of hazard-frames, e.g. 145.3 s 1:30 → 1:45.
+- **0 drift:** `cells.mode off` reproduces c6 on all 5,442 frames. The GoPro equivalence corpus, the fixtures and orientation pass (the labapi snapshot was re-captured for the new config keys).
+
+**Phrases for the user's review** (new or shifted against v26.5.2, all existing templates):
+- 145.2 "person at 1:15 in 3"
+- 230.8 "person moving away at 1:15 in 5"
+- 232.7 "person at 12:45 moved away"
+- 238.5 "person at 12:30 in 6"
+- 453.5 "person at 12:45 in 6"
+- 455.0 "cyclist at 12:45 in 4"
+- 456.0 "parked car at 12:30 started moving away" (suspect: a side effect of the people rule)
+- 606.0 "person at 11:30 in 6"
+- 616.7 "person at 11:15 in 4"
+- beeps at 147.7, 455.3, 635.7, 635.9, 695.2, 818.0 s
+
+The cell conversion adds about 21 beeps (c6 → c16), unreviewed.
+
+**Known / possible issues:**
+1. **Near hold has little field evidence:** 1 real pass-through. `gone` / clear-ground has unit tests only.
+2. **The gait distance is 73% of the pose distance** on that pass-through (one sample).
+3. **456.0 s "parked car … started moving away"** is suspect.
+4. **The cell conversion adds about 21 beeps** (+12%) and removes about 6% of item-frames. Unreviewed.
+5. **The FOE walking frame isn't the default** (a step in the first half; possibly a real harness shift). Turning it on is a one-flag change (`ego.foe.auto`).
+6. **Side-held vehicles are noisy line fits** with no effect yet.
+8. **E2E `test_level_colour_opacity_and_class_level`** failed once in the full run (an overlay pixel wait) and passed alone: a timing flake, watch it.

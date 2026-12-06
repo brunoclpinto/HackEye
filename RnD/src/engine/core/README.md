@@ -33,6 +33,16 @@ below gives the facade name; a leading `_` is the legacy private alias.
 the 0-drift gate holds; a lens from K has none. `engine.reference.rectify` and `engine.student.labels` still run on
 hfov + equidistant (TODO v26.5.2: the references are rebuilt on iPhone lenses).
 
+| `Lens.pan_fraction(from_deg, to_deg)` | method | (v26.5.3) the image shift (fraction of the width) of a bearing change: `delta / hfov` for an hfov-only lens (bit for bit), `fx (tan b1 - tan b0) / w` for a pinhole K | new |
+
+## cells.py  (v26.5.3)
+
+Grid-cell thresholds as angles. `collision.json` keeps every image-space constant as "cells of the GoPro lens" (`GOPRO_CELL_DEG` = 118 deg / 240 cells = 0.4917 deg at the principal point); `scale_for(lens, cells.mode, mobile)` gives the run's `CellScale` (`lin` = `GOPRO_CELL_DEG / cell_deg(lens)`, `area` = `lin^2`; identity when not on) and `converted_config(config, scale)` returns the config itself (identity) or a deep copy with the keys of `LENGTH_KEYS` (x `lin`) and `AREA_KEYS` (x `lin^2`) converted (integers stay integers). GoPro: never converted, 0 drift. Table of keys: `lab/CONTRACTS.md` 7.3g.
+
+## foe.py  (v26.5.3)
+
+`foe_x(u, v, mask)`: the horizontal focus of expansion of a dense flow field, the point nearest to the lines through each flow vector (weighted least squares, weight = flow magnitude capped at `MAG_CAP`); nan under `MIN_PIXELS` usable pixels or for parallel flow. Pure numpy; `engine.infer.egoflow` feeds it the Farneback flow of the motion pass.
+
 ## clock.py
 
 | name | kind | purpose | legacy |

@@ -116,6 +116,7 @@ def propagate_items(
     dt: float,
     velocity: Any,
     hfov_deg: float,
+    lens: Any = None,
 ) -> list[Item]:
     """The keyframe's ``items`` (measured at ``pose0``) as they stand ``dt`` seconds later at ``pose1``: copies, moved by the ego
     motion and by ``velocity(item)`` (the item's own world velocity (vx, vy) in the frame of the poses, or None = at rest).
@@ -134,7 +135,11 @@ def propagate_items(
         old_bearing = it.bearing
         _place(it, fwd, right)
         if len(it.bbox) >= 4 and hfov_deg > 0:
-            dx = (it.bearing - old_bearing) / hfov_deg
+            dx = (
+                (it.bearing - old_bearing) / hfov_deg
+                if lens is None
+                else lens.pan_fraction(old_bearing, it.bearing)  # v26.5.3: a calibrated lens (pinhole K)
+            )
             box = [it.bbox[0] + dx, it.bbox[1], it.bbox[2] + dx, it.bbox[3], *it.bbox[4:]]
             if box[2] <= 0.0 or box[0] >= 1.0:
                 continue
@@ -159,4 +164,6 @@ def propagate_frame(s: RunState, f: FrameState) -> list[Item]:
         vf, vr = ego_frame((0.0, 0.0, theta), e["vx"], e["vy"])
         return _to_world((0.0, 0.0, s.kf_th), vf, vr)
 
-    return propagate_items(s.kf_items or [], s.kf_pose, pose1, f.t - s.kf_t, velocity, float(s.settings.hfov_deg))
+    return propagate_items(
+        s.kf_items or [], s.kf_pose, pose1, f.t - s.kf_t, velocity, float(s.settings.hfov_deg), s.flow_lens
+    )

@@ -48,7 +48,7 @@ def split_people(
     if w <= float(cfg.get("splitWidthFactor", 1.4)) * one:
         return None
     min_w = max(
-        3.0, float(cfg.get("minPieceM", 0.25)) * px_m
+        float(cfg.get("minPiecePx", 3.0)), float(cfg.get("minPieceM", 0.25)) * px_m
     )  # a piece of two columns is a speck of a far person, not a person
     if w < 2 * min_w + 2:
         return None

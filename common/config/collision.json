@@ -104,9 +104,10 @@
              "ahead": {"maxSteps": 5.0, "stableS": 1.0, "minAwayMps": 0.4, "maxLatMps": 0.3, "maxCloseMps": 0.3, "rearmOutS": 1.0, "cooldownS": 10.0}},
   "tree": {"enabled": true, "poleClass": "pole", "canopyClass": "nature vegetation", "gapRows": 2, "minOverlap": 0.5, "label": "tree"},
   "parkedLabels": {"vehicle": "parked car"},
+  "cells": {"mode": "mobile", "skip": ["minComponentFraction", "distance.anchorMinCells"]},
   "minComponentFraction": 0.0004,
   "personSplit": {"enabled": true, "classes": ["person", "rider"], "personWidthM": 0.55, "splitWidthFactor": 1.4, "splitDepthJumpM": 0.6,
-                  "minPieceM": 0.25, "valleyRows": 2, "valleyFrac": 0.08},
+                  "minPieceM": 0.25, "minPiecePx": 3.0, "valleyRows": 2, "valleyFrac": 0.08},
   "roles": {
     "dangerSteps": 10, "finalSteps": 3,
     "featureSteps": 10,
@@ -143,7 +144,10 @@
     "thinNoticeSteps": 15,
     "thinNoticeLateralM": 2.5,
     "vehicleApproachingMps": 2.0, "maxWalkingMps": 2.0,
-    "contextAfterDangerSeconds": 2.5, "panSettleSeconds": 1.0
+    "contextAfterDangerSeconds": 2.5, "panSettleSeconds": 1.0,
+    "nearHold": {"enabled": "mobile", "marginM": 0.5, "maxS": 10.0, "goneMarginM": 0.4, "goneFrames": 2, "surfaceShare": 0.8, "rematchRadiusM": 1.0, "laneMarginM": 0.15, "moverSeconds": 4.0},
+    "sideHold": {"enabled": "mobile", "seconds": 4.0, "edgeMarginDeg": 5.0, "edgeFrac": 0.02, "minSpeedMps": 0.3, "maxPersonMps": 2.5, "maxMps": 8.0, "minAgeS": 1.0},
+    "peopleBeside": {"enabled": "mobile", "besideMarginM": 0.7, "minLatMps": 0.2, "catchUpMinClosingMps": 0.2}
   },
   "distance": {"jump": {"enabled": true, "nearM": 15.0, "resetClasses": ["vehicle", "rider"], "frac": 0.4, "minM": 1.0, "maxGapS": 0.4},
                "depthLowestRowsFrac": 0.25, "depthWitnessMaxBearingDeg": 40,
@@ -172,6 +176,7 @@
     "sensors": true, "headingSource": "imu", "autoHeading": "imu", "cadenceSource": "imu", "stationarySource": "auto", "onePose": "auto", "gravityTauS": 0.5, "rollCorrect": false,
     "walkingFrame": "camera",
     "walkYaw": {"maxDop": 2.0, "courseWindowS": 8.0, "courseMinTravelM": 6.0, "courseMinSpeedMps": 0.6, "courseMaxTurnDeg": 25.0, "windowS": 30.0, "minObs": 8, "clampDeg": 25.0, "holdS": 120.0},
+    "foe": {"auto": false, "windowS": 20.0, "minObs": 30, "maxYawRateDegS": 6.0, "clampDeg": 25.0, "holdS": 10.0, "stepS": 0.2},
     "poseSource": "legacy", "speedModel": "rule", "onePoseAlign": true,
     "position": {"yawRateSigmaDegS": 0.1, "biasWalkDegSPerS": 0.005, "accelSigma": 0.5, "posSigmaPerSqrtS": 0.02, "biasInitSigmaDegS": 0.5, "speedInitSigma": 1.0,
                  "timeOffsetS": -0.10,

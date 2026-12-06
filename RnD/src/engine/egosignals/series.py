@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
@@ -10,13 +10,19 @@ import numpy.typing as npt
 from engine.egosignals import imu
 from engine.egosignals.cadence import estimate_cadence, estimate_stationary
 
+if TYPE_CHECKING:
+    from engine.core.lens import Lens
+
 Arr = npt.NDArray[Any]
 
 
 def motion_series(
-    motion: dict[str, Any] | None, hfov_deg: float, ego_cfg: dict[str, Any]
+    motion: dict[str, Any] | None, hfov_deg: float, ego_cfg: dict[str, Any], lens: Lens | None = None
 ) -> tuple[Arr, Arr, Arr, Arr | None] | None:
-    """(t, cadence per sample, cumulative heading degrees per sample, stationary flag per sample or None) or None."""
+    """(t, cadence per sample, cumulative heading degrees per sample, stationary flag per sample or None) or None.
+
+    The heading step is ``-dx * hfov`` (``dx`` = the image shift as a fraction of the width); v26.5.3: with a calibrated
+    ``lens`` (a pinhole K, grid-sized) it is the lens bearing of that shift, ``-atan(dx * w / fx)``."""
     if motion is None:
         return None
     mt = np.asarray(motion["t"], dtype=float)
@@ -38,6 +44,8 @@ def motion_series(
     if motion.get("resid") is not None and len(motion["resid"]) == len(mt):
         # v26.1.11; old runs: never stationary
         stat = estimate_stationary(mt, motion["resid"], ego_cfg.get("stationary", {}))
+    if lens is not None and lens.model == "pinhole":
+        return mt, cad, np.cumsum(-np.degrees(np.arctan(dx * lens.w / lens.fx))), stat
     return mt, cad, np.cumsum(-dx * hfov_deg), stat
 
 

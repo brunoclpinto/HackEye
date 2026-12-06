@@ -16,7 +16,7 @@ packages (`BOUNDARIES.toml [models.infer]`) plus `engine.core`. The flat modules
 | `segmentation/model.py` | `SegmentationModel`, `load_detector`, `to_ultralytics` (torch / ultralytics at module level) | `models.*` |
 | `depth/model.py` | `DepthModel`, `VARIANTS`, `VARIANT_DIRS`, `PROCESS_RES`, `DEFAULT_MODEL_ROOT` (torch at module level, variant packages lazy) | `depth.*` |
 | `student.py` | `StudentRunner`, `is_student_checkpoint` (torch at module level; imports `engine.student`) | v26.4.3, none |
-| `egoflow/flow.py` | `residual_flow`, `ResidualFlowTrack`, `LAG_FRAMES`, `GRAD_MIN`, `MIN_TEXTURED` | `egoflow.*` |
+| `egoflow/flow.py` | `residual_flow`, `residual_and_foe` (v26.5.3: one flow, the residual and the focus of expansion, `engine.core.foe`), `ResidualFlowTrack` (`.foe` = the last push's FOE, a fraction of the width), `LAG_FRAMES`, `GRAD_MIN`, `MIN_TEXTURED` | `egoflow.*` |
 
 `segmentation/__init__.py` re-exports letterbox, mapping and grid names; `model` and `depth.model` are not re-exported
 (they import torch): import them by module path.

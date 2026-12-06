@@ -172,6 +172,15 @@ class Lens:
             return math.degrees(math.atan((x_norm - 0.5) * 2.0 * t))
         return self._angle_deg(x_norm * self.w - self.cx, self.fx)
 
+    def pan_fraction(self, from_deg: float, to_deg: float) -> float:
+        """The sideways image shift (fraction of the width) of a bearing moving from ``from_deg`` to ``to_deg`` on the
+        principal row (v26.5.3, keyframe propagation). An hfov-only lens keeps ``delta / hfov``."""
+        if self.hfov_hint is not None and self.cx == self.w / 2.0:
+            return (to_deg - from_deg) / self.hfov_hint
+        if self.model == "equidistant":
+            return math.radians(to_deg - from_deg) * self.fx / self.w
+        return self.fx * (math.tan(math.radians(to_deg)) - math.tan(math.radians(from_deg))) / self.w
+
     @property
     def hfov_deg(self) -> float:
         """Horizontal field of view (deg) from the left to the right edge, through the principal row."""

@@ -46,7 +46,7 @@ class MoversMixin:
         lat_w = float(a.get("latWindowS", 0.4))
         seen = set()
         for it in items:
-            if it.group != "moving" or it.coasting or it.ghost:
+            if it.group != "moving" or (it.coasting and it.held != "side") or it.ghost:
                 continue
             tid = it.track_id
             seen.add(tid)
@@ -105,7 +105,13 @@ class MoversMixin:
         a = self.away_cfg
         for it in items:
             st = self.away_state.get(it.track_id)
-            if st is None or st["leave_t0"] is None or it.group != "moving" or it.coasting or it.ghost:
+            if (
+                st is None
+                or st["leave_t0"] is None
+                or it.group != "moving"
+                or (it.coasting and it.held != "side")
+                or it.ghost
+            ):
                 continue
             static = st.get("static_at_leave", False)
             need = float(a.get("confirmS", 0.0)) if static else float(a.get("confirmMovingS", 0.8))

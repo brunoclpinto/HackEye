@@ -49,7 +49,7 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.area_frac": ("detection",),
     "Item.clipped": ("detection", "tracking", "worldmap"),  # differs: geometry cluster, see above
     "Item.touches": ("detection",),
-    "Item.lane_hit": ("detection",),
+    "Item.lane_hit": ("detection", "tracking"),  # tracking: the near-zone hold (v26.5.3)
     "Item.along_path": ("detection",),
     "Item.lane_cover": ("detection",),
     "Item.contact_y_raw": ("detection",),
@@ -106,7 +106,8 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.raw_distance_m": ("worldmap",),
     "Item.inside_solid": ("worldmap",),
     "Item.coasting": ("tracking",),
-    "Item.ghost": ("worldmap",),
+    "Item.ghost": ("worldmap", "tracking"),  # tracking: the near-zone hold (v26.5.3)
+    "Item.held": ("tracking",),
     "Item.map_judged": ("worldmap",),
     "Item.face_edge": ("worldmap",),
     "Item.base_row": ("detection",),
@@ -283,6 +284,9 @@ class Item:
     coasting: bool = False
     # (map) no longer in the image (under the frame): kept alive by its map cells
     ghost: bool = False
+    # (v26.5.3, mobile rigs) kept from memory after it left the picture: "near" (the bottom edge, in the lane: a ghost
+    # placed by the world track / last measurement and propagated by the ego motion) | "side" (a mover out of the side)
+    held: str = ""
     # (v26.2.2) a wall-like static item judged on the map alone (no image lane rule)
     map_judged: bool = False
     # (v26.2.2, roles.faceEdge.enabled) the face / edge test of its corridor cells: diagnostics only

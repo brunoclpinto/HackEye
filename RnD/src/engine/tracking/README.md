@@ -14,7 +14,8 @@ frame-to-frame matcher, and the coasting of movers that left the image. Imports 
 | `velocity.py` | `lateral_velocity` | sideways ground velocity (m/s, + right), own turn removed; needs a heading in every sample | `collision._lateral_velocity` |
 | `velocity.py` | `cross_velocity` | velocity across the line of sight from the bearing rate; only used as a veto for "standing" | `collision._cross_velocity` |
 | `match.py` | `match` | greedy matching `{item index: track id}`, same group + class + lane_part; IoU or the ground gate | `collision._match` |
-| `coast.py` | `Coast` | movers that disappeared keep their last world velocity for a bounded time; `observe()`, `items()` | `collision._Coast` |
+| `coast.py` | `Coast` | movers that disappeared keep their last world velocity for a bounded time; `observe()`, `items()`; v26.5.3: `Coast(cfg, hold)` holds a mover that left a side / the bottom edge longer (`held` `side` / `near`) | `collision._Coast` |
+| `hold.py` | `NearHold`, `mode_on` | v26.5.3 (mobile rigs): a static lane danger that left the bottom edge stays a `ghost` item (`held` `near`) from its world track / last place, propagated by the pose, until passed / gone; `observe()`, `advance()`, `items()` | -- |
 
 `engine/tracking/__init__.py` re-exports `Coast` and the four velocity functions. `match` is **not** re-exported (it
 would shadow the submodule `engine.tracking.match`), nor are `coast` / `velocity` (no such functions exist). Import
@@ -37,12 +38,14 @@ would shadow the submodule `engine.tracking.match`), nor are `coast` / `velocity
 - `coast.enabled`, `seconds`, `vehicleSeconds`, `histSeconds`, `minPoints`, `minSpanSeconds`, `maxSpeedMps`, `maxRangeM`,
   `rematchRadiusM` (all optional with defaults) -- `Coast`.
 
+- **v26.5.3** (`roles.nearHold`, `roles.sideHold`, `roles.peopleBeside`; `"mobile"` = mobile rigs only, GoPro 0 drift): `Coast(cfg, hold)` with `hold` = `{side, near, edgeDeg, edgeFrac, nearM, minSpeedMps, maxPersonMps, maxMps, minAgeS}` (side / near seconds, None = off) and `observe(item, t, world, view=(groundVisibleFromM, leftEdgeDeg, rightEdgeDeg))`; `NearHold(cfg, mobile)`. `Item.held` (`""` | `"near"` | `"side"`). `lab/CONTRACTS.md` 7.3f.
+
 ## Invariants
 
 - `match` builds pairs by iterating `tracks` in insertion order x items, then a stable sort by -score: ties depend on order.
 - `Coast.hist` and `Coast._end` are touched from `run_collision` (`coast.hist.pop(...)`, `coast._end(...)`): keep both names.
   The attribute list (`on, seconds, vehicle_seconds, hist_s, min_points, min_span, max_speed, max_range, rematch, hist,
-  last, active, episodes`) is pinned by tests.
+  last, active, episodes, side_s, near_s, edge_deg, near_m, flag`) is pinned by tests.
 - `Coast.items` mutates the matched `Track` (`last_t`, `last_distance`, `last_lateral`, `present_run`) in place.
 - Legacy facade: `collision._closing_mps`, `_depth_closing`, `_lateral_velocity`, `_cross_velocity`, `_match`, `_Coast` are the
   same objects.

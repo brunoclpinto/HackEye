@@ -21,6 +21,8 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 
+from engine.core.foe import foe_x
+
 LAG_FRAMES = 6  # compare with the frame 6 source frames (0.25 s at 24 fps) earlier
 GRAD_MIN = 40.0  # Sobel magnitude (0-255 gray) of a textured pixel
 MIN_TEXTURED = 300  # of 14400 pixels; fewer = no verdict
@@ -28,14 +30,22 @@ MIN_TEXTURED = 300  # of 14400 pixels; fewer = no verdict
 
 def residual_flow(prev: npt.NDArray[Any], cur: npt.NDArray[Any]) -> float:
     """``prev``, ``cur``: uint8 gray frames (90 x 160). Returns the residual flow in px, or nan without texture."""
+    return residual_and_foe(prev, cur)[0]
+
+
+def residual_and_foe(prev: npt.NDArray[Any], cur: npt.NDArray[Any]) -> tuple[float, float]:
+    """(``residual_flow``, the horizontal focus of expansion as a fraction of the width, or nan): one flow computation
+    gives both (v26.5.3, ``core.foe``)."""
     gx = cv2.Sobel(prev, cv2.CV_32F, 1, 0, ksize=3)
     gy = cv2.Sobel(prev, cv2.CV_32F, 0, 1, ksize=3)
     tex = np.hypot(gx, gy) > GRAD_MIN
     if int(tex.sum()) < MIN_TEXTURED:
-        return float("nan")
+        return float("nan"), float("nan")
     flow = cv2.calcOpticalFlowFarneback(prev, cur, None, 0.5, 3, 15, 3, 5, 1.2, 0)  # type: ignore[call-overload]  # stubs want a flow array
     u, v = flow[..., 0][tex], flow[..., 1][tex]
-    return float(np.median(np.hypot(u - np.median(u), v - np.median(v))))
+    resid = float(np.median(np.hypot(u - np.median(u), v - np.median(v))))
+    fx = foe_x(flow[..., 0], flow[..., 1], tex)
+    return resid, fx / prev.shape[1]
 
 
 class ResidualFlowTrack:
@@ -45,11 +55,13 @@ class ResidualFlowTrack:
     def __init__(self, lag: int = LAG_FRAMES) -> None:
         self.lag = lag
         self._ring: list[npt.NDArray[Any]] = []
+        self.foe = float("nan")  # the FOE (fraction of the width) of the last push
 
     def push(self, gray_u8: npt.NDArray[Any]) -> float:
         out = float("nan")
+        self.foe = float("nan")
         if len(self._ring) >= self.lag:
-            out = residual_flow(self._ring[-self.lag], gray_u8)
+            out, self.foe = residual_and_foe(self._ring[-self.lag], gray_u8)
         self._ring.append(gray_u8)
         if len(self._ring) > self.lag:
             self._ring.pop(0)

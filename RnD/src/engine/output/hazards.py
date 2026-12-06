@@ -106,6 +106,7 @@ def hazard_dict(it: Item) -> dict[str, Any]:
         ),
         **({"ghost": True} if it.ghost else {}),
         **({"coasting": True} if it.coasting else {}),
+        **({"heldFromMemory": True, "held": it.held} if it.held else {}),
         **({"insideSolid": True} if it.inside_solid else {}),
         **(
             {"solidCorrected": True, "rawDistanceM": round(it.raw_distance_m, 2)}  # type: ignore[arg-type]  # set with solid_corrected

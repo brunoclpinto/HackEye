@@ -85,6 +85,7 @@ ITEM_FIELDS: list[str] = [
     "inside_solid",
     "coasting",
     "ghost",
+    "held",
     "map_judged",
     "face_edge",
     "base_row",
@@ -228,6 +229,7 @@ ITEM_DEFAULTS: dict[str, Any] = {
     "inside_solid": False,
     "coasting": False,
     "ghost": False,
+    "held": "",
     "map_judged": False,
     "face_edge": None,
     "base_row": -1,
@@ -345,7 +347,7 @@ def test_class_names() -> None:
 def test_item_field_order() -> None:
     types = _types()
     names = [f.name for f in dataclasses.fields(types.Item)]
-    assert len(names) == 92
+    assert len(names) == 93
     assert names == ITEM_FIELDS
 
 

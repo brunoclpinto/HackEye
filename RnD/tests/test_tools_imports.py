@@ -140,6 +140,11 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
     "iphone_check.py": {  # v26.5.0: gates (a)-(e) of the iPhone importer on a real recording
         "engine.egosignals": ("imu", "iphone", "lidar", "series"),
     },
+    "foe_check.py": {  # v26.5.3: the FOE walking frame on a stored run (augment motion.npz, psi_w report)
+        "engine.core.lens": ("Lens",),
+        "engine.egosignals": ("foe", "imu", "iphone", "series"),
+        "engine.infer.egoflow": ("ResidualFlowTrack",),
+    },
     "worldmap_render.py": {
         "lab.analysis": ("LAB_DIR", "run_dir"),
         "segmentation": ("_CONFIG_DIR", "_load_mapping"),

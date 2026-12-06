@@ -103,9 +103,14 @@ class RunState:
     use_gps: Any = None
     walk_on: Any = None
     mobile: Any = None
+    cell_scale: Any = None
+    cell_keys: Any = None
+    pan_deg_per_frac: Any = None
+    flow_lens: Any = None
     walk_psi: Any = None
     walk_valid: Any = None
     walk_info: Any = None
+    walk_label: Any = None
     hcum_s: Any = None
     gst: Any = None
     ego: Any = None
@@ -118,6 +123,13 @@ class RunState:
     policy: Any = None
     world: Any = None
     coast: Any = None
+    hold: Any = None  # v26.5.3: engine.tracking.hold.NearHold
+    hold_surf: Any = None
+    side_on: Any = None
+    pb_on: Any = None
+    pb_cfg: Any = None
+    pb_counts: Any = None
+    pb_log: Any = None
     wtracks: Any = None
     wt_course: Any = None  # v26.4.7: image track id -> (seconds, signed lateral m, onCourse) of the previous frame
     decision: Any = None  # v26.4.8: engine.decision.DecisionPass (its ``on`` is False under rule / fallback)
@@ -226,6 +238,7 @@ class FrameState:
     walk_yaw: Any = None
     walk_src: Any = None
     ground_visible: Any = None
+    hold_pose: Any = None
     roll_now: Any = None
     walk_cadence: Any = None
     _roll: Any = None

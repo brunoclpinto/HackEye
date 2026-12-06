@@ -14,6 +14,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 import worldmap
+from engine.core.lens import Lens
 from engine.egosignals import imu
 from engine.pipeline.pipeline import Pipeline
 
@@ -45,7 +46,11 @@ def _mobile(sens: dict[str, Any]) -> dict[str, Any]:
 
 
 def _run(
-    mobile: bool, walking_frame: str | None = None, psi: float | None = None, ego: dict[str, Any] | None = None
+    mobile: bool,
+    walking_frame: str | None = None,
+    psi: float | None = None,
+    ego: dict[str, Any] | None = None,
+    foe_deg: float | None = None,
 ) -> dict[str, Any]:
     args, kw = _tp._call(worldmap.load_config())
     config = args[3]
@@ -53,9 +58,16 @@ def _run(
         config["ego"]["walkingFrame"] = walking_frame
     config["ego"].update(ego or {})
     config["depth"]["mobile"]["objectFactor"] = 1.0  # v26.5.2 phone depth tuning: not under test here
+    for k in ("nearHold", "sideHold", "peopleBeside"):  # v26.5.3 memory rules: not under test here
+        config["roles"][k]["enabled"] = False
     args = (*args[:4], dataclasses.replace(args[4], hfov_deg=69.0, projection="rectilinear"), *args[5:])
     if mobile:
         kw["sensors"] = _mobile(kw["sensors"])
+    if foe_deg is not None:  # v26.5.3: a focus of expansion `foe_deg` right of the camera axis on every motion frame
+        lens = Lens.from_hfov(69.0, "rectilinear", 240, 135)
+        x = 0.5 + math.tan(math.radians(foe_deg)) / (2.0 * math.tan(math.radians(69.0 / 2.0)))
+        kw["motion"] = {**kw["motion"], "foe": np.full(len(kw["motion"]["t"]), x, dtype=np.float32)}
+        assert abs(lens.bearing_deg(x) - foe_deg) < 1e-6
     orig = imu.walking_yaw
     if psi is not None:
 
@@ -94,12 +106,13 @@ def test_walking_frame_camera_on_a_phone_is_the_camera_axis() -> None:
 
 def test_a_phone_gets_psi_w_the_lane_the_clock_and_the_visible_ground() -> None:
     base = _run(True, "camera", psi=10.0)
-    walk = _run(True, "auto", psi=10.0)
+    walk = _run(True, "gps", psi=10.0)  # v26.5.3: "gps" is v26.5.1's estimator ("auto" is the FOE)
     ego = walk["frames"][-1]["ego"]
     assert ego["walkYawDeg"] == 10.0
     assert ego["walkYawSource"] == "gps"
     assert walk["settings"]["walkingFrame"]["medianDeg"] == 10.0
     assert walk["settings"]["walkingFrame"]["mode"] == "walking"
+    assert walk["settings"]["walkingFrame"]["estimator"] == "gps"
     assert ego["groundVisibleFromM"] is None or ego["groundVisibleFromM"] > 0.0
     # the lane runs along the walking axis: its polygon moved right
     assert walk["frames"][-1]["lane"]["mean"][0] > base["frames"][-1]["lane"]["mean"][0]
@@ -115,7 +128,7 @@ def test_a_phone_gets_psi_w_the_lane_the_clock_and_the_visible_ground() -> None:
 
 
 def test_without_a_course_psi_w_is_zero_and_the_source_none() -> None:
-    walk = _run(True, "auto")  # the fixture GPS is not a walk with a usable course for 1.7 s
+    walk = _run(True, "gps")  # the fixture GPS is not a walk with a usable course for 1.7 s
     ego = walk["frames"][-1]["ego"]
     assert ego["walkYawDeg"] == 0.0
     assert ego["walkYawSource"] == "none"
@@ -172,3 +185,23 @@ def test_mobile_course_gates_the_gps_pull_on_a_phone_only() -> None:
 
     assert is_mobile(_mobile({"gyro_t": np.zeros(3)}))
     assert not is_mobile({"gyro_t": np.zeros(3)})
+
+
+def test_foe_walking_frame_on_a_phone_and_nothing_on_a_gopro_stream() -> None:
+    for wf, auto in (("foe", False), ("auto", True)):  # "auto" = the focus of expansion only with ego.foe.auto
+        walk = _run(True, wf, foe_deg=10.0, ego={"foe": {"minObs": 5, "windowS": 5.0, "auto": auto}})
+        ego = walk["frames"][-1]["ego"]
+        assert ego["walkYawSource"] == "foe", wf
+        assert ego["walkYawDeg"] == pytest.approx(10.0, abs=0.01)
+        assert walk["settings"]["walkingFrame"]["estimator"] == "foe"
+        assert walk["settings"]["walkingFrame"]["medianDeg"] == pytest.approx(10.0, abs=0.01)
+    shipped = _run(True, "auto", foe_deg=10.0)  # auto is not the FOE (ego.foe.auto false)
+    assert shipped["settings"]["walkingFrame"]["estimator"] == "gps"
+    # a recording without the flow track: no estimate, psi_w 0, the camera frame
+    none = _run(True, "foe")
+    assert none["frames"][-1]["ego"]["walkYawSource"] == "none"
+    assert none["frames"][-1]["ego"]["walkYawDeg"] == 0.0
+    # a GoPro stream never has a walking frame, flow track or not
+    gp = _run(False, "foe", foe_deg=10.0)
+    assert gp == _run(False, "camera")
+    assert "walkingFrame" not in gp["settings"]

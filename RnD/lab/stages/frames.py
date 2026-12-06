@@ -53,6 +53,7 @@ class _FrameReader:
         self._m_dx: list[float] = []
         self._m_dy: list[float] = []
         self._m_resid: list[float] = []
+        self._m_foe: list[float] = []
         import egoflow
 
         self._m_flow = egoflow.ResidualFlowTrack()
@@ -100,6 +101,7 @@ class _FrameReader:
         self._m_dx.append(dx)
         self._m_dy.append(dy)
         self._m_resid.append(self._m_flow.push(small_u8))
+        self._m_foe.append(self._m_flow.foe)
         self.motion_seconds += time.perf_counter() - t0
 
     def _step_skipped(self) -> bool:
@@ -178,6 +180,7 @@ class _FrameReader:
             "dx": np.array(self._m_dx, np.float32),
             "dy": np.array(self._m_dy, np.float32),
             "resid": np.array(self._m_resid, np.float32),
+            "foe": np.array(self._m_foe, np.float32),  # v26.5.3: horizontal focus of expansion (fraction of width)
         }
 
     def close(self) -> None:

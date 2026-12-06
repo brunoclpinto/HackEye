@@ -30,6 +30,8 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
     that waits for the global gap is never overtaken by lower priorities.
     """
 
+    rule9b_t: float | None = None  # the time of the last rule-9b mute (v26.5.3: only the pipeline's log line reads it)
+
     LABEL_COOLDOWN_S = 5.0  # same label again (a fragmented track) stays quiet this long
 
     def __init__(self, config: dict[str, Any]):
@@ -406,13 +408,16 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                     self._seen_before(it, danger=True) and not again
                 )  # v26.1.16: only an earlier danger / final for it mutes (not a context phrase)
                 # ... and a never-named context-class thing (vegetation, a wall) reached in the middle of other dangers: its beeps are enough
-                mute = mute or (
+                mute9b = not mute and (
                     it.group == "static"
                     and not it.thin
                     and tr.context_seen
                     and not it.mem_named
                     and self._danger_recent(t)
                 )
+                if mute9b:
+                    self.rule9b_t = t  # (v26.5.3: counted by the pipeline's log line; nothing else reads it)
+                mute = mute or mute9b
                 mute = mute or it.followed  # v26.2.13: a wall walked along: the slot is consumed, nothing is said
                 if not mute:
                     self._register(t, it, tracks, danger=True)

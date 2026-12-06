@@ -136,6 +136,8 @@ def collision_pass(
             motion = {"t": z["t"], "dx": z["dx"], "dy": z["dy"]}
             if "resid" in z.files:  # analysisVersion 3: residual flow, the stationary-user signal (v26.1.11)
                 motion["resid"] = z["resid"]
+            if "foe" in z.files:  # v26.5.3: the focus of expansion per frame (fraction of width); older runs: none
+                motion["foe"] = z["foe"]
     sens = recordings.sensors_for(
         doc["request"]["recording"]
     )  # v26.2.11: GoPro telemetry (None: no gpmd stream = v26.2.10 behaviour)
