@@ -258,10 +258,13 @@ def build(
     depth: dict[str, Any] | None = None,
     hook: Callable[..., Any] | None = None,
     keyframes: Sequence[bool] | None = None,
+    dmap_fn: Callable[[int, Any], Any] | None = None,
 ) -> dict[str, Any]:
     """The whole run -> the arrays of worldmap.npz. ``hook(i, wm, obs, classes[i])`` is called after each frame
     (metrics). ``keyframes`` (v26.4.9): False frames carry no image of their own (a run inferred on keyframes only): the
-    pose is dead-reckoned and the map is read there (``obs`` stays the last keyframe's)."""
+    pose is dead-reckoned and the map is read there (``obs`` stays the last keyframe's). ``dmap_fn(i, dmap)`` (v26.5.4)
+    turns the run depth of frame i (raw units, the nearest ``depth`` map) into the depth map the frame's observation
+    reads (the Lab's LiDAR near fusion of a mobile rig); None = the run depth as it is."""
     frames = frames_from_hazards(hazards)
     if len(frames) != len(grids):
         raise ValueError(f"hazards.json has {len(frames)} frames, grids.npz {len(grids)}")
@@ -279,7 +282,8 @@ def build(
         if keyframes is not None and not keyframes[i]:
             classes[i], conf[i] = wm.advance(i, frames[i], layers=True)
         else:
-            obs, classes[i], conf[i], ms[i] = wm.step(i, layers=True)
+            dm = None if dmap_fn is None else dmap_fn(i, wm.depth_map(i))
+            obs, classes[i], conf[i], ms[i] = wm.step(i, dmap=dm, layers=True)
         surface[i], objects[i] = wm.last_layers
         if hook is not None:
             hook(i, wm, obs, classes[i])

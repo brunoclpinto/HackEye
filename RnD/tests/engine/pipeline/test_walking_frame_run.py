@@ -119,8 +119,11 @@ def test_a_phone_gets_psi_w_the_lane_the_clock_and_the_visible_ground() -> None:
     # clock = camera bearing - psi_w; the camera bearing itself is untouched
     n = 0
     for fb, fw in zip(base["frames"], walk["frames"], strict=True):
-        for hb, hw in zip(fb["hazards"], fw["hazards"], strict=True):
-            if hb["bearingDeg"] != hw["bearingDeg"]:
+        # v26.5.4: the shifted lane may add or drop hazards, items are matched by camera bearing
+        by_bearing = {hw["bearingDeg"]: hw for hw in fw["hazards"]}
+        for hb in fb["hazards"]:
+            hw = by_bearing.get(hb["bearingDeg"])
+            if hw is None:
                 continue  # an item the lane change made another item
             if hb["clockText"] != hw["clockText"]:
                 n += 1
@@ -165,19 +168,21 @@ def test_the_device_heading_is_the_frames_heading() -> None:
     assert any(fr["ego"]["headingDeg"] != 0.0 for fr in gyro["frames"])
 
 
-def test_defaults_are_the_camera_frame_and_no_phone_gps_course() -> None:
+def test_defaults_are_the_foe_frame_and_no_phone_gps_course() -> None:
     import collision
 
     ego = collision.load_config()["ego"]
-    assert ego["walkingFrame"] == "camera"
+    assert ego["walkingFrame"] == "auto"  # v26.5.4: the focus of expansion on mobile rigs
+    assert ego["foe"]["auto"] is True
     assert ego["gps"]["mobileCourse"] is False
-    doc = _run(True, None, psi=10.0)  # the shipped defaults on a phone
+    doc = _run(True, None, psi=10.0)  # the shipped defaults on a phone without a flow track: no estimate, psi_w 0
     fr = doc["frames"][-1]["ego"]
-    assert "walkYawDeg" not in fr
-    assert "walkingFrame" not in doc["settings"]
+    assert fr["walkYawSource"] == "none"
+    assert fr["walkYawDeg"] == 0.0
+    assert doc["settings"]["walkingFrame"]["estimator"] == "foe"
     assert fr["groundVisibleFromM"] is None or fr["groundVisibleFromM"] > 0.0  # a mobile rig always has it, at yaw 0
     assert doc["settings"]["headingSource"] == "imu"
-    assert _run(True, "camera", psi=10.0)["frames"][-1]["lane"] == doc["frames"][-1]["lane"]
+    assert _run(True, "camera", psi=10.0)["frames"][-1]["lane"] == doc["frames"][-1]["lane"]  # psi_w 0
 
 
 def test_mobile_course_gates_the_gps_pull_on_a_phone_only() -> None:
@@ -195,8 +200,8 @@ def test_foe_walking_frame_on_a_phone_and_nothing_on_a_gopro_stream() -> None:
         assert ego["walkYawDeg"] == pytest.approx(10.0, abs=0.01)
         assert walk["settings"]["walkingFrame"]["estimator"] == "foe"
         assert walk["settings"]["walkingFrame"]["medianDeg"] == pytest.approx(10.0, abs=0.01)
-    shipped = _run(True, "auto", foe_deg=10.0)  # auto is not the FOE (ego.foe.auto false)
-    assert shipped["settings"]["walkingFrame"]["estimator"] == "gps"
+    shipped = _run(True, "auto", foe_deg=10.0, ego={"foe": {"minObs": 5, "windowS": 5.0, "auto": False}})
+    assert shipped["settings"]["walkingFrame"]["estimator"] == "gps"  # auto without ego.foe.auto is v26.5.1's estimator
     # a recording without the flow track: no estimate, psi_w 0, the camera frame
     none = _run(True, "foe")
     assert none["frames"][-1]["ego"]["walkYawSource"] == "none"

@@ -618,6 +618,10 @@ def setup(
             s.worldmap_config if s.worldmap_config is not None else wmap.load_config(), list(s.class_names)
         )
         s.obj_lut = _kinds == wmap.KIND_OBJECT
+    # v26.5.4: a mobile rig WITHOUT LiDAR keeps tracking the plane scale (LiDAR runs keep the frozen plane fallback)
+    _pt = (s.config.get("distance") or {}).get("planeTrack") or {}
+    if s.mobile and s.plane and s.lidar is None and s.depth_maps is not None and _pt.get("enabled", False):
+        s.anchor.set_track(_pt)
     wf = str(s.ego_cfg.get("walkingFrame", "camera"))
     if wf not in ("auto", "camera", "foe", "gps"):
         raise ValueError(f"ego.walkingFrame must be 'auto', 'camera', 'foe' or 'gps', not {wf!r}")
@@ -1001,7 +1005,8 @@ def detection(s: RunState, f: FrameState) -> None:
                         s.depth_rays,
                         s.dist_cfg,
                         s.k_lens,
-                    )
+                    ),
+                    f.dt,
                 )
             else:
                 f.a_raw, f.a_cells = _ground_anchor(
@@ -1356,6 +1361,8 @@ def worldmap_step(s: RunState, f: FrameState) -> None:
                 s.step_len,
                 f.ego_motion if f.ego_motion is not None else f.ego_speed,
                 s.src_counts,
+                # v26.5.4: a frame with a LiDAR scale on a mobile rig: items within LiDAR range keep the (metric) image distance
+                float(s.src_cfg.get("lidarNearM", 0.0)) if s.mobile and f.lid_scale is not None else 0.0,
             )
         f.seen_now = {it.track_id for it in f.items}
         for tid, tr in s.tracks.items():
@@ -1610,7 +1617,11 @@ def motion_roles(s: RunState, f: FrameState) -> None:
             s.mover.classify(it, f.t, f.ego_motion if f.ego_motion is not None else f.ego_speed, it.ego_settled)
         f.tr.moving = it.moving
         if s.smap is not None:
-            s.smap.snap_solid(it)
+            s.smap.snap_solid(
+                it,
+                float(s.src_cfg.get("lidarNearM", 0.0)) if s.mobile and f.lid_scale is not None else 0.0,
+                float(s.src_cfg.get("lidarShortM", 0.3)),
+            )
         it.steps = steps_to(it.distance_m, s.step_len)
         f.base = s.labels.get(it.class_name, it.class_name.replace("-", " "))
         it.family = f.base
@@ -2583,8 +2594,10 @@ STAGES: list[Stage] = [
             "i",
             "items",
             "keyframe",
+            "lid_scale",
             "map_mode",
             "map_ms",
+            "mobile",
             "plane",
             "scale",
             "seen_now",
@@ -2669,6 +2682,8 @@ STAGES: list[Stage] = [
             "labels",
             "lane_half",
             "lens",
+            "lid_scale",
+            "mobile",
             "mover",
             "parked_labels",
             "pb_on",
@@ -2681,6 +2696,7 @@ STAGES: list[Stage] = [
             "smap",
             "source",
             "span",
+            "src_cfg",
             "stationary",
             "step_len",
             "t",

@@ -300,16 +300,23 @@ class StaticMap(BlockedMixin):
     def point_in_solid(self, fwd: float, right: float) -> bool:
         return self.solid_border(fwd, right) is not None
 
-    def snap_solid(self, it: Item) -> None:
+    def snap_solid(self, it: Item, image_near_m: float = 0.0, short_m: float = 0.3) -> None:
         """v26.2.2 (user decision): an item whose map position is inside / behind a wall face is a depth error, not an
         impossible warning: it is moved along its own bearing to the near border of the solid area and every later
         rule (steps, clock, role, speech, beeps) sees the corrected point. Wall-like items are measured at their own
-        face and never count against it."""
+        face and never count against it.
+        v26.5.4 ``image_near_m`` > 0 (a mobile rig on a frame with a LiDAR scale): an item whose image distance is
+        within it and that the snap would move nearer than that distance by more than ``short_m`` stays where the
+        (metric) image put it: LiDAR showed the snaps 0.5-1.3 m short (a sign at 3.2 m snapped to 1.9 m)."""
         if not self.solid_on or it.ghost or it.class_name in self.judged:
             return
         b = self.solid_border(it.distance_m, it.lateral_m)
         if b is None:
             return
+        if image_near_m > 0.0:
+            d_img = it.image_dl[0] if it.image_dl is not None else it.distance_m
+            if d_img <= image_near_m and b[0] < d_img - short_m:
+                return
         it.inside_solid = True
         if self.solid_mode == "snap":
             it.raw_distance_m = it.distance_m

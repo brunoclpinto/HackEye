@@ -17,7 +17,7 @@
     }
   },
   "source": {"mode": "map", "imageNetSteps": 3.0, "imageNetFrames": 2, "regionPadM": 2.0, "regionMinCells": 2, "maxTrackJumpM": 3.0,
-             "maxTrackJumpFrac": 0.35, "coastFromTracks": true},
+             "maxTrackJumpFrac": 0.35, "coastFromTracks": true, "lidarNearM": 5.0, "lidarShortM": 0.3},
   "horizon": {"source": "fused", "gravityWeight": 0.5, "levelTauS": 30.0},
   "geometry": {
     "defaultStepLengthM": 0.70,
@@ -153,6 +153,7 @@
                "depthLowestRowsFrac": 0.25, "depthWitnessMaxBearingDeg": 40,
                "depthLevelRange": [0.3, 5.0], "depthLevelMinSamples": 30, "anchorMinCells": 150, "anchorEmaSeconds": 0.4, "anchorHoldSeconds": 2.0, "anchorHorizon": "fixed", "depthRayModel": "lens",
                "initialAnchorFrames": 6, "initialAnchorMinFrames": 3, "recalibrateOnPathChange": false,
+               "planeTrack": {"enabled": true, "emaSeconds": 8.0, "gamma": 3.5, "hRefUnits": 2.46, "gain": 1.069, "minFraction": 0.0},
                "depthLevelPrior": "ground",
                "objectDistance": "depth", "useHorizon": true, "itemLens": "depth",
                "groundDepth": {"minRowsBelowHorizon": 4.0, "binEdgesM": [1, 3, 5, 7, 9, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24, 30],
@@ -174,9 +175,9 @@
     "priorStepLengthM": 0.70, "scalePrior": null, "scalePriorSeconds": 30.0, "scaleMaxChangePerSecond": 0.25, "scaleRange": [0.5, 4.0], "calibrationMinRawSpeed": 0.2,
     "stationary": {"medianSeconds": 1.0, "enterPx": 0.8, "leavePx": 1.0, "enterSeconds": 1.5, "leaveSeconds": 1.0},
     "sensors": true, "headingSource": "imu", "autoHeading": "imu", "cadenceSource": "imu", "stationarySource": "auto", "onePose": "auto", "gravityTauS": 0.5, "rollCorrect": false,
-    "walkingFrame": "camera",
+    "walkingFrame": "auto",
     "walkYaw": {"maxDop": 2.0, "courseWindowS": 8.0, "courseMinTravelM": 6.0, "courseMinSpeedMps": 0.6, "courseMaxTurnDeg": 25.0, "windowS": 30.0, "minObs": 8, "clampDeg": 25.0, "holdS": 120.0},
-    "foe": {"auto": false, "windowS": 20.0, "minObs": 30, "maxYawRateDegS": 6.0, "clampDeg": 25.0, "holdS": 10.0, "stepS": 0.2},
+    "foe": {"auto": true, "windowS": 20.0, "minObs": 30, "maxYawRateDegS": 6.0, "clampDeg": 25.0, "holdS": 10.0, "stepS": 0.2},
     "poseSource": "legacy", "speedModel": "rule", "onePoseAlign": true,
     "position": {"yawRateSigmaDegS": 0.1, "biasWalkDegSPerS": 0.005, "accelSigma": 0.5, "posSigmaPerSqrtS": 0.02, "biasInitSigmaDegS": 0.5, "speedInitSigma": 1.0,
                  "timeOffsetS": -0.10,

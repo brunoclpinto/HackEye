@@ -67,4 +67,7 @@ test("lidarLine: the run panel line of the LiDAR score (v26.5.0 W3)", async () =
     "LiDAR 0-5 m: rel err 20%, bias +1%, coverage 50% (relative depth, scaled per frame)");
   assert.equal(lidarLine({ near: { medAbsRel: 0.9, biasRel: 0.8, coverage: 1 }, scaled: { near: { lo: 0, hi: 5, medAbsRel: 0.1, biasRel: -0.04, coverage: 0.9 } } }),
     "LiDAR 0-5 m (as used): rel err 10%, bias -4%, coverage 90%");
+  // v26.5.4: the fused depth ("used") wins over the scaled one and the collision run is named
+  assert.equal(lidarLine({ collision: "c2", near: { medAbsRel: 0.9, biasRel: 0.8, coverage: 1 }, scaled: { near: { medAbsRel: 0.1, biasRel: -0.04, coverage: 0.9 } }, used: { near: { lo: 0, hi: 5, medAbsRel: 0.05, biasRel: 0.01, coverage: 0.9 } } }),
+    "LiDAR 0-5 m (as used, c2): rel err 5%, bias +1%, coverage 90%");
 });

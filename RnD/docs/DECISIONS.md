@@ -2212,3 +2212,45 @@ The cell conversion adds about 21 beeps (c6 → c16), unreviewed.
 5. **The FOE walking frame isn't the default** (a step in the first half; possibly a real harness shift). Turning it on is a one-flag change (`ego.foe.auto`).
 6. **Side-held vehicles are noisy line fits** with no effect yet.
 8. **E2E `test_level_colour_opacity_and_class_level`** failed once in the full run (an overlay pixel wait) and passed alone: a timing flake, watch it.
+
+## v26.5.4 — standard conditions hardening (plan [`plans/v26.5.4.md`](plans/v26.5.4.md); 2026-12-06; user "lets first tackle making it as close to perfect on standard conditions"; parts stitching deferred)
+**Built** (W1 audit, W2 no-LiDAR depth, W3 walking frame / Lab gaps; Sonnet, in parallel):
+- **`tools/speech_audit.py`:** every phrase and beep of a collision is labelled against LiDAR (depth inside the item's outline), confirmed tracks and the lane.
+  - Labels: real / wrong distance / phantom / beside / unknown / surface.
+  - `--config v26.5.1|2|3`, `--set`, `--compare`.
+- **Image range kept near** (`source.lidarNearM` 5, `lidarShortM` 0.3; mobile, LiDAR-scaled frames). An item within 5 m by image depth isn't placed more than 0.3 m nearer by the map, a world track or a solid snap. It's stretched back along its own ray, so the clock and role stay. Judged walls are excluded: clamping them lost real building beeps.
+  - Against LiDAR, map-placed statics had a p10 error of −0.92 m and track-placed movers a median of −0.48 m.
+- **No-LiDAR plane scale tracking** (`distance.planeTrack`; mobile, plane depth, no LiDAR): `scale = gain · (H/h) · (hRef/h)^(γ−1)`, where `h` is the 8 s log-EMA of the plane-fit height. Defaults γ 3.5, hRef 2.46, gain 1.069. The plane scale used to be frozen after the first 6 fits. The per-frame `H/h` predicts the ground-implied LiDAR scale at r = 0.78 (log-log slope about 3.6).
+- **The FOE walking frame is the default for mobile rigs** (`ego.walkingFrame: auto`, `ego.foe.auto: true`). A shift detector splits the walk at harness shifts (`shiftsS`, per-segment IQR).
+- **Offline world map:** LiDAR near fusion, like the live map.
+- **Per-collision LiDAR score:** `collisions/<cid>/lidar_score.json` (v3), refreshed by re-runs. `GET /api/runs/<id>/lidar?collision=cN`; the run panel shows the shown collision's score.
+- **E2E flake fixed:** the overlay test waited for any alpha, then read a neighbouring frame's mask colour. It now waits for the probe level's exact colour.
+
+**Measured** (`Chest-left-iphone-0014`, run `e7680c2e2761`):
+- **Audit, beeps** (real / wrong / phantom / beside / unknown):
+  - v26.5.3: 141 / 15 / 2 / 1 / 5;
+  - with the near-range fix: 144 / 6 / 2 / 1 / 5;
+  - 0 real events lost (each has a same-class event within 3 s).
+- **Audit, speech:** 64 → 66 real, 3 wrong, 2 phantom.
+- **No-LiDAR, 0–5 m vs LiDAR** (fit on 0–450 s, check on 450–907 s): 8.3% / −2.6% → **5.9% / +0.8%** on the first half, 17.3% / +13.2% → **10.5% / +4.9%** on the second. Stable across γ 2–4 and EMA 4–8 s. LiDAR-on output is identical (path not reached).
+- **0–1 m "bias" is regression to the mean,** not a depth error. Binned by the mono distance instead of the LiDAR distance, LiDAR/mono is 0.9–1.07 in every near bin. No change was made.
+- **FOE:** one shift detected at 309 s (5.9°). Segments 1–309 s (median −5.71°, IQR 3.17°) and 309–907 s (+0.22°, IQR 1.50°).
+  - LiDAR height (1.41 / 1.42 m), the pitch and the gravity roll don't move, and a plane can't see yaw. The street vanishing point in frames at 285 s and 315 s moves by about +5°, so it's most likely a phone yaw slip on the harness.
+  - Rule passed (IQR < 6° per segment).
+- **Audit with FOE vs the camera frame** (current defaults):
+  - speech 117 (59 real) vs 122 (66 real); beeps 203 (159 real, 7 wrong) vs 188 (144 real, 6 wrong);
+  - FOE adds 14 real beeps (mostly right-side buildings and poles at 1–3 m, which the walking-axis lane now includes) and drops 4 real beeps (buildings at 719–734 s, a pole at 765.7 s);
+  - 5 early phrases at 4–6 m drop (25.5, 452.2, 532.3, 578.3, 770.5 s), some replaced by beeps;
+  - no real obstacle is left without a warning.
+- **Offline map self-agreement** with fusion: 0.8577 vs 0.8576 (neutral).
+
+**Known / possible issues:**
+1. **The FOE default changes clocks** on 49% / 17% of hazard-frames (halves); the user's review should judge it. `ego.walkingFrame: camera` restores the old frame.
+2. **The harness shift at 309 s is not sensor-verified** (yaw is invisible to the plane).
+3. **No-LiDAR γ / hRef / gain are fitted on one recording and one mount.** The gain absorbs the camera-height setting being about 9% low.
+4. **Object factor 0.75 differs by half** (about 0.8 / 0.65).
+5. **Remaining wrong beeps:**
+   - judged-building map distances 0.8–1.0 m off (10.2, 573.5, 611.8 s);
+   - mono 1–1.5 m off (596.8, 621.8, 628.7, 730.7, 746.2 s).
+6. **Phantom cyclists** with tracks under 1 s at 168.7 and 323.2 s (2 samples).
+7. **c1's `worldmap.npz` / `birdseye.npz`** need a rebuild after the offline fusion (the recreated review run has them).

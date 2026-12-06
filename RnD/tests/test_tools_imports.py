@@ -145,6 +145,13 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "engine.egosignals": ("foe", "imu", "iphone", "series"),
         "engine.infer.egoflow": ("ResidualFlowTrack",),
     },
+    "speech_audit.py": {  # v26.5.4: every speech line / beep of a collision labelled against LiDAR, tracks and the lane
+        "lab": ("collisions", "recordings"),
+        "lab.collisions": ("collision_dir",),
+        "lab.recordings": ("get_recording",),
+        "lab.stages": ("collision", "lidar"),
+        "lab.store": ("runs",),
+    },
     "worldmap_render.py": {
         "lab.analysis": ("LAB_DIR", "run_dir"),
         "segmentation": ("_CONFIG_DIR", "_load_mapping"),

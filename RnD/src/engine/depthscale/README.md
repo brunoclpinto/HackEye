@@ -19,7 +19,7 @@ Legacy facade (same objects): `collision._DepthAnchor`, `_InitialAnchor`, `_grou
 | `ground_anchor` | function | `(median of flat-ground z-distance / relative depth, cell count)` over walking-region cells |
 | `PlaneFit` | dataclass | `height_units, pitch_deg, inliers, fraction` (field order pinned; tests build it positionally) |
 | `plane_fit` | function | ground plane through the walking-region cells (RANSAC + least squares); None = invalid frame |
-| `PlaneAnchor` | class | one-shot plane anchor: scale = camera height / fitted height; `update(fit)`, `value`, `pitch_deg`, `height_units` |
+| `PlaneAnchor` | class | one-shot plane anchor: scale = camera height / fitted height; `update(fit, dt=0)`, `value`, `pitch_deg`, `height_units`; `set_track(cfg)` (v26.5.4) keeps tracking the plane after the freeze |
 
 ## scale.py
 
@@ -28,6 +28,14 @@ Legacy facade (same objects): `collision._DepthAnchor`, `_InitialAnchor`, `_grou
 | `DepthScale` | class | level `c` of the anchored depth: witness samples (`sample`), windowed median, log-space blend, slew limit (`update`), `value`, `holding` |
 | `item_depth_m` | function | median metric depth under the lowest rows of an item; None without a valid pixel |
 | `ground_depth_distance` | function | item distance from its scaled depth and the ground ray of its base (`distfuse.resolve`); sets `raw_depth_m`, `ground_m`, `dist_source` |
+
+### Plane tracking (v26.5.4; `distance.planeTrack`; mobile rig + plane depth + NO LiDAR only)
+
+The frozen plane scale (median of the first 6 valid fits, 0.52 on the iPhone walk) cannot follow the mono depth's level, which the LiDAR shows swinging 0.40-0.58 over the walk (ground-implied). With `set_track` the anchor keeps a log-EMA `h` (`emaSeconds` 8) of the valid fits' camera height in depth units (fits below `minFraction` inlier share skipped) and `value` becomes
+
+`scale = gain * (H / h) * (hRefUnits / h) ** (gamma - 1)`   (`H` = the camera height setting; the start-up median still decides when a value exists)
+
+Equivalent: `scale = gain * hRef^(gamma-1) * H / h^gamma`. The ground-implied LiDAR scale moves with the plane fit height to about the power `gamma` 3.5 (log-log fit on 0-450 s: 3.58; the gain 1.069 = the ground-implied scale over the plane scale at `hRefUnits` 2.46, `H` 1.28). `stages.py` calls `set_track` in `setup` only when the rig is mobile, the depth is plane-anchored and there is no LiDAR (`s.lidar is None`), so GoPro and LiDAR-on iPhone runs are unchanged. `path change` + `recalibrateOnPathChange` still reset it. Instance attributes are untouched when tracking is off (`track`, `h_track` are class defaults).
 
 ## Inputs / outputs
 
@@ -43,6 +51,7 @@ Legacy facade (same objects): `collision._DepthAnchor`, `_InitialAnchor`, `_grou
   `depthLevelMinSamples`, `depthLevelRange`, `depthWitnessMaxBearingDeg`, `depthWitnessMinEgoSpeed`.
 - `ego.*` (`ego_cfg`): `calibrationWindowSeconds`, `calibrationMinSamples`, `calibrationEmaMinSeconds`,
   `calibrationEmaSeconds`, `scaleMaxChangePerSecond`.
+- `distance.planeTrack` (v26.5.4): `enabled`, `emaSeconds`, `gamma`, `hRefUnits`, `gain`, `minFraction`.
 - `distance.groundDepth` (`cfg` of `ground_depth_distance`): `minRowsBelowHorizon` (the rest is read by
   `engine.core.distfuse.resolve`).
 

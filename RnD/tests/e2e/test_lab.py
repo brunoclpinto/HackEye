@@ -807,10 +807,20 @@ def test_classes_panel_renders_and_checkbox_hides_pixels(page, cls_run, display_
     assert page.locator("#clsClasses tr:not([hidden])").count() == 48
 
 
+def level_colour(run, mapping, level):
+    """The colour the overlay paints the safety level with: the server-saved view's, else the mapping's default."""
+    saved = api(f"/api/display/{mapping}")["saved"]["levels"].get(str(level), {})
+    return saved.get("color") or next(v["color"] for v in api(f"/api/runs/{run}/classes")["levels"] if v["level"] == level)
+
+
 def test_level_colour_opacity_and_class_level(page, cls_run, display_guard):
     prepare_lab(page, cls_run)
     p = class_probe(page, cls_run)
-    wait_px(page, p, "a[3] > 0")
+    # v26.5.4 flake fix: "some alpha" (a[3] > 0) is also true while the canvas still shows the mask of a neighbouring analysed frame
+    # (the overlay draws the nearest earlier loaded mask, up to 0.5 s old, until the playhead's own mask has arrived; slow under load).
+    # `before` must be the probe frame's own mask: wait for the colour its level has, not for any pixel.
+    r, g, b = level_colour(cls_run, display_guard, p["level"])
+    wait_px(page, p, f"a[0] === {r} && a[1] === {g} && a[2] === {b} && a[3] === 255")
     before = px(page, p)
     page.fill(f'#clsLevels input[type=color][data-level="{p["level"]}"]', "#12ab34")
     wait_px(page, p, "a[0] === 18 && a[1] === 171 && a[2] === 52 && a[3] === 255")

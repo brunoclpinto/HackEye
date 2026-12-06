@@ -34,6 +34,14 @@ class _WorldTracks(Protocol):
     def lookup(self, tid: int, t: float) -> Any: ...
 
 
+def _keep_image_range(it: Item, d_img: float, short_m: float) -> None:
+    """v26.5.4: the map / track put ``it`` nearer than its (LiDAR-fused) image distance ``d_img`` by more than
+    ``short_m``: stretch the position back to ``d_img`` along the same ray (bearing, clock and pan unchanged)."""
+    fwd, right = it.distance_m, it.lateral_m
+    if fwd > 0.0 and fwd < d_img - short_m:
+        set_position(it, d_img, right * d_img / fwd)
+
+
 def map_source(
     items: list[Item],
     tracks: dict[int, Any],
@@ -44,6 +52,7 @@ def map_source(
     step_len: float,
     u: float | None,
     counts: dict[str, int],
+    image_near_m: float = 0.0,
 ) -> None:
     """source.mode "map" (v26.2.11): where each real item's position comes from, ``item.srcsel``.
 
@@ -55,11 +64,19 @@ def map_source(
     * the image safety net (``imageNetSteps`` / ``imageNetFrames``): an item within 3 steps, a new track (< 2
       frames) or a mover whose world track is not trusted (or jumps from the image by more than ``maxTrackJumpM``)
       stays as the image measured it (``image``).
+    * v26.5.4 ``image_near_m`` > 0 (a mobile rig on a frame with a LiDAR scale): an item whose image distance is
+      within it (the LiDAR-fused depth is metric there) is never placed nearer than the image by more than
+      ``lidarShortM`` (0.3): the map's nearest cell and the track position were 0.1-0.9 m short against LiDAR
+      (p10 -0.9 m vs -0.2 m for the image). The item keeps the map / track bearing, role and lane cells; only its
+      distance (and lateral, along the same ray) is taken from the image. It covers a solid snap too (the item
+      inside a solid was moved to the solid's front, 0.5-1.3 m short). Judged walls (``roles.mapJudgedClasses``)
+      are left to the face / edge test.
     The image item stays the carrier of the identity, the overlay (bbox, outline), the confirmation and the speech
     bookkeeping."""
     net_steps, net_frames = float(cfg.get("imageNetSteps", 3.0)), int(cfg.get("imageNetFrames", 2))
     pad, min_cells = float(cfg.get("regionPadM", 2.0)), int(cfg.get("regionMinCells", 2))
     jump_m, jump_frac = float(cfg.get("maxTrackJumpM", 3.0)), float(cfg.get("maxTrackJumpFrac", 0.35))
+    short_m = float(cfg.get("lidarShortM", 0.3))
     pose = smap.pose
     for it in items:
         if it.lane_part or it.ghost or it.coasting:
@@ -67,8 +84,13 @@ def map_source(
         tr = tracks[it.track_id]
         it.srcsel = "image"
         net = it.distance_m / step_len <= net_steps or tr.present_run < net_frames
+        # the image measurement (a solid snap may have moved the item already)
+        d_img = it.image_dl[0] if it.image_dl is not None else it.distance_m
+        judged = it.group == "static" and (it.map_judged or it.class_name in smap.judged)
+        # a judged wall keeps its face-cell distance (it IS the map's judgement)
+        lidar_near = 0.0 < d_img <= image_near_m and not judged
         if it.group == "static":
-            if it.map_judged or it.class_name in smap.judged:  # the face / edge test: already the map's
+            if judged:  # the face / edge test: already the map's
                 it.srcsel = "map" if it.image_dl is not None else "image"
             elif not net:
                 reg = smap.region(it, pad, min_cells)
@@ -90,4 +112,6 @@ def map_source(
                     it.closing = -(uf * (vf - u) + ur * vr)  # the gap's shrink rate, our own speed included
                     it.track_motion = (-(uf * vf + ur * vr), vr, -ur * vf + uf * vr)
                     it.srcsel = "track"
+        if lidar_near:
+            _keep_image_range(it, d_img, short_m)
         counts[it.srcsel] += 1

@@ -4,6 +4,7 @@ without LiDAR answers ``null`` / 404 and nothing else changes."""
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import numpy as np
@@ -19,11 +20,14 @@ router = APIRouter()
 
 
 @router.get("/api/runs/{run_id}/lidar", response_model=None)
-def get_lidar(run_id: str) -> Any:
-    """``lidar_score.json`` of the run, or ``null`` (no LiDAR on the recording / no depth / not scored)."""
+def get_lidar(run_id: str, collision: str | None = None) -> Any:
+    """``lidar_score.json`` of the run (the newest collision run's score), or with ``?collision=<cid>`` that collision
+    run's own (v26.5.4); ``null`` (no LiDAR on the recording / no depth / not scored)."""
     _run(run_id)
+    if collision is not None and not re.fullmatch(r"c\d+", collision):
+        raise HTTPException(404, "No such collision run")
     try:
-        doc = json.loads(stage.score_path(run_id).read_text())
+        doc = json.loads(stage.score_path(run_id, collision).read_text())
     except (OSError, ValueError):
         return JSONResponse(None)
     return doc

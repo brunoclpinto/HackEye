@@ -155,7 +155,7 @@ speed up as a collision gets closer).
 (released weights: the segmentation releases, the perception student, the walking-speed model, the bird's-eye refiner, the tracking and decision heads) and
 `../../HackEye-Models` read-only at `/hackeye-models-repo` (env `HACKEYE_MODELS_REPO`; only the decision Retrain button imports code from it,
 `learned/decision` + `learned/tracking`; without it Retrain answers 503). The v26.4 learned models' training tools, data, runs and documentation live
-in HackEye-Models `learned/`, not here; `tools/course/` keeps the world-course scorer (a rule scorer) and `tools/collision_score.py` the fixture scorer.
+in HackEye-Models `learned/`, not here; `tools/course/` keeps the world-course scorer (a rule scorer) and `tools/collision_score.py` the fixture scorer; `tools/speech_audit.py` (v26.5.4) labels the speech and beeps of a LiDAR recording's collision as real / wrong distance / phantom / beside / unknown (`lab/CONTRACTS.md` §7.3h).
 
 ## Staging Lab (modular worktree)
 

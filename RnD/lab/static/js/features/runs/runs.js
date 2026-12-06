@@ -230,12 +230,13 @@ function watchRun(runId) {
 
 /** v26.5.0: the one run-panel line of the LiDAR score ("LiDAR 0-5 m: rel err 12%, bias +3%, coverage 80%"), or null without a score. */
 export function lidarLine(score) {
-  const n = score?.scaled?.near ?? score?.near ?? score;
+  const n = score?.used?.near ?? score?.scaled?.near ?? score?.near ?? score;
   if (!n || n.medAbsRel == null) return null;
   const pct = (v) => `${Math.round(v * 100)}%`;
   const sgn = (v) => `${v >= 0 ? "+" : "-"}${Math.abs(Math.round(v * 100))}%`;
   const [lo, hi] = [n.lo ?? 0, n.hi ?? 5];
-  return `LiDAR ${lo}-${hi} m${score?.scaled ? " (as used)" : ""}: rel err ${pct(n.medAbsRel)}, bias ${sgn(n.biasRel ?? 0)}, coverage ${n.coverage == null ? "?" : pct(n.coverage)}`
+  const asUsed = score?.used || score?.scaled ? `as used${score.collision ? `, ${score.collision}` : ""}` : "";
+  return `LiDAR ${lo}-${hi} m${asUsed ? ` (${asUsed})` : ""}: rel err ${pct(n.medAbsRel)}, bias ${sgn(n.biasRel ?? 0)}, coverage ${n.coverage == null ? "?" : pct(n.coverage)}`
     + (score?.aligned ? " (relative depth, scaled per frame)" : "");
 }
 
@@ -250,8 +251,16 @@ async function setLidar(run) {
   line.hidden = true; line.textContent = "";
   if (!on) return;
   try {
-    const text = lidarLine(await api(`/api/runs/${run.id}/lidar`));
-    if (text && S.run?.id === run.id) { line.textContent = text; line.hidden = false; }
+    // v26.5.4: the shown collision run's own score; an older score without one (before v26.5.4) counts for the collision it was made for
+    const cid = run.collisionId;
+    let score = cid ? await api(`/api/runs/${run.id}/lidar?collision=${encodeURIComponent(cid)}`) : null;
+    if (!score) {
+      score = await api(`/api/runs/${run.id}/lidar`);
+      const made = score?.collision ?? score?.scaled?.collision;
+      if (cid && made && made !== cid) score = null;
+    }
+    const text = lidarLine(score);
+    if (text && S.run?.id === run.id && (S.run.collisionId ?? null) === (cid ?? null)) { line.textContent = text; line.hidden = false; }
   } catch { /* the score is an extra */ }
 }
 

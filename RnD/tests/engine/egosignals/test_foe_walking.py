@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from engine.core.lens import Lens
-from engine.egosignals.foe import walking_yaw_foe
+from engine.egosignals.foe import detect_shifts, segment_stats, walking_yaw_foe
 
 LENS = Lens.from_K(176.96, 176.96, 120.35, 67.5, 240.0, 135.0)
 
@@ -53,3 +53,24 @@ def test_clamp_hold_and_no_data() -> None:
     assert valid[14 * 30] and valid[24 * 30] and not valid[-1] and psi[-1] == 0.0
     psi, valid, info = walking_yaw_foe(t, None, LENS, np.zeros(len(t)), None, {})
     assert not valid.any() and info["observations"] == 0
+
+
+def test_shift_detector_finds_a_step_and_not_noise() -> None:
+    """v26.5.4: a 6 deg step of the walking axis at 300 s is one shift; the stable segments have a small IQR."""
+    t = np.arange(0.0, 900.0, 0.2)
+    rng = np.random.default_rng(1)
+    psi = np.where(t < 300.0, -5.7, 0.2) + rng.normal(0.0, 1.5, len(t))
+    cuts = detect_shifts(t, psi)
+    assert len(cuts) == 1 and abs(cuts[0] - 300.0) < 6.0
+    segs = segment_stats(t, psi, cuts)
+    assert len(segs) == 2 and max(x["iqrDeg"] for x in segs) < 3.0
+    assert detect_shifts(t, np.full(len(t), -2.0) + rng.normal(0.0, 1.5, len(t))) == []
+    assert detect_shifts(t[:5], psi[:5]) == []
+
+
+def test_info_carries_the_shifts() -> None:
+    t = np.arange(0.0, 300.0, 1 / 30.0)
+    foe = np.where(t < 150.0, _foe_for(-6.0), _foe_for(0.0))
+    _, _, info = walking_yaw_foe(t, foe, LENS, np.zeros(len(t)), None, {})
+    assert len(info["shiftsS"]) == 1 and 140.0 < info["shiftsS"][0] < 175.0
+    assert info["segmentIqrDeg"] < 1.0

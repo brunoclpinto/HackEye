@@ -56,5 +56,6 @@ install(__name__, {
     "_run_job": "lab.stages.inference",
     **dict.fromkeys(("_build_worldmap", "collision_pass"), "lab.stages.collision"),
     "worldmap_pass": "lab.stages.worldmap",
+    "lidar_refresh": "lab.stages.lidar",   # v26.5.4
     **dict.fromkeys(("birdseye_pass", "birdseye_phase", "birdseye_path", "birdseye_weights_path"), "lab.stages.birdseye"),   # v26.4.5
 })

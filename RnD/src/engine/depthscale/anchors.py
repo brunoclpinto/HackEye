@@ -244,9 +244,34 @@ class PlaneAnchor:
         self.heights: list[float] = []
         self.frozen = False
         self.fit: PlaneFit | None = None
+        self.__dict__.pop("h_track", None)  # v26.5.4: tracking mode's log-EMA of the fitted height (class default None)
 
-    def update(self, fit: PlaneFit | None) -> None:
+    def set_track(self, cfg: dict[str, Any]) -> None:
+        """v26.5.4 (a mobile rig without LiDAR): keep tracking the plane after the freeze. ``value`` is then
+        ``gain * (H / h) * (hRef / h) ** (gamma - 1)`` with ``h`` the log-EMA (``emaSeconds``) of the valid fits'
+        height in depth units and ``H`` the camera height setting: the LiDAR-implied scale of the ground moves with
+        the plane fit height raised to about ``gamma`` (the fit under-reports the swing of the mono depth's level)."""
+        self.track = {
+            "emaSeconds": float(cfg.get("emaSeconds", 8.0)),
+            "gamma": float(cfg.get("gamma", 3.5)),
+            "hRefUnits": float(cfg.get("hRefUnits", 2.46)),
+            "gain": float(cfg.get("gain", 1.069)),
+            "minFraction": float(cfg.get("minFraction", 0.0)),
+        }
+
+    track: dict[str, float] | None = None  # class defaults: no instance attribute unless tracking is on
+    h_track: float | None = None
+
+    def update(self, fit: PlaneFit | None, dt: float = 0.0) -> None:
         self.fit = fit
+        tr = self.track
+        if tr is not None and fit is not None and fit.height_units > 0 and fit.fraction >= tr["minFraction"]:
+            if self.h_track is None:
+                self.h_track = fit.height_units
+            else:
+                a = 1.0 - math.exp(-max(dt, 0.0) / tr["emaSeconds"])
+                lh = math.log(self.h_track)
+                self.h_track = math.exp(lh + a * (math.log(fit.height_units) - lh))
         if self.frozen or fit is None or not fit.height_units > 0:
             return
         self.scales.append(self.camera_height_m / fit.height_units)
@@ -259,7 +284,12 @@ class PlaneAnchor:
 
     @property
     def value(self) -> float | None:
-        return self._med(self.scales)
+        v = self._med(self.scales)
+        if v is None or self.track is None or self.h_track is None:
+            return v
+        t = self.track
+        h = self.h_track
+        return float(t["gain"] * (self.camera_height_m / h) * (t["hRefUnits"] / h) ** (t["gamma"] - 1.0))
 
     @property
     def pitch_deg(self) -> float | None:

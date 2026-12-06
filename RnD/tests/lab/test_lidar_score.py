@@ -199,3 +199,44 @@ def test_no_collision_run_gives_raw_only(tmp_path: Path, monkeypatch: pytest.Mon
     doc = stage.lidar_pass(RUN)
     assert doc is not None and doc["scaled"] is None
     assert json.loads((d / "run.json").read_text())["lidar"]["score"]["basis"] == "raw"
+
+
+def test_collision_score_files_and_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """v26.5.4: every collision run has its own score file; a re-run refreshes it (the raw score is reused) and the run's
+    file / summary follow the newest collision run only."""
+    d = _make(tmp_path, monkeypatch, lambda k: np.full((LH, LW), 2.0), _depth(3, 4.0), [0.0, 1 / 15, 2 / 15])
+
+    def haz(scale: float) -> str:
+        return json.dumps({"frames": [{"index": i, "ego": {"depthScale": scale}} for i in range(3)]})
+
+    for cid, scale in (("c1", 1.0), ("c2", 0.5)):
+        (d / "collisions" / cid).mkdir(parents=True)
+        (d / "collisions" / cid / "hazards.json").write_text(haz(scale))
+    base = stage.lidar_pass(RUN)  # the run's score: the newest collision (c2)
+    assert base is not None and base["collision"] == "c2"
+    assert json.loads(stage.score_path(RUN, "c2").read_text()) == base
+    c1 = stage.lidar_refresh(RUN, "c1")  # an older collision run re-scored: its own file, the run's stays c2's
+    assert (
+        c1 is not None and c1["collision"] == "c1" and c1["scaled"]["near"]["biasRel"] == pytest.approx(1.0, abs=2e-3)
+    )
+    assert json.loads(stage.score_path(RUN, "c1").read_text()) == c1
+    assert json.loads(stage.score_path(RUN).read_text())["collision"] == "c2"
+    assert json.loads((d / "run.json").read_text())["lidar"]["score"]["relErr"] == pytest.approx(0.0, abs=2e-3)
+    (d / "collisions" / "c3").mkdir()  # a new re-run: new scale 0.25 (the raw part is reused, not scored again)
+    (d / "collisions" / "c3" / "hazards.json").write_text(haz(0.25))
+    orig, calls = stage.score, []
+
+    def spy(*a: Any, **k: Any) -> Any:
+        calls.append(len(a))
+        return orig(*a, **k)
+
+    monkeypatch.setattr(stage, "score", spy)
+    c3 = stage.lidar_refresh(RUN, "c3")
+    assert c3 is not None and c3["collision"] == "c3" and c3["bands"] == base["bands"] and 4 not in calls
+    assert json.loads(stage.score_path(RUN).read_text())["collision"] == "c3"
+    assert json.loads((d / "run.json").read_text())["lidar"]["score"]["bias"] == pytest.approx(-0.5, abs=2e-3)
+    c = TestClient(server.app)
+    assert c.get(f"/api/runs/{RUN}/lidar?collision=c1").json()["collision"] == "c1"
+    assert c.get(f"/api/runs/{RUN}/lidar?collision=c9").json() is None
+    assert c.get(f"/api/runs/{RUN}/lidar?collision=x").status_code == 404
+    assert c.get(f"/api/runs/{RUN}/lidar").json()["collision"] == "c3"

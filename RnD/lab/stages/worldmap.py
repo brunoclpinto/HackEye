@@ -12,6 +12,47 @@ import numpy as np
 from lab.store import runs, util
 
 
+def mobile_depth_fn(doc: dict[str, Any], hazards: dict[str, Any], times: Any, depth_hw: tuple[int, int]) -> Any:
+    """v26.5.4: the depth the live map read, for the offline pass of a mobile rig (iPhone): ``None`` when the run did
+    not use LiDAR (``settings.depthMobile.lidar``: every GoPro run: the pass is unchanged). On the frames whose
+    ``ego.depthScaleSource`` is ``lidar`` and whose LiDAR record was not withheld: the near fusion
+    (``engine.depthscale.lidar.blend_weight``: LiDAR up to ``nearM - blendM``, a linear blend to the scaled mono at
+    ``nearM``); in raw units, so that the frame's stored ``depthScale`` x the map = metres. The static-object factor
+    (``depthMobile.objectFactor``) is not applied: on the 0-907 s run it lowered the map's self-agreement (0.8576 ->
+    0.8483) where the fusion raised it (-> 0.8577)."""
+    from engine.pipeline import fuse_metres
+    from lab import recordings
+    from lab.stages import collision as stage_collision
+
+    lcfg = ((hazards.get("settings") or {}).get("depthMobile") or {}).get("lidar") or {}
+    if not lcfg:
+        return None
+    provider = stage_collision.lidar_provider(
+        recordings.get_recording(doc["request"]["recording"]), depth_hw, int(lcfg.get("holdOut", 0))
+    )
+    if provider is None:
+        return None
+    near, blend = float(lcfg.get("nearM", 5.0)), float(lcfg.get("blendM", 1.0))
+    frames = hazards["frames"]
+
+    def fn(i: int, dmap: Any) -> Any:
+        if dmap is None:
+            return None
+        d = np.asarray(dmap)
+        ego = frames[i].get("ego") or {}
+        ds = ego.get("depthScale")
+        if ego.get("depthScaleSource") != "lidar" or not ds:
+            return d
+        lid = provider(float(times[i]))
+        if lid is None:
+            return d
+        ds = float(ds)
+        fused = fuse_metres(d.astype(np.float32) * ds, lid, near, blend) / ds  # metres, then back to raw units
+        return fused.astype(d.dtype)
+
+    return fn
+
+
 def worldmap_pass(run_id: str, cid: str | None = None, job: Any = None) -> dict[str, Any]:
     """(Re)build worldmap.npz of collision run `cid` (default: the latest) from grids.npz, that collision run's
     hazards.json (the horizon, ego block and calibration the pass stored) and depth.npz, with the config overrides
@@ -54,6 +95,10 @@ def worldmap_pass(run_id: str, cid: str | None = None, job: Any = None) -> dict[
     if int(doc["request"].get("keyframeEvery", 1)) > 1:
         keyframes = [bool(fr.get("keyframe", True)) for fr in hazards["frames"]]
     extra: dict[str, Any] = {} if keyframes is None else {"keyframes": keyframes}
+    if depth is not None:  # v26.5.4: a mobile rig's LiDAR near fusion + object factor, as the live map had them
+        fn = mobile_depth_fn(doc, hazards, times, depth["depth"].shape[-2:])
+        if fn is not None:
+            extra["dmap_fn"] = fn
     arrays = worldmap.build(grids, times, doc["classNames"], hazards, ccfg, cfg, depth, hook=hook, **extra)
     elapsed = round(time.perf_counter() - t0, 3)
     tmp = cdir / "worldmap.tmp.npz"

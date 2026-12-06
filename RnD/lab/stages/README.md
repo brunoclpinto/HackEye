@@ -15,11 +15,11 @@ pass and the world-map pass. May import `lab.store` only (`BOUNDARIES.toml`: `ma
 | `frames.py` | `MOTION_W`, `MOTION_H`, `_FrameReader` | `analysis.*` |
 | `inference.py` | `_run_job(run_id, cache, ctx)` | `analysis._run_job` |
 | `collision.py` | `_build_worldmap`, `collision_pass` | `analysis.*` |
-| `worldmap.py` | `worldmap_pass` | `analysis.worldmap_pass` |
+| `worldmap.py` | `worldmap_pass`, `mobile_depth_fn` (v26.5.4: the LiDAR near fusion of a mobile rig's offline map) | `analysis.worldmap_pass` |
 | `birdseye.py` | `birdseye_pass`, `birdseye_phase`, `birdseye_path`, `birdseye_weights_path` | `analysis.birdseye_*` (v26.4.5) |
 | `decision.py` | `status`, `retrain`, `weights_path`, `base_path`, `decision_dir` | the decision head's Retrain (v26.4.8, CPU; CONTRACTS 8 `/api/decision`); imports `engine.decision.tuning` and, from the HackEye-Models repo mounted read-only at `HACKEYE_MODELS_REPO` (default `/hackeye-models-repo`), `learned/decision/extract_rows.py` + `learned/tracking/` (without the mount `/api/decision/retrain` answers 503, `status` still works) |
 | `reference.py` | `build_reference(run_id, report, model_factory, reader_factory)`, `window_starts`, `reference_dir`, `doc_path`, `ModelLike` (v26.4.0, new) | none |
-| `lidar.py` | `lidar_pass(run_id)`, `score`, `to_grid`, `lidar_png`, `open_reader` (v26.5.0 W3: run depth vs the recording's `.lidar.bin` -> `lidar_score.json`, run doc `lidar`; no LiDAR = nothing runs; read by `inference._run_job` after the world map, failures only logged) | none |
+| `lidar.py` | `lidar_pass(run_id, cid=None, reuse_raw=False)`, `lidar_refresh(run_id, cid)` (v26.5.4: a collision re-run's own score, `collisions/<cid>/lidar_score.json`), `score`, `to_grid`, `lidar_png`, `open_reader` (v26.5.0 W3: run depth vs the recording's `.lidar.bin` -> `lidar_score.json`, run doc `lidar`; no LiDAR = nothing runs; read by `inference._run_job` after the world map, failures only logged) | none |
 
 `analysis` deletes these names and forwards each to its home through `lab/_forward.py`, so
 `monkeypatch.setattr(analysis, "collision_pass", spy)` rebinds `lab.stages.collision.collision_pass`.

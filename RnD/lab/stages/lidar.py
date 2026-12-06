@@ -30,7 +30,7 @@ from engine.egosignals import lidar as lidar_reader
 from lab import recordings
 from lab.store import constants, runs, util
 
-VERSION = 2  # v26.5.2: + ``used`` (the fused depth) and its held-out frames
+VERSION = 3  # v26.5.2: + ``used`` (the fused depth) and its held-out frames; v26.5.4: + ``collision`` (the scored run)
 BANDS = ((0.0, 1.0), (1.0, 2.0), (2.0, 3.0), (3.0, 5.0), (5.0, 8.0))
 NEAR = (0.0, 5.0)
 MIN_COVER = 0.5  # a depth cell takes the LiDAR value when at least this fraction of its LiDAR pixels measured
@@ -41,8 +41,11 @@ DEFAULT_HFOV = 70.0
 _readers: dict[tuple[str, int], Any] = {}  # (lidar path, mtime_ns) -> LidarReader (the index scan of a 1.5 GB file)
 
 
-def score_path(run_id: str) -> Path:
-    return Path(runs.run_dir(run_id)) / "lidar_score.json"
+def score_path(run_id: str, cid: str | None = None) -> Path:
+    """``runs/<id>/lidar_score.json`` (the newest collision's score, v26.5.4) or, with ``cid``,
+    ``runs/<id>/collisions/<cid>/lidar_score.json`` (that collision run's own score)."""
+    base = Path(runs.run_dir(run_id))
+    return base / "lidar_score.json" if cid is None else base / "collisions" / cid / "lidar_score.json"
 
 
 def first_frame_host_t(telemetry: str | None) -> float:
@@ -253,17 +256,19 @@ def _lens(run_id: str) -> Any:
 
 
 def collision_scales(
-    run_id: str, n: int
+    run_id: str, n: int, cid: str | None = None
 ) -> tuple[str, np.ndarray[Any, Any], np.ndarray[Any, Any], dict[str, Any]] | None:
     """(collision id, per-frame ``ego.depthScale`` (NaN = null / missing) by frame index, per-frame "the scale was
     LiDAR's"
-    flags (``ego.depthScaleSource == "lidar"``), the hazards ``settings.depthMobile``) of the run's newest
-    collision run that has a ``hazards.json``, or None."""
+    flags (``ego.depthScaleSource == "lidar"``), the hazards ``settings.depthMobile``) of collision run ``cid``
+    (default: the run's newest collision run) when it has a ``hazards.json``, or None."""
     cdir = runs.run_dir(run_id) / "collisions"
     cands = sorted(
         (p for p in cdir.glob("c*/hazards.json")) if cdir.is_dir() else [],
         key=lambda p: int(p.parent.name[1:]) if p.parent.name[1:].isdigit() else -1,
     )
+    if cid is not None:
+        cands = [p for p in cands if p.parent.name == cid]
     if not cands:
         return None
     try:
@@ -309,10 +314,16 @@ def lidar_config(run_id: str, cid: str) -> dict[str, Any]:
     return {"nearM": 5.0, "blendM": 1.0, "holdOut": 0, **((cfg.get("depth") or {}).get("lidar") or {})}
 
 
-def lidar_pass(run_id: str) -> dict[str, Any] | None:
+def lidar_pass(run_id: str, cid: str | None = None, reuse_raw: bool = False) -> dict[str, Any] | None:
     """Score the run's depth against the recording's LiDAR; writes ``lidar_score.json`` and sets the run doc's
     ``lidar``. None (and ``lidar: null`` on the run) without LiDAR; with LiDAR but no depth the run's ``lidar`` is
-    ``{"overlay": true, "score": null}``."""
+    ``{"overlay": true, "score": null}``.
+
+    v26.5.4: ``cid`` scores that collision run (default: the newest) and also writes it to
+    ``collisions/<cid>/lidar_score.json``; the run's own file and the run doc's summary follow the newest collision run
+    only (a re-run of an older one leaves them). ``reuse_raw``: the raw ``bands`` / ``near`` (the stored depth, the same
+    for every collision run) are taken from the run's file when it is of the same version and run, instead of scored
+    again (the collision re-run only needs ``scaled`` / ``used``)."""
     doc = runs.get_run(run_id)
     if doc is None:
         return None
@@ -337,8 +348,17 @@ def lidar_pass(run_id: str) -> dict[str, Any] | None:
             np.float32
         )
     aligned = units == "relative"
-    body = score(depth, times, reader, aligned)
-    sc = None if aligned else collision_scales(run_id, len(times))
+    body = None
+    if reuse_raw:
+        try:
+            prev = json.loads(score_path(run_id).read_text())
+        except (OSError, ValueError):
+            prev = {}
+        if prev.get("version") == VERSION and prev.get("runId") == run_id and prev.get("frames") == len(times):
+            body = {k: prev[k] for k in ("frames", "matched", "bands", "near")}
+    if body is None:
+        body = score(depth, times, reader, aligned)
+    sc = None if aligned else collision_scales(run_id, len(times), cid)
     scaled = used = None
     if sc is not None and np.isfinite(sc[1]).any():
         objfix = _objfix(run_id, doc, sc[3])
@@ -365,6 +385,7 @@ def lidar_pass(run_id: str) -> dict[str, Any] | None:
         "version": VERSION,
         "recording": doc["request"]["recording"],
         "runId": run_id,
+        "collision": None if sc is None else sc[0],
         "depthKind": kind,
         "units": units,
         "aligned": "per-frame-median" if aligned else None,
@@ -374,9 +395,35 @@ def lidar_pass(run_id: str) -> dict[str, Any] | None:
         "scaled": scaled,
         **({"used": used} if used is not None else {}),
     }
-    util._write_json(score_path(run_id), out)
-    runs._update_run(run_id, lidar={"overlay": True, "score": summary(out)})
+    if sc is not None:
+        util._write_json(score_path(run_id, sc[0]), out)
+    if sc is None or sc[0] == _newest_collision(run_id):
+        util._write_json(score_path(run_id), out)
+        runs._update_run(run_id, lidar={"overlay": True, "score": summary(out)})
     return out
+
+
+def _newest_collision(run_id: str) -> str | None:
+    cdir = runs.run_dir(run_id) / "collisions"
+    ids = [p.parent.name for p in cdir.glob("c*/hazards.json")] if cdir.is_dir() else []
+    ids = [i for i in ids if i[1:].isdigit()]
+    return max(ids, key=lambda i: int(i[1:])) if ids else None
+
+
+def lidar_refresh(run_id: str, cid: str) -> dict[str, Any] | None:
+    """v26.5.4: the score of collision run ``cid`` after a collision re-run (the raw depth score is reused). Never
+    raises: the re-run stands without it. A recording without LiDAR or a run without depth is left alone (the run doc
+    is not touched)."""
+    try:
+        doc = runs.get_run(run_id)
+        if doc is None or open_reader(recordings.get_recording(doc["request"]["recording"])) is None:
+            return None
+        if not (runs.run_dir(run_id) / "depth.npz").exists():
+            return None
+        return lidar_pass(run_id, cid, reuse_raw=True)
+    except Exception as exc:
+        util._log(f"run {run_id}: lidar score of {cid} failed: {exc!r}")
+        return None
 
 
 def summary(doc: dict[str, Any]) -> dict[str, Any]:

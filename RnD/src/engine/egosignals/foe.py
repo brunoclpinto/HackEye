@@ -9,6 +9,7 @@ standing still; ``psi_w`` is the median of the valid bearings of the last ``wind
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -17,9 +18,63 @@ import numpy.typing as npt
 if TYPE_CHECKING:
     from engine.core.lens import Lens
 
-__all__ = ["walking_yaw_foe"]
+__all__ = ["detect_shifts", "walking_yaw_foe"]
 
 Arr = npt.NDArray[Any]
+
+
+def _abs_dev(x: Arr) -> float:
+    return float(np.abs(x - np.median(x)).sum()) if len(x) else 0.0
+
+
+def detect_shifts(
+    t: Arr, psi: Arr, min_step_deg: float = 3.0, min_segment_s: float = 60.0, min_gain: float = 0.5
+) -> list[float]:
+    """v26.5.4: the times of the harness shifts in a ``psi_w`` series (a step of the median that stays): binary
+    segmentation on 1 s samples. A split at ``c`` (>= ``min_segment_s`` from either end, tried every 2 s) is kept
+    when the medians left / right of it differ by >= ``min_step_deg`` and it removes at least ``min_gain`` deg per
+    sample of absolute deviation from the segment medians; both sides are then split again. Offline (diagnostic: it
+    reads the whole walk); ``t`` ascending, ``psi`` only where valid."""
+    t, psi = np.asarray(t, dtype=float), np.asarray(psi, dtype=float)
+    if len(t) < 2:
+        return []
+    sec, first = np.unique(np.floor(t).astype(int), return_index=True)
+    tt, pp = sec.astype(float), psi[first]
+
+    def split(lo: float, hi: float) -> list[float]:
+        a, b = int(np.searchsorted(tt, lo)), int(np.searchsorted(tt, hi))
+        base = _abs_dev(pp[a:b])
+        best: tuple[float, float, float, float] | None = None
+        for c in np.arange(lo + min_segment_s, hi - min_segment_s + 1e-9, 2.0):
+            k = int(np.searchsorted(tt, c))
+            gain = base - _abs_dev(pp[a:k]) - _abs_dev(pp[k:b])
+            if best is None or gain > best[0]:
+                best = (gain, float(c), float(np.median(pp[a:k])), float(np.median(pp[k:b])))
+        if best is None or abs(best[3] - best[2]) < min_step_deg or best[0] / max(b - a, 1) < min_gain:
+            return []
+        return [*split(lo, best[1]), best[1], *split(best[1], hi)]
+
+    return sorted(split(float(tt[0]), float(tt[-1]) + 1.0))
+
+
+def segment_stats(t: Arr, psi: Arr, cuts: list[float]) -> list[dict[str, float]]:
+    """Per stable segment between the shifts ``cuts``: {fromS, toS, medianDeg, iqrDeg, n}."""
+    t, psi = np.asarray(t, dtype=float), np.asarray(psi, dtype=float)
+    edges = [float(t[0]), *cuts, float(t[-1]) + 1e-6]
+    out = []
+    for a, b in itertools.pairwise(edges):
+        v = psi[(t >= a) & (t < b)]
+        q = np.percentile(v, [25, 50, 75]) if len(v) else np.zeros(3)
+        out.append(
+            {
+                "fromS": round(a, 1),
+                "toS": round(b, 1),
+                "medianDeg": round(float(q[1]), 2),
+                "iqrDeg": round(float(q[2] - q[0]), 2),
+                "n": len(v),
+            }
+        )
+    return out
 
 
 def walking_yaw_foe(
@@ -73,4 +128,10 @@ def walking_yaw_foe(
     psi = np.where(valid, ev[np.clip(k, 0, None)], 0.0)
     q = np.percentile(ev, [25, 50, 75])
     info["medianDeg"], info["iqrDeg"] = round(float(q[1]), 2), round(float(q[2] - q[0]), 2)
+    # v26.5.4 (diagnostic, offline): the harness shifts of the walk and the IQR of each stable segment between them
+    cuts = detect_shifts(t[valid], psi[valid], float(c.get("shiftMinDeg", 3.0)), float(c.get("shiftMinSegmentS", 60.0)))
+    segs = segment_stats(t[valid], psi[valid], cuts)
+    info["shiftsS"] = [round(x, 1) for x in cuts]
+    info["segments"] = segs
+    info["segmentIqrDeg"] = max(x["iqrDeg"] for x in segs)
     return psi, valid, info
