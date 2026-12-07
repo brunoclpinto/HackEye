@@ -85,6 +85,7 @@ class StaticMap(BlockedMixin):
         step_len: float,
         obj_mode: str = "depth",
         wcfg: dict[str, Any] | None = None,
+        tilt: bool = False,
     ) -> None:
         roles = config["roles"]
         wcfg = wcfg if wcfg is not None else wmod.load_config()
@@ -98,6 +99,7 @@ class StaticMap(BlockedMixin):
             "distanceSource": source,
             "objectDistance": obj_mode,
             "useHorizon": bool(getattr(settings, "use_horizon", True)),
+            **({"groundGeometry": "tilt"} if tilt else {}),  # v26.5.7: a phone: the surfaces through the tilted pinhole
         }
         self.wm = wmod.WorldMap(grids, times, class_names, None, wsettings, config, wcfg, None)
         self.ob = self.wm.observer

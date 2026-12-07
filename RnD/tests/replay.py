@@ -4,6 +4,7 @@ config overrides applied to in-memory copies, the recording's settings, motion i
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -28,6 +29,20 @@ def fixture_sensors(npz, window: str = "w0") -> dict | None:
     return s or None
 
 
+def fixture_lidar(npz, window: str = "w0"):
+    """v26.5.7: the LiDAR provider of a fixture window (``t -> (h, w) float32 m on the depth grid`` of the frame at ``t``, None where the
+    recording had no record: the Lab's ``lab.stages.collision.lidar_provider``), or None for a fixture without ``w<i>_lidar``."""
+    if f"{window}_lidar" not in npz.files:
+        return None
+    t, grids, ok = npz[f"{window}_t"], npz[f"{window}_lidar"], npz[f"{window}_lidar_ok"]
+
+    def at(x: float):
+        k = int(np.argmin(np.abs(t - x)))
+        return grids[k].astype(np.float32) if abs(t[k] - x) < 0.07 and ok[k] else None
+
+    return at
+
+
 def replay(name: str, window: str = "w0", overrides: dict | None = None, use_sensors: bool = True, sounds: dict | None = None,
            predictive: bool = True, sensors: dict | None = None):
     """Run ``collision.run_collision`` on ``window`` of fixture ``name`` with the fixture's own overrides (or ``overrides``), sensors and
@@ -46,11 +61,22 @@ def replay(name: str, window: str = "w0", overrides: dict | None = None, use_sen
     motion = {"t": z[f"{window}_mt"], "dx": z[f"{window}_mdx"], "dy": z[f"{window}_mdy"]}
     if f"{window}_mresid" in z.files:
         motion["resid"] = z[f"{window}_mresid"]
+    if f"{window}_mfoe" in z.files:
+        motion["foe"] = z[f"{window}_mfoe"]
     d = meta["depth"]
     depth = {"t": z[f"{window}_t"], "depth": z[f"{window}_depth"], "units": d["units"], "anchor": d["anchor"]}
     if sounds is None:
         sounds = {"kinds": {}, "speechRate": meta.get("speechRate", 1.0)}
     extra = {"sensors": sensors if sensors is not None else fixture_sensors(z, window)} if use_sensors else {}
+    if use_sensors and extra["sensors"] is not None and meta.get("sensorsExtras"):  # v26.5.7: a phone fixture: its extras, its K lens, its LiDAR
+        extra["sensors"] = {**extra["sensors"], **meta["sensorsExtras"]}
+        k_lens = collisions.source_lens(extra["sensors"], settings.hfov_deg, settings.projection, z[f"{window}_grids"].shape[2],
+                                        z[f"{window}_grids"].shape[1], header_hfov=meta.get("headerHfovDeg"))
+        if k_lens is not None:
+            settings = dataclasses.replace(settings, lens=k_lens)
+        lid = fixture_lidar(z, window)
+        if lid is not None and str(((config.get("depth") or {}).get("lidar") or {}).get("mode", "auto")) != "off":
+            extra["lidar"] = lid
     doc, ev = col.run_collision(z[f"{window}_grids"], z[f"{window}_t"], meta["classNames"], config, settings, motion, depth=depth,
                                 sounds=sounds, worldmap_config=wcfg, **extra)
     return meta, doc, ev

@@ -56,4 +56,7 @@ def settings_from_hazards(hazards: dict[str, Any]) -> dict[str, Any]:
         "objectDistance": s.get("objectDistance", "depth"),
         "useHorizon": s.get("useHorizon", True),
         **({"lens": s["lens"]} if s.get("lens") else {}),  # v26.5.1: the calibrated lens of a K run
+        **(
+            {"groundGeometry": s["groundGeometry"]} if s.get("groundGeometry") else {}
+        ),  # v26.5.7: a phone's tilted pinhole
     }

@@ -92,7 +92,27 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         ),
         "groundfuse": ("settings",),
     },
-    "make_fixture.py": {},
+    "make_fixture.py": {  # v26.5.7: --lidar stores the recording's LiDAR grids of the window frames
+        "lab": ("recordings",),
+        "lab.recordings": ("get_recording",),
+        "lab.stages": ("collision",),
+    },
+    "offline_pass.py": {  # v26.5.7: the collision + world-map pass in memory and a scratch directory (nothing written into the Lab store)
+        "lab": ("collisions",),
+        "lab.stages": ("collision", "worldmap"),
+        "lab.store": ("runs",),
+    },
+    "ground_lidar_check.py": {  # v26.5.7: ground geometry vs LiDAR-scaled depth, and the wall / surface ray check of the map
+        "offline_pass": ("scratch",),
+        "worldmap": ("KIND_SURFACE", "class_kinds", "load_config"),
+        "engine.worldmap.observer": ("Observer",),
+        "lab": ("analysis", "collisions"),
+        "lab.analysis": ("run_dir",),
+        "lab.collisions": ("collision_dir",),
+        "lab.stages": ("worldmap",),
+        "lab.store": ("runs",),
+        "worldmap_metrics": ("ray_scan",),
+    },
     "sensors_report.py": {
         "sensors": (
             "crop",
@@ -163,6 +183,7 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.stages": ("collision", "lidar"),
         "lab.stages.audit": ("CLASSES", "audit", "classify", "lidar_stats", "tally"),
         "lab.store": ("runs",),
+        "offline_pass": ("scratch",),
     },
     "worldmap_render.py": {
         "lab.analysis": ("LAB_DIR", "run_dir"),

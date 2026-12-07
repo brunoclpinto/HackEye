@@ -328,7 +328,7 @@ EF = [
 ]
 
 FIELDS = ["gh", "gw", "f", "horizon", "camera_height_m", "hfov_deg", "projection", "below", "lane", "lane_region",
-          "region_dilated", "floor_below", "lateral_offset_m", "lens", "cam", "walk_yaw_deg"]  # fmt: skip
+          "region_dilated", "floor_below", "lateral_offset_m", "lens", "cam", "walk_yaw_deg", "tilt"]  # fmt: skip
 GEO_NAMES = list(GEOS)
 
 

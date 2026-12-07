@@ -236,6 +236,9 @@ def plan() -> tuple[list[Spec], list[dict[str, str]]]:
     skipped: list[dict[str, str]] = []
     for name in fixture_names():
         meta = _meta(name)
+        # v26.5.7: a phone fixture needs its K lens and LiDAR (tests/replay.py): not a corpus case
+        if meta.get("sensorsExtras"):
+            continue
         with np.load(FIXTURES / f"{name}.npz") as z:
             files = set(z.files)
         has_sensors = any(k.startswith("sensors_") for k in files)

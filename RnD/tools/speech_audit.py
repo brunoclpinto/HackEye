@@ -1,6 +1,7 @@
 """Speech and beep audit against objective truth (v26.5.4): labels every object phrase and every beep of a collision.
 
-    python tools/speech_audit.py RUN [--collision cN | --config v26.5.1|v26.5.2|v26.5.3 | --set key=value ...] [--json out.json] [--rows]
+    python tools/speech_audit.py RUN [--collision cN | --config v26.5.1|v26.5.2|v26.5.3 | --set key=value ...] [--json out.json] [--rows] [--dir KEPT_DIR]
+    python tools/speech_audit.py RUN --lost before.json after.json  (v26.5.7: the real events of the first audit that the second does not repeat)
     python tools/speech_audit.py RUN --compare a.json b.json        (event diff of two audits, by time and text)
 
 Run it in the Lab container (``docker exec rnd-lab-1 sh -c "cd /rnd && python tools/speech_audit.py ..."``). ``--config`` / ``--set`` re-run the
@@ -56,34 +57,39 @@ def render(name: str, a: dict[str, Any]) -> str:
 
 
 def run_config(run_id: str, overrides: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Re-run the collision pass of ``run_id`` offline under ``overrides`` (dotted collision keys): (hazards, events). The new collision dir is
-    deleted again."""
-    import shutil
+    """Re-run the collision pass of ``run_id`` offline under ``overrides`` (dotted collision keys): (hazards, events). Nothing is written into the store (``tools/offline_pass.py``)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import offline_pass  # v26.5.7: in memory + a scratch dir, no collision id, run.json untouched
 
-    from lab import collisions
-    from lab.stages import collision as stage_collision
-
-    doc = stage_collision.collision_pass(run_id, {"collision": overrides}, label="speech_audit")
-    assert doc is not None
-    cdir = collisions.collision_dir(run_id, doc["id"])
-    try:
-        hz = json.load(open(cdir / "hazards.json"))
-        ev = json.load(open(cdir / "events.json"))["events"]
-    finally:
-        shutil.rmtree(cdir, ignore_errors=True)
-        _forget(collisions, run_id, doc["id"])
-    return hz, ev
+    with offline_pass.scratch(run_id, {"collision": overrides}, label="speech_audit") as p:
+        return p.hazards, p.events
 
 
-def _forget(collisions: Any, run_id: str, cid: str) -> None:
-    """Drop the in-process registration of a throw-away collision (best effort)."""
-    for name in ("unregister", "forget"):
-        fn = getattr(collisions, name, None)
-        if fn:
-            try:
-                fn(run_id, cid)
-            except Exception:
-                pass
+def _labels(text: str) -> set[str]:
+    """The words of a phrase that name what it is about (no numbers, clock or step counts)."""
+    import re
+
+    t = re.sub(r"\bat [\d:]+( and [\d:]+)?", "", text)
+    t = re.sub(r"\bin \d+( steps?)?", "", t)
+    t = re.sub(r"[\d:·]+", "", t)
+    skip = {"at", "in", "and", "steps", "step", "beeps", "center", "left", "right", "the", "a"}
+    return {w for w in re.findall(r"[a-z\-]+", t) if w not in skip}
+
+
+def lost_real(a: dict[str, Any], b: dict[str, Any], win: float = 1.0) -> dict[str, list[dict[str, Any]]]:
+    """v26.5.7: the real events of audit ``a`` that audit ``b`` does not repeat (same type, a phrase about the same thing within ``win`` s: the
+    distance, clock and step count may differ) and the wrong / phantom / beside events of ``b`` that ``a`` does not have, per type. A moved
+    number is not a loss; a vanished warning is."""
+
+    def match(r: dict[str, Any], rows: list[dict[str, Any]]) -> bool:
+        lab = _labels(r["text"])
+        return any(x["type"] == r["type"] and abs(x["t"] - r["t"]) <= win and (not lab or lab & _labels(x["text"])) for x in rows)
+
+    out: dict[str, list[dict[str, Any]]] = {}
+    for typ in ("speech", "beeps"):
+        out[f"{typ}Lost"] = [r for r in a["rows"] if r["type"] == typ and r["cls"] == "real" and not match(r, b["rows"])]
+        out[f"{typ}NewBad"] = [r for r in b["rows"] if r["type"] == typ and r["cls"] in ("wrong", "phantom", "beside") and not match(r, a["rows"])]
+    return out
 
 
 def parse_set(items: list[str]) -> dict[str, Any]:
@@ -124,6 +130,14 @@ def main() -> None:
     if not argv:
         print(__doc__)
         return
+    if "--lost" in argv:  # v26.5.7: python tools/speech_audit.py RUN --lost before.json after.json
+        k = argv.index("--lost")
+        a, b = (json.load(open(p)) for p in argv[k + 1 : k + 3])
+        for key, rows in lost_real(a, b).items():
+            print(f"{key}: {len(rows)}")
+            for r in rows:
+                print(f"   {r['t']:8.1f} {r['cls']:8} {r['text'][:60]}")
+        return
     if "--compare" in argv:
         k = argv.index("--compare")
         a, b = (json.load(open(p)) for p in argv[k + 1 : k + 3])
@@ -149,7 +163,10 @@ def main() -> None:
         name, overrides = "custom", parse_set(set_args(argv))
     else:
         name, overrides = val("--collision") or "c1", None
-    if overrides is None:
+    if "--dir" in opt:  # v26.5.7: audit a pass kept by ``ground_lidar_check.py --keep DIR`` (hazards.json + events.json)
+        name = val("--dir") or "."
+        hz, ev = json.load(open(Path(name) / "hazards.json")), json.load(open(Path(name) / "events.json"))["events"]
+    elif overrides is None:
         from lab import collisions
 
         cdir = collisions.collision_dir(run_id, name)

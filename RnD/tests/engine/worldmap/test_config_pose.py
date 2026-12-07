@@ -157,6 +157,8 @@ EXPECTED_CFG_KEYS = [
     "voteCap",
     "weightFloor",
     "windowM",
+    "wobbleDegPerS",
+    "wobbleFreeDegPerS",
 ]
 EXPECTED_VERSION = "v26.2.11"
 EXPECTED_POSE = [

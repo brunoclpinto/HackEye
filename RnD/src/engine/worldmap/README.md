@@ -29,6 +29,10 @@ the `WorldMap` driver and the face / edge test. Imports only numpy, the stdlib a
 
 `engine/worldmap/__init__.py` re-exports all of these with `__all__`; the face / edge API is exported as the submodule `faceedge` only (its `settings` must not shadow anything).
 
+## v26.5.7: the phone's tilted pinhole
+
+`Observer` reads `settings.groundGeometry` (`"tilt"`, written into `hazards.json settings` by the collision pass for a mobile rig with depth distances and forwarded by `settings_from_hazards` and `StaticMap`): `Observer.tilt`, and `Observer.geometry` is then true for a rectilinear K lens too, so the surfaces (`_ground_surfaces` through `ground_pixel`), the object bases' laterals (`lateral_at`) and the wall faces at their ground contact (`faceGroundContact`) use the tilted pinhole with the pitch of the frame's horizon, which may lie above the image. Object bases take the depth as z and turn it into the forward distance `z (cos phi - yn sin phi)`. `frame_cam_h(frame)` is the camera height of a frame (the LiDAR plane's `ego.cameraHeightM` when its source is `lidar` on a tilted run, else the setting x the ground scale); `ground_xy(row, col, horizon, cam_h)` = (forward m, camera-axis lateral m) of a grid position by the run's geometry (what `tools/ground_lidar_check.py` measures); `wobble_confidence(frame)` the optional `1 / (1 + (max(0, rate - wobbleFreeDegPerS) / wobbleDegPerS)^2)` weight of a frame's surface votes (`worldmap.wobbleDegPerS` 0 = off). GoPro: none of it (no `groundGeometry`, 0 drift). See `lab/CONTRACTS.md` 7.3h and DECISIONS v26.5.7.
+
 ## Config keys read
 
 - `load_config`: reads the file only. `class_kinds`: `classes.surface`, `classes.object`, `classes.mover`.
@@ -37,6 +41,7 @@ the `WorldMap` driver and the face / edge test. Imports only numpy, the stdlib a
 - `WorldMap`: `poseAlign`, `alignStride`, `alignMinVotes`, `alignMinCells`, `alignDeg`, `alignStepDeg`, `alignShiftM`, `alignShiftStepM`,
   `alignMinGain`, `alignWindow`, `alignMoveDeg`; `cellM` (read by `build`).
 - `faceedge`: the `DEFAULTS` keys (`enabled`, `maxAheadM`, `lineAheadM`, `lineMaxSideM`, `lineMinCells`, `lineMinSpanM`, `lineTrials`, `maxLineAngleDeg`, `edgeBandM`, `edgeBlurPerM`, `faceProtrusionM`, `crossRadiusM`, `crossAngleDeg`, `crossElongation`, `crossMinCells`, `minFaceCells`, `crossSideEdge`, `seed`), overridden by the dict passed in.
+- `Observer` (v26.5.7): `wobbleDegPerS`, `wobbleFreeDegPerS` (frame weight; 0 = off), `faceGroundContact` (now also for a tilted pinhole).
 - `PoseTracker`: `memory.speedHoldSeconds` of the `collision.json` dict passed in (default 5.0).
 
 ## Invariants

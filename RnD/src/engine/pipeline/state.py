@@ -177,6 +177,14 @@ class RunState:
     hz_cfg: Any = None
     hz_source: Any = None
     hz_off: Any = None
+    hz_abs: Any = None  # v26.5.7: the absolute gravity horizon is on (mobile rig)
+    tilt: Any = None  # v26.5.7: the tilted pinhole ground geometry is on (mobile rig, depth distances)
+    tilt_features: Any = (
+        None  # v26.5.7: ground features (crosswalk, curb, pothole) keep the tilted ground distance on a phone
+    )
+    roll_on: Any = (
+        None  # v26.5.7: the roll the ground geometry undoes (ego.rollCorrect, or mobileRollCorrect on a mobile rig)
+    )
     raws: Any = None
     last_estimate_t: Any = None
     first_t: Any = None

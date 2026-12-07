@@ -108,6 +108,23 @@ def sensor_series(
     )
     out["cad"] = cad[nearest(vt, mt)]
     pt, pitch, roll = imu.gravity_angles(s, {**icfg, "gravityTauS": ego_cfg.get("gravityTauS", 0.5)})
+    if is_mobile(sens):
+        # v26.5.7 (the phone's wobble: 1.6 deg per frame median): the pitch / roll at the frame's own instant, from
+        # the device gravity vector when it has one (``mobilePitchSource`` "grav"; "accl" = the low-passed
+        # accelerometer), shifted by the constant IMU / video clock offset ``mobileTimeOffsetS`` (the video frame at t
+        # shows what the IMU felt at t + off); linear in time, not the sample before
+        dev = imu.gravity_angles_device(s, icfg) if str(icfg.get("mobilePitchSource", "grav")) == "grav" else None
+        if dev is not None:
+            pt, pitch, roll = dev
+        off = float(icfg.get("mobileTimeOffsetS", 0.0))
+        out["pitchSource"] = "grav" if dev is not None else "accl"
+        if (
+            dev is None and off == 0.0
+        ):  # both switches off: exactly what v26.5.6 did (the sample at or before the frame's time)
+            out["pitch"], out["roll"] = pitch[nearest(pt, mt)], roll[nearest(pt, mt)]
+            return out
+        out["pitch"], out["roll"] = np.interp(mt + off, pt, pitch), np.interp(mt + off, pt, roll)
+        return out
     out["pitch"], out["roll"] = pitch[nearest(pt, mt)], roll[nearest(pt, mt)]
     return out
 

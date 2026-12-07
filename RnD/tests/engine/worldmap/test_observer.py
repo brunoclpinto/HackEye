@@ -152,8 +152,11 @@ ATTRS_AFTER_INIT: list[str] = [
     "sky_id",
     "smooth_cols",
     "thick_m",
+    "tilt",
     "use_horizon",
     "weight",
+    "wobble",
+    "wobble_free",
 ]
 
 GEOMETRY_DIGEST: dict[str, Any] = {

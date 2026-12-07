@@ -40,6 +40,8 @@
   "objectClearBottomM": 0.5,
   "objectClearRays": 1,
   "objectVoteGain": 2.0,
+  "wobbleDegPerS": 0.0,
+  "wobbleFreeDegPerS": 0.0,
   "classes": {
     "surface": ["flat bike-lane", "crosswalk", "flat driveway", "parking", "flat pedestrian-area", "flat rail-track", "flat road",
                 "flat road-shoulder", "flat service-lane", "flat sidewalk", "flat traffic-island", "curb", "lane-line-dashed",

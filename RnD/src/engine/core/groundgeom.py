@@ -181,6 +181,9 @@ class FrameGeo:
     cam: Lens | None = None
     # v26.5.1 (walking frame): the walking axis relative to the camera axis, degrees, + = right (0 = along the camera)
     walk_yaw_deg: float = 0.0
+    # v26.5.7: the tilted pinhole ground geometry of a phone (rectilinear K lens, depth distances): ``lens`` is built
+    # for it too
+    tilt: bool = False
 
 
 def walking_axis_offset_m(settings: CollisionSettings, walk_yaw_deg: float | None = None) -> float:
@@ -238,11 +241,20 @@ def frame_geometry(
     lens_ground: bool = True,
     cam: Lens | None = None,
     walk_yaw_deg: float = 0.0,
+    tilt: bool = False,
 ) -> FrameGeo:
+    """``tilt`` (v26.5.7, a phone: rectilinear K lens, depth distances): the ground geometry is the TILTED pinhole's
+    (``Geometry`` on the K lens, the camera pitch the ``horizon`` implies; ``ground_dist`` / ``lateral_of`` go through
+    it) and the lane is the exact one (the level formula ``H f / (y - horizon)`` is the forward distance of a level
+    camera; for a pitch phi the pixel half width of the lane is cos(phi) times the level formula's). The horizon may
+    lie outside the image (above the top edge when the camera looks > ~21 deg down: every row is below it)."""
     rows_bottom = (np.arange(gh) + 1.0) / gh
     below = rows_bottom > horizon + 1e-9
+    cos_phi = 1.0
+    if tilt and cam is not None:
+        cos_phi = math.cos(math.atan((cam.cy - horizon * gh) / cam.fy))
     # half width of the lane in px at each row = lane_half * f / distance
-    half_px = np.where(below, lane_half_m * (rows_bottom - horizon) * gh / camera_height_m, -1.0)
+    half_px = np.where(below, lane_half_m * cos_phi * (rows_bottom - horizon) * gh / camera_height_m, -1.0)
     col_c = np.arange(gw) + 0.5 - (gw / 2.0 if cam is None else cam.cx)
     if walk_yaw_deg:
         # v26.5.1: the lane runs along the walking axis, ``walk_yaw_deg`` right of the camera axis: the body centre
@@ -251,7 +263,7 @@ def frame_geometry(
         yaw = math.radians(walk_yaw_deg)
         fx = f if cam is None else cam.fx
         shift_px = (
-            np.where(below, lateral_offset_m * (rows_bottom - horizon) * gh / camera_height_m, 0.0)
+            np.where(below, lateral_offset_m * cos_phi * (rows_bottom - horizon) * gh / camera_height_m, 0.0)
             if lateral_offset_m
             else np.zeros(gh)
         )
@@ -260,7 +272,7 @@ def frame_geometry(
     elif lateral_offset_m:
         # body lateral = camera lateral + offset; lane = |body lateral| <= half:
         # its centre sits -offset*f/d px from the axis
-        shift_px = np.where(below, lateral_offset_m * (rows_bottom - horizon) * gh / camera_height_m, 0.0)
+        shift_px = np.where(below, lateral_offset_m * cos_phi * (rows_bottom - horizon) * gh / camera_height_m, 0.0)
         lane = np.abs(col_c[None, :] + shift_px[:, None]) <= half_px[:, None]
     else:
         lane = np.abs(col_c)[None, :] <= half_px[:, None]
@@ -282,7 +294,7 @@ def frame_geometry(
     # as well would apply it twice.)
     lens = (
         Geometry(gh, gw, hfov_deg, projection, camera_height_m, cam)
-        if (projection == "fisheye" and lens_ground)
+        if ((projection == "fisheye" and lens_ground) or (tilt and cam is not None and projection != "fisheye"))
         else None
     )
     return FrameGeo(
@@ -302,6 +314,7 @@ def frame_geometry(
         lens,
         cam,
         float(walk_yaw_deg or 0.0),
+        bool(tilt and cam is not None and projection != "fisheye"),
     )
 
 

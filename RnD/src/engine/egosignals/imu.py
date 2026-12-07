@@ -264,6 +264,24 @@ def gravity_angles(s: dict[str, Any], cfg: dict[str, Any] | None = None) -> tupl
     return s["accl_t"], pitch, roll
 
 
+def gravity_angles_device(s: dict[str, Any], cfg: dict[str, Any] | None = None) -> tuple[Arr, Arr, Arr] | None:
+    """v26.5.7 (``ego.imu.mobilePitchSource`` "grav"): (times, pitch deg, roll deg) from the phone's own gravity
+    vector (CoreMotion ``gravity``, the fused attitude's down direction; no low-pass: the video wobble is in it), same
+    axes and signs as ``gravity_angles``; None when the sensors have no ``grav`` (GoPro, an old cache). Against the
+    LiDAR ground plane's pitch on Chest-left-iphone-0014 its MAD is 0.8 deg (the 0.5 s low-passed accelerometer: 1.4
+    deg)."""
+    if "grav" not in s or "grav_t" not in s or len(s["grav_t"]) < 2 or len(s["grav"]) != len(s["grav_t"]):
+        return None
+    c = {**default_imu_cfg(), **(cfg or {})}
+    g = np.asarray(s["grav"], dtype=float)
+    n = np.linalg.norm(g, axis=1, keepdims=True)
+    g = g / np.maximum(n, 1e-9)
+    up, right, fwd = g[:, c["accelUpAxis"]], g[:, c["accelRightAxis"]], g[:, c["accelForwardAxis"]]
+    pitch = np.degrees(np.arctan2(fwd, np.hypot(up, right))) * float(c["pitchSign"])
+    roll = np.degrees(np.arctan2(right, up)) * float(c["rollSign"])
+    return np.asarray(s["grav_t"], dtype=float), pitch, roll
+
+
 def vertical_signals(s: dict[str, Any], rate_hz: float = 60.0) -> tuple[Arr, Arr, Arr]:
     """(uniform times, acceleration along gravity, sideways acceleration) resampled at ``rate_hz``: the bob and the sway
     of the gait, the inputs of the same cadence estimator the image flow uses (``collision.estimate_cadence``)."""
@@ -314,6 +332,10 @@ def crop(s: dict[str, Any], t0: float, t1: float) -> dict[str, Any]:
         "attitude": ("heading", "heading_t", "q"),  # v26.5.1: the phone's fused attitude (absent for GoPro)
         "gyro": ("gyro", "gyro_t"),
         "accl": ("accl", "accl_t"),
+        "grav": (
+            "grav",
+            "grav_t",
+        ),  # v26.5.7: CoreMotion's gravity vector (the phone's pitch / roll source; absent for GoPro)
         "gps": ("gps", "gps_t", "gps_fix", "gps_dop", "gps_utc"),
         "shut": ("shut", "shut_t"),
         "isog": ("isog", "isog_t"),

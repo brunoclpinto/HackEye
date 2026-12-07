@@ -19,18 +19,28 @@ __all__ = ["hazard_dict", "hazard_json", "lane_polygon", "region_rows"]
 
 def lane_polygon(geo: FrameGeo, lane_half_m: float, far_distance_m: float) -> list[list[float]]:
     yaw = getattr(geo, "walk_yaw_deg", 0.0)
+    cam = geo.cam if getattr(geo, "tilt", False) else None  # the K lens of a tilted-pinhole run (v26.5.7)
+    # v26.5.7 (a phone, tilted pinhole): the lane's pixel half width is cos(phi) x the level formula's, phi = the
+    # pitch the horizon implies; the far end of the lane is the row that sees the ground ``far_distance_m`` ahead; the
+    # horizon may lie above the image
+    cos_phi = math.cos(math.atan((cam.cy - geo.horizon * geo.gh) / cam.fy)) if cam is not None else 1.0
 
     def half(y: float) -> float:
-        h = lane_half_m * (y - geo.horizon) * geo.gh / geo.camera_height_m / geo.gw
+        h = cos_phi * lane_half_m * (y - geo.horizon) * geo.gh / geo.camera_height_m / geo.gw
         return h / math.cos(math.radians(yaw)) if yaw else h
 
     def mid(y: float) -> float:
-        m = 0.5 - geo.lateral_offset_m * (y - geo.horizon) * geo.gh / geo.camera_height_m / geo.gw
+        m = 0.5 - cos_phi * geo.lateral_offset_m * (y - geo.horizon) * geo.gh / geo.camera_height_m / geo.gw
         # v26.5.1: the lane runs along the walking axis, ``yaw`` degrees right of the camera axis (f tan(yaw) px)
         return m + geo.f * math.tan(math.radians(yaw)) / geo.gw if yaw else m
 
-    y_far = min(1.0, geo.horizon + geo.camera_height_m * geo.f / (far_distance_m * geo.gh))
-    y_far = max(y_far, geo.horizon)
+    if cam is not None:
+        phi = math.atan((cam.cy - geo.horizon * geo.gh) / cam.fy)  # + = looking down
+        y_far = (cam.cy + cam.fy * math.tan(math.atan(geo.camera_height_m / far_distance_m) - phi)) / geo.gh
+        y_far = min(1.0, max(y_far, 0.0, geo.horizon))
+    else:
+        y_far = min(1.0, geo.horizon + geo.camera_height_m * geo.f / (far_distance_m * geo.gh))
+        y_far = max(y_far, geo.horizon)
 
     def cl(x: float) -> float:
         return round(min(1.0, max(0.0, x)), 4)

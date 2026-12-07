@@ -214,6 +214,7 @@ from engine.speech.walls import (
     passing_close as _passing_close,
 )
 from engine.surface.horizon import (
+    HorizonAbsolute,
     HorizonGravity,
     estimate_horizon,
 )
@@ -589,6 +590,16 @@ def setup(
     # phone's ABSOLUTE attitude heading; without them it is 0 ("none").
     s.walk_on = False
     s.mobile = bool(s.sser is not None and _is_mobile(s.sensors) and s.projection != "fisheye")
+    _hzc = s.config.get("horizon") or {}
+    # v26.5.7: a phone (mobile rig, pinhole lens) takes the ABSOLUTE gravity horizon (``horizon.mobileSource``) and, with depth distances, the tilted
+    # pinhole ground geometry (``horizon.mobileTilt``); the GoPro (fisheye, no ``imu.host``) keeps its source and its formulas (0 drift)
+    s.hz_abs = bool(s.mobile and s.lens.model == "pinhole" and str(_hzc.get("mobileSource", "absolute")) == "absolute")
+    s.tilt = bool(s.mobile and s.lens.model == "pinhole" and s.source == "depth" and _hzc.get("mobileTilt", True))
+    s.tilt_features = bool(s.tilt and (s.config.get("distance") or {}).get("mobileFeatureGround", True))
+    s.roll_on = bool(
+        s.sser is not None
+        and (s.ego_cfg.get("rollCorrect", False) or (s.mobile and s.ego_cfg.get("mobileRollCorrect", False)))
+    )
     s.walk_psi = s.walk_valid = None
     s.walk_info = None
     # v26.5.2: LiDAR depth (optional, mobile rigs): the scale anchor, the near fusion and the ground-plane height; and the
@@ -743,6 +754,7 @@ def setup(
             s.step_len,
             s.obj_mode,
             wcfg=s.worldmap_config,
+            tilt=s.tilt,
         )
     s.map_ms = []
     s.jump_cfg = s.config.get("distance", {}).get("jump") or {}
@@ -783,8 +795,12 @@ def setup(
     s.h_state = s.horizon  # the image horizon estimate's own state (the gravity horizon never feeds back into it)
     s.hz_cfg = s.config.get("horizon") or {}
     s.hz_source = str(s.hz_cfg.get("source", "image")) if s.sser is not None else "image"
+    if s.hz_abs:
+        s.hz_source = "absolute"
     s.hz_off = (
-        HorizonGravity(
+        HorizonAbsolute(s.hz_cfg, s.lens)
+        if s.hz_abs
+        else HorizonGravity(
             {**s.hz_cfg, "horizonValidRange": s.geo_cfg["horizonValidRange"]},
             s.gh,
             s.gw,
@@ -910,7 +926,7 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
                 "rollDeg": _r(f.roll_now, 2),
                 "gps": _gps_at(s.sser["s"], f.t, s.ego_cfg.get("gps") or {}),
             }
-            if s.ego_cfg.get("rollCorrect", False):
+            if s.roll_on:
                 f.ego_sens["rollCorrectDeg"] = _r(
                     f.roll_now, 2
                 )  # the roll the ground geometry undoes (items here, the map in worldmap.Observer)
@@ -918,6 +934,16 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
                 s.horizon = s.hz_off.update(f.t, f.pitch_now, s.h_state, s.hz_source)
                 f.ego_sens["horizonImageY"] = round(s.h_state, 4)
             if s.mobile:
+                # v26.5.7: the phone's wobble: |d pitch / dt| (deg/s, central difference of the pitch series over +-50 ms) at this frame;
+                # the world map votes this frame's surfaces with less weight when it is large (``worldmap.wobbleDegPerS``)
+                f.ego_sens["pitchRateDegS"] = _r(
+                    abs(
+                        float(np.interp(f.t + 0.05, f.mt, s.sser["pitch"]))
+                        - float(np.interp(f.t - 0.05, f.mt, s.sser["pitch"]))
+                    )
+                    / 0.1,
+                    2,
+                )
                 # v26.5.1: psi_w (the walking axis right of the camera axis) at this frame, and where the picture's lowest row meets
                 # the ground along it (the live tilt, the lens, the camera height)
                 if s.walk_on:
@@ -925,7 +951,7 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
                     f.walk_yaw = float(s.walk_psi[f.j]) if f.walk_src != "none" else 0.0
                 f.ground_visible = ground_visible_from_m(s.lens, f.pitch_now, _camera_height_m(s), f.walk_yaw)
     f.walk_cadence = None if f.stationary else f.cadence  # a standing user's bob is not a gait
-    if s.sser is not None and s.ego_cfg.get("rollCorrect", False):
+    if s.sser is not None and s.roll_on:
         f._roll = math.radians(f.ego_sens.get("rollCorrectDeg") or 0.0)
         for _g in (s.item_lens, s.gd_geo if s.gd_on else None):
             if _g is not None:
@@ -978,7 +1004,9 @@ def detection(s: RunState, f: FrameState) -> None:
         s.gh,
         s.gw,
         s.horizon,
-        s.settings.camera_height_m * f.k,
+        # v26.5.7: the tilted ground geometry is exact: the LiDAR plane's camera height, NOT x the gait scale k (k = 0.5 - 0.7 on the phone:
+        # it was fitted to make the 1.3 - 5 x too far level-camera distances close at the walking speed)
+        _camera_height_m(s) if s.tilt else s.settings.camera_height_m * f.k,
         s.f,
         s.settings.hfov_deg,
         s.lane_half,
@@ -989,7 +1017,12 @@ def detection(s: RunState, f: FrameState) -> None:
         s.lens_all,
         s.lens,
         f.walk_yaw,
+        s.tilt,
     )
+    if s.tilt and s.roll_on and f.geo.lens is not None:
+        f.geo.lens.roll = (
+            f._roll
+        )  # v26.5.7 (ego.rollCorrect on the phone): the tilted ground geometry undoes the camera roll
     f.dmap = None
     if s.depth_maps is not None:
         f.j = int(np.clip(np.searchsorted(s.depth_t, f.t), 0, len(s.depth_t) - 1))
@@ -1084,7 +1117,9 @@ def tracking(s: RunState, f: FrameState) -> None:
         if it.clipped:  # distance is only a lower bound: no closing from it
             f.tr.history.clear()
         else:
-            f.tr.history.append((f.t, it.contact_y_raw))
+            f.tr.history.append(
+                (f.t, it.contact_y_raw - (s.horizon if s.hz_abs else 0.0))
+            )  # absolute horizon: rows relative to their own frame's
             f.tr.history = [h for h in f.tr.history if h[0] >= f.t - s.trk["historySeconds"] - 1e-9]
         # v26.1.12 (review 5, 90.8 s): a person's motion is available after ~0.5 s (a person who steps into view close by
         # has no 0.75 s to wait); everything else keeps motionMinSeconds
@@ -1093,7 +1128,7 @@ def tracking(s: RunState, f: FrameState) -> None:
         )
         f.raw_closing = _closing_mps(
             f.tr.history,
-            s.horizon,
+            0.0 if s.hz_abs else s.horizon,
             s.settings.camera_height_m,
             s.gh,
             s.f,
@@ -1192,6 +1227,8 @@ def depthscale(s: RunState, f: FrameState) -> None:
             continue
         f.tr = s.tracks[it.track_id]
         it.depth_m = f.ds * it.depth_raw  # metric: ds = 1; relative: depth_raw is anchored, ds the level c
+        if s.tilt_features and it.group == "feature":
+            continue  # v26.5.7: a feature lies ON the ground (crosswalk, curb, pothole): its distance is the tilted ground ray's, not the mono depth's
         if s.source == "depth":
             f.d_use = it.depth_m
             if f.dc_rep is not None:  # v26.2.3: range-corrected depth fused with the ground ray of a base on a surface
@@ -2029,7 +2066,8 @@ def output_frame(s: RunState, f: FrameState) -> None:
             "index": f.i,
             "t": round(f.t, 4),
             "horizonY": round(s.horizon, 4),
-            "horizonEstimated": f.raw is not None,
+            "horizonEstimated": f.raw is not None
+            or bool(s.hz_abs),  # v26.5.7: the phone's horizon is measured (gravity) every frame
             "region": None
             if f.region is None
             else {"surface": f.region.group, "label": f.region.label, "rows": _region_rows(f.region)},
@@ -2090,6 +2128,9 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
             "mount": s.settings.mount,
             "hfovDeg": s.settings.hfov_deg,
             **({"lens": s.k_lens.to_dict("K")} if s.k_lens is not None else {}),
+            **(
+                {"groundGeometry": "tilt"} if s.tilt else {}
+            ),  # v26.5.7: the map's surfaces / laterals use the tilted pinhole (phone, depth distances)
             "cameraHeightM": s.settings.camera_height_m,
             "laneHalfWidthM": s.lane_half,
             "priorStepLengthM": s.step_len0,
@@ -2267,6 +2308,7 @@ STAGES: list[Stage] = [
             "mser",
             "mt",
             "pitch_now",
+            "roll_on",
             "roll_now",
             "sser",
             "stat",
@@ -2327,6 +2369,7 @@ STAGES: list[Stage] = [
     Stage(
         "detection",
         (
+            "_roll",
             "a_cells",
             "a_hz",
             "a_raw",
@@ -2366,9 +2409,11 @@ STAGES: list[Stage] = [
             "region",
             "relative",
             "roles",
+            "roll_on",
             "scale",
             "settings",
             "t",
+            "tilt",
             "walk_yaw",
         ),
         (
@@ -2397,6 +2442,7 @@ STAGES: list[Stage] = [
             "geo",
             "gh",
             "horizon",
+            "hz_abs",
             "items",
             "k",
             "keyframe",
@@ -2480,6 +2526,7 @@ STAGES: list[Stage] = [
             "smap",
             "source",
             "step_len",
+            "tilt_features",
             "surf_lut",
             "t",
             "tr",
@@ -2972,6 +3019,7 @@ STAGES: list[Stage] = [
             "gw",
             "heading",
             "horizon",
+            "hz_abs",
             "i",
             "items",
             "keyframe",

@@ -58,6 +58,13 @@ def _run(
         config["ego"]["walkingFrame"] = walking_frame
     config["ego"].update(ego or {})
     config["depth"]["mobile"]["objectFactor"] = 1.0  # v26.5.2 phone depth tuning: not under test here
+    config["horizon"].update(
+        mobileSource="fused", mobileTilt=False
+    )  # v26.5.7 phone ground geometry: not under test here
+    config["ego"]["mobileRollCorrect"] = False
+    config["ego"]["imu"].update(
+        mobilePitchSource="accl", mobileTimeOffsetS=0.0
+    )  # the v26.5.6 pitch (the sample before the frame)
     for k in ("nearHold", "sideHold", "peopleBeside"):  # v26.5.3 memory rules: not under test here
         config["roles"][k]["enabled"] = False
     # v26.5.5: no mobile camera height prior here (the lane of the two rigs is compared)
