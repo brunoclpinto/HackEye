@@ -1,5 +1,5 @@
-# Staging Lab for the v26.3.0 modular worktree: a second Lab instance built from
-# THIS worktree's code, for running the browser E2E suite without touching the
+# Staging Lab (introduced for the v26.3.0 modular worktree): a second Lab instance built from
+# THIS checkout's code, for running the browser E2E suite without touching the
 # live Lab (:8765). Driven by tools/staging.sh, which exports the variables below.
 #   MAIN_REPO         the main checkout (media/models/base-models paths are relative to it)
 #   STAGING_LAB_DIR   host dir for this instance's LAB_DIR (<main>/debug/lab-staging)

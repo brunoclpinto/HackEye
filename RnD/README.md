@@ -4,8 +4,7 @@ A Python/Docker port of the HackEye detection pipeline (`Apple/HackEye-cli`),
 for running on this Linux box against footage in `~/media/hackeye/` (mounted at `/media`) since the
 production app and its CoreML models are Apple-only.
 
-See `/home/megabeast/.claude/plans/create-a-new-branch-sharded-orbit.md` (or
-your copy of it) for the full reasoning. Short version: this exists because
+This exists because
 `common/` as shared Swift code wouldn't have run here at all — no Swift, and
 the models are CoreML-only. This is a second implementation of the pipeline
 logic, not the shared core; `common/config/*.json` is the first (cheap) step
@@ -25,7 +24,11 @@ in this rig.
 
 Put model checkpoints in `../models/` (see `models/README.md`) before running.
 
-## Running
+## Running the legacy CLI
+
+`cli.py` is the pre-Lab port of the app pipeline (bus detection + safety segmentation). It is kept but not
+maintained; the work happens in the Lab below. The example uses a GoPro clip (the GoPro library was removed
+from `~/media/hackeye/` on 2026-12-05).
 
 ```
 docker compose run --rm rnd \
@@ -40,14 +43,13 @@ layout as `Apple/HackEye-cli`'s `CLIDebugOutput`
 (`frame_NNNN/{original.png,info.json,BusDetection/,BusTracking/,SafetySegmentation/}`),
 so output is directly comparable to the macOS CLI's dumps.
 
-## Input resolution — read this before drawing conclusions
+## Input resolution of the legacy CLI — read this before drawing conclusions
 
 **Default is 960px wide at the footage's native aspect ratio** (e.g.
 1920x1080 or 3840x2160 -> 960x544; never upscaled). The GoPro clips in
 `~/media/hackeye/` are 3840x2160 (16:9, landscape); production's detector input is
 512x896 (portrait). Letterboxing native footage into the production shape
-would pad ~68% of the frame black and downscale content ~7.5x — see the plan
-doc for the numbers. Don't do that unless you're deliberately reproducing app
+would pad ~68% of the frame black and downscale content ~7.5x. Don't do that unless you're deliberately reproducing app
 geometry.
 
 - (no flag) — 960px wide, native aspect, stride-32 aligned (540 -> 544)
@@ -91,7 +93,7 @@ for a few frames, feed that *same tensor* through
 `src/segmentation.parse_grid` / `src/detect.parse_detections`, and compare
 `result.json`. Exact match is the bar.
 
-## Lab (v26.1 — collision detection)
+## Lab
 
 A web UI for researching production behaviour on this headless box: pick
 footage from `~/media/hackeye/`, analyse a time range with the segmentation model, then
@@ -124,11 +126,12 @@ speed up as a collision gets closer).
      episode's tones). **Export** downloads the reviews as JSON (with `type`).
 - **Code:**
   - `lab/CONTRACTS.md`: the spec — coordinates, JSON shapes, API.
-  - `lab/server.py`, `lab/recordings.py`, `lab/analysis.py`: the backend.
+  - `lab/server.py` (composition root), `lab/api/`, `lab/stages/`, `lab/store/`, `lab/jobs/`: the backend
+    (`lab/recordings.py`, `lab/analysis.py` and the other flat modules are facades kept for old imports).
   - `lab/static/`: the frontend (vanilla JS).
-  - `src/collision.py`: the collision logic (pure; meant to be ported to Swift).
-  - `../common/config/collision.json`: the tunable rules. Bump its `version`
-    (`v26.1.x`) when behaviour changes.
+  - `src/engine/<model>/`: the collision logic as independent packages (v26.3; `src/collision.py` is the facade).
+    Pure Python, meant to be ported to Swift.
+  - `../common/config/collision.json` and `worldmap.json`: the tunable rules. The Lab version is `RnD/VERSION`.
 - **Output:** everything goes under `../debug/lab/` (gitignored): proxies,
   runs (grids, masks, hazards/events), and per-recording settings.
 - **Tests:** `docker compose run --rm --entrypoint python rnd -m pytest tests -q`
@@ -136,9 +139,8 @@ speed up as a collision gets closer).
   in Docker, driving real Google Chrome (the bundled Chromium can't play the
   H.264 proxies) against the live Lab on `127.0.0.1:8765`.
   `tests/e2e/run.sh` (extra args go to pytest, e.g. `-k audio -x`).
-  - Needs the `lab` service up and the test recordings (`HACKEYE_E2E_RECORDING`,
-    default `Chest-center-0002`; `HACKEYE_E2E_SHORT_RECORDING`, default
-    `Chest-center-0005`; missing proxies are built first). The session analyses
+  - Needs the `lab` service up and the test recordings (`HACKEYE_E2E_RECORDING` and
+    `HACKEYE_E2E_SHORT_RECORDING`, both default `Chest-left-iphone-0014` since v26.5.0; missing proxies are built first). The session analyses
     the first 120 s of the long one itself and removes that run afterwards.
   - Tests that create review annotations delete exactly those ids afterwards.
   - The image is ~3.5 GB and not kept around. Pull it before the first run and
@@ -149,7 +151,9 @@ speed up as a collision gets closer).
     container on every run, about 20 s.)
   - Unit tests exclude it: `... pytest tests -q --ignore=tests/e2e`.
 
-**v26.3.0 work in progress:** the Lab logic is being split into `src/engine/<model>/` -- worker rules in `src/engine/README.md`, gate command `tools/check.sh`.
+**Engine layout (v26.3):** the Lab logic lives in `src/engine/<model>/`; worker rules in `src/engine/README.md`, gate command
+`tools/check.sh` (by default it checks every file changed since v26.2, which includes old untouched leftovers; pass
+`--files` with the version's changed files).
 
 **HackEye-Models mounts (v26.4.10):** the Lab (and the `rnd` / check containers) mount `../../HackEye-Models/models` read-only at `/hackeye-models`
 (released weights: the segmentation releases, the perception student, the walking-speed model, the bird's-eye refiner, the tracking and decision heads) and
@@ -160,8 +164,8 @@ in HackEye-Models `learned/`, not here; `tools/course/` keeps the world-course s
 ## Staging Lab (modular worktree)
 
 A second Lab (`compose.staging.yaml`, project `rnd-modular`, `127.0.0.1:8775`) built from the
-`modular` worktree so the browser E2E suite can run at phase checkpoints without touching the live
-Lab on :8765. Own `LAB_DIR` at `<main repo>/debug/lab-staging`; media/models mounted read-only; no GPU
+checkout it is started from, so the browser E2E suite runs on a new version **before** the version bump
+without touching the live Lab on :8765 (the delivery order in `docs/DECISIONS.md`, "How we work"). Own `LAB_DIR` at `<main repo>/debug/lab-staging`; media/models mounted read-only; no GPU
 reservation, runs default to CPU (`HACKEYE_LAB_DEFAULT_DEVICE=cpu`; unset = `gpu`, as before).
 
     RnD/tools/staging.sh up      # start, wait for /api/recordings
@@ -176,6 +180,16 @@ reservation, runs default to CPU (`HACKEYE_LAB_DEFAULT_DEVICE=cpu`; unset = `gpu
 `HACKEYE_E2E_TIMEOUT_SCALE` (multiplies the analysis-run waits, default 1.0). `staging.sh e2e` defaults
 these to `cpu` and `3` (a 6 s CPU run takes ~30 s, the 120 s long-recording run ~150 s).
 
+## Phone recordings (v26.5)
+
+iPhone (and Android) recordings carry telemetry (IMU, GPS, per-frame intrinsics K) and optionally LiDAR depth; the
+formats are in [`../common/docs/iphone-recording.md`](../common/docs/iphone-recording.md) and
+[`../common/docs/android-recording.md`](../common/docs/android-recording.md). On a phone run the Lab uses the lens
+from K, the gravity horizon and tilted ground geometry (v26.5.7), LiDAR-scaled depth, and an `INTER_AREA` downscale
+of the 4K frames (v26.5.8). Phone-only rules are behind `"mobile"` switches in the config; GoPro runs are unchanged.
+LiDAR checks: `tools/ground_lidar_check.py` (ground placement), `tools/speech_audit.py` (speech and beeps),
+`tools/lidar_flat.py` / `tools/input_ab.py` (segmentation coverage).
+
 ## Documentation
 - [`lab/CONTRACTS.md`](lab/CONTRACTS.md): the current rules for the Lab and the collision logic.
 - [`docs/DECISIONS.md`](docs/DECISIONS.md): the per-version decision log, covering user feedback, decisions, deviations, limitations and results.
@@ -184,14 +198,14 @@ these to `cpu` and `3` (a 6 s CPU run takes ~30 s, the 120 s long-recording run 
 
 ## Depth model
 
-The Lab can estimate per-frame depth (`depth` in `POST /api/runs`; UI "Depth" select, default DA3 Small).
+The Lab can estimate per-frame depth (`depth` in `POST /api/runs`; UI "Depth" select, default DA2 Metric Outdoor Small since v26.1.10).
 Only mobile-viable sizes are offered:
 
 | Option | Model | Output | Licence |
 |---|---|---|---|
-| `da3-small` (default) | Depth Anything 3 Small, 0.08B | relative z-depth: the collision pass anchors it per frame to the flat ground and gait-calibrates the level | Apache-2.0 |
+| `da3-small` | Depth Anything 3 Small, 0.08B | relative z-depth: the collision pass anchors it per frame to the flat ground and gait-calibrates the level | Apache-2.0 |
 | `da3-base` | Depth Anything 3 Base, 0.12B | relative z-depth (as above) | Apache-2.0 |
-| `da2-metric-outdoor-small` | Depth Anything V2 Metric Outdoor Small, 24.8M | metric metres | Apache-2.0 (fine-tuned on Virtual KITTI 2, CC BY-NC-SA 3.0) |
+| `da2-metric-outdoor-small` (default) | Depth Anything V2 Metric Outdoor Small, 24.8M | metric metres (LiDAR-scaled on a phone recording with LiDAR) | Apache-2.0 (fine-tuned on Virtual KITTI 2, CC BY-NC-SA 3.0) |
 | `unidepth-v2-s` | UniDepth v2 ViT-S, ~34M; estimates the camera intrinsics itself | metric metres | **CC BY-NC 4.0** (non-commercial) |
 
 What these licences require is summarised in [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md).
