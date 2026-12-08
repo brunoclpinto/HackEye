@@ -2,7 +2,7 @@
 
 One entry per version: what prompted it (usually the user's review in the Lab), the decisions made with the user, the implementation choices and deviations workers made, known limitations, and the measured result. The current rules live in [`../lab/CONTRACTS.md`](../lab/CONTRACTS.md); this file explains **why** they are what they are.
 
-**Ground truth.** The user's Lab reviews are kept as regression fixtures in [`../tests/fixtures/`](../tests/fixtures/) (`4929_review1`–`6`, `chest0002_crosswalk`, `chest0004_review7`, `chest0004_review8`, `chest0004_review9`, `iphone0014_review1` (v26.5.7: the first iPhone review, with the phone's sensors and LiDAR; `chest0004_review10` / `11` are in the folder too); `.npz` + `.json` each) and replayed by `tests/test_collision_regression.py` and the per-version tests. A version bump wipes the Lab, so the fixtures are the permanent record.
+**Ground truth.** The user's Lab reviews are kept as regression fixtures in [`../tests/fixtures/`](../tests/fixtures/) (`4929_review1`–`6`, `chest0002_crosswalk`, `chest0004_review7`, `chest0004_review8`, `chest0004_review9`, `iphone0014_review1` (v26.5.7: the first iPhone review, with the phone's sensors and LiDAR), `iphone0014_review2` (v26.5.8: the second iPhone review, 29 annotations; `chest0004_review10` / `11` are in the folder too); `.npz` + `.json` each) and replayed by `tests/test_collision_regression.py` and the per-version tests. A version bump wipes the Lab, so the fixtures are the permanent record.
 
 **How we work** (user decisions, standing):
 - **Versioning:** `v<YY>.<major>.<minor>`, with the minor dropped when 0. v26.1 is collision detection, and v26.1.x are improvements within it. `RnD/VERSION` holds the current version.
@@ -14,7 +14,7 @@ One entry per version: what prompted it (usually the user's review in the Lab), 
 - **Less is more:** context first, then only potential dangers. Every addition to speech must earn its place.
 - **Planning first:** features and changes are planned and approved before being built. Plans are kept in [`plans/`](plans/) (from v26.1.7 on).
 
-**Where we are:** the milestone status, the open issues and the next steps are kept in [`plans/v26.2.md`](plans/v26.2.md) (section *Status and next steps*); each version's own known issues are at the end of its entry below.
+**Where we are:** the current milestone's status, open issues and next steps are kept in [`plans/v26.5.md`](plans/v26.5.md) (section *Status and next steps*); earlier milestones keep theirs ([`plans/v26.2.md`](plans/v26.2.md) for v26.2). Each version's own known issues are at the end of its entry below.
 
 ---
 
