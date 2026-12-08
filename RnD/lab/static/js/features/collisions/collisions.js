@@ -144,7 +144,8 @@ async function saveCollLabel(runId, d, input) {
 }
 
 async function deleteColl(runId, d) {
-  if (!window.confirm(`Delete collision run ${d.id}${d.label ? ` (${d.label})` : ""}? Its events, hazards and world map are removed.`)) return;
+  const only = collsOf(runId).length < 2 ? " It is the only collision run of this run; the run keeps its analysis and can be re-run." : "";
+  if (!window.confirm(`Delete collision run ${d.id}${d.label ? ` (${d.label})` : ""}? Its events, hazards and world map are removed.${only}`)) return;
   try { await api(`/api/runs/${runId}/collisions/${d.id}`, { method: "DELETE", quiet: true }); }
   catch (e) { toast(`Delete ${d.id}: ${e.message}`); return; }
   if (S.run?.id === runId) {
@@ -237,8 +238,7 @@ function collRow(runId, d) {
     }
     const del = document.createElement("button");
     del.type = "button"; del.className = "coll-del"; del.textContent = "Delete";
-    del.title = "Delete this collision run (not the only one, not one with reviews)";
-    del.disabled = collsOf(runId).length < 2 && status !== "error";
+    del.title = "Delete this collision run (refused while it has reviews)";
     del.addEventListener("click", (e) => { e.stopPropagation(); deleteColl(runId, d); });
     bar.append(del);
     li.append(bar);

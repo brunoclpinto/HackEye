@@ -12,7 +12,7 @@ import json
 import re
 import shutil
 import threading
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from lab.store import runs
 from lab.store.errors import CollisionError
@@ -30,7 +30,7 @@ _lock = threading.RLock()
 
 
 def collisions_root(run_id: str) -> Path:
-    return runs.run_dir(run_id) / "collisions"
+    return cast("Path", runs.run_dir(run_id)) / "collisions"
 
 
 def collision_dir(run_id: str, cid: str) -> Path:
@@ -170,8 +170,6 @@ def delete(run_id: str, cid: str, review_count: int) -> None:
         doc = read_doc(run_id, cid) or {}
         if doc.get("status") == "running":
             raise CollisionError(409, f"{cid} is still running; cancel it first")
-        if len(got) <= 1 and doc.get("status") != "error":
-            raise CollisionError(409, f"{cid} is the only collision run of this run; it cannot be deleted")
         if review_count:
             raise CollisionError(
                 409,

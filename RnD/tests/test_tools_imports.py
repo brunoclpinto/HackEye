@@ -213,6 +213,16 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "letterbox": ("letterbox_with_meta",),
         "lidar_flat": ("flat_ground",),
     },
+    "model_ab.py": {  # 2026-12-08: offline model A/B on phone footage, scored with the LiDAR-flat pixels
+        "engine.infer.student": ("StudentRunner",),
+        "input_ab": ("GRID_H", "GRID_W", "prep"),
+        "lab": ("recordings",),
+        "lab.analysis": ("run_dir",),
+        "lab.recordings": ("get_recording", "sensors_for"),
+        "lab.stages": ("lidar",),
+        "lab.stages.frames": ("_FrameReader",),
+        "lidar_flat": ("flat_ground",),
+    },
     "spot_candidates.py": {  # v26.5.8 W3: frames for the unlabelled-stretch spot
         "lab.analysis": ("run_dir",),
         "worldmap_render": ("palette", "snapshot_image"),

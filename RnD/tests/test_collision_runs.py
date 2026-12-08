@@ -193,11 +193,9 @@ def test_match_events_is_greedy_nearest_first_and_uses_each_once():
     assert collisions.match_events([sp(0.0, "x")], [sp(1.01, "x")])["same"] == 0       # beyond 1.0 s
 
 
-def test_delete_refused_for_the_only_one_and_for_reviewed_ones(lab):
+def test_delete_refused_for_reviewed_ones(lab):
     c, d = lab
     post(c)
-    r = c.delete(f"/api/runs/{RUN}/collisions/c1")
-    assert r.status_code == 409 and "only" in r.json()["detail"]
     post(c)
     ev = {"t": 1.0, "text": "pole 12", "type": "speech"}
     a = c.post("/api/recordings/rec1/reviews", json={"kind": "verdict", "verdict": "correct", "t": 1.0, "event": ev, "runId": RUN,
@@ -209,6 +207,43 @@ def test_delete_refused_for_the_only_one_and_for_reviewed_ones(lab):
     assert c.delete(f"/api/runs/{RUN}/collisions/c1").status_code == 200              # no reviews on c1
     assert not (d / "collisions" / "c1").exists()
     assert c.get(f"/api/runs/{RUN}").json()["collisions"] == ["c2"]
+
+
+def test_delete_the_only_collision_run(lab):
+    c, d = lab
+    post(c)
+    r = c.delete(f"/api/runs/{RUN}/collisions/c1")
+    assert r.status_code == 200 and r.json()["deleted"] == "c1" and r.json()["collisions"] == []
+    assert not (d / "collisions" / "c1").exists()
+    run = c.get(f"/api/runs/{RUN}").json()
+    assert run["collisions"] == [] and run["collisionSeq"] == 1
+    assert c.delete(f"/api/runs/{RUN}/collisions/c1").status_code == 404
+
+
+def test_run_with_zero_collisions_answers_cleanly_everywhere(lab):
+    c, d = lab
+    post(c)
+    assert c.delete(f"/api/runs/{RUN}/collisions/c1").status_code == 200
+    base = f"/api/runs/{RUN}"
+    assert c.get(base).status_code == 200
+    assert c.get(f"{base}/collisions").json() == []
+    assert c.get(f"{base}/worldmap").json() == {"exists": False}
+    assert c.get(f"{base}/birdseye").json() == {"exists": False}
+    assert c.get(f"{base}/lidar").status_code == 200
+    for url in ("events.json", "hazards.json", "hazards?from=0&to=5", "worldmap/pose.json", "worldmap/0.png",
+                "worldmap/cell?i=0&col=0&row=0", "worldmap/birdseye/0.png", "frame?t=0"):
+        r = c.get(f"{base}/{url}")
+        assert r.status_code == 404, (url, r.status_code, r.text)
+        assert "collision" in r.json()["detail"], url
+    assert c.post(f"{base}/worldmap").status_code == 404
+    assert c.post(f"{base}/birdseye").status_code == 404
+    assert c.get(f"{base}/collisions/compare?a=c1&b=c2").status_code == 404
+    assert c.get(f"{base}/collisions/c1/audit").status_code == 404
+    assert c.patch(f"{base}/collisions/c1", json={"label": "x"}).status_code == 404
+    assert c.post(f"{base}/collisions/c1/cancel").status_code == 404
+    assert c.post(f"{base}/collision", json={}).status_code == 200                       # re-run still works
+    assert wait_done(c, "c2")["status"] == "done"                                        # c1 stays burnt
+    assert c.get(base).json()["collisions"] == ["c2"]
 
 
 def test_reviews_store_collision_id_and_export_it_with_settings(lab):

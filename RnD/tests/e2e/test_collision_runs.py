@@ -290,3 +290,62 @@ def test_rerun_form_overrides_are_sent_and_the_row_shows_tags_and_the_effective_
         assert not page.errors, page.errors
     finally:
         _drop(made)
+
+
+# ---- v26.5.8 follow-up: the only collision run of a run can be deleted; the run stays playable and re-runs to the next id
+@pytest.fixture
+def short_run():
+    """A short run of its own (0-8 s, 6 fps) so the shared session run keeps its collision run; its directory is removed afterwards."""
+    import os
+    import shutil
+    import time
+    from conftest import scaled
+    model = next(m["path"] for m in api("/api/models")["models"] if m["default"])
+    known = {r["id"] for r in api("/api/runs")}
+    run = api("/api/runs", "POST", {"recording": test_lab.LONG_REC, "start": 0, "end": 8, "fps": 6, "model": model})
+    created = run["id"] not in known
+    t0 = time.time()
+    while run["status"] not in ("done", "error", "cancelled") and time.time() - t0 < scaled(300):
+        time.sleep(1)
+        run = api(f"/api/runs/{run['id']}")
+    assert run["status"] == "done", run
+    yield run["id"]
+    path = os.path.join(test_lab.LAB_DIR_MOUNT, "runs", run["id"]) if test_lab.LAB_DIR_MOUNT else ""
+    if created and path and os.path.isdir(path):
+        shutil.rmtree(path)
+
+
+def test_the_only_collision_run_can_be_deleted_the_run_stays_playable_and_a_rerun_gets_the_next_id(page, short_run):
+    rid = short_run
+    row = lambda cid: f'{GROUP}[data-run="{rid}"] .coll-row[data-cid="{cid}"]'
+    assert [c["id"] for c in api(f"/api/runs/{rid}/collisions")] == ["c1"]
+    open_lab(page, test_lab.LONG_REC, run=rid, t=2)
+    page.wait_for_selector(row("c1"))
+    assert page.is_enabled(f"{row('c1')} .coll-del")                     # enabled although it is the only one
+    msgs = []
+    page.once("dialog", lambda d: (msgs.append(d.message), d.accept()))
+    page.click(f"{row('c1')} .coll-del")
+    page.wait_for_selector(row("c1"), state="detached", timeout=20_000)
+    assert "only collision run" in msgs[0]
+    assert api(f"/api/runs/{rid}/collisions") == []
+    assert api(f"/api/runs/{rid}")["collisions"] == []
+    # the run stays open and playable: no collision shown, no overlays, no errors
+    page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('(none)')", timeout=20_000)
+    assert page.locator(f"{GROUP}[data-run='{rid}'] .coll-row").count() == 0
+    seek(page, 3)
+    page.evaluate("document.querySelector('#video').play()")
+    page.wait_for_timeout(1500)
+    page.evaluate("document.querySelector('#video').pause()")
+    assert page.evaluate("document.querySelector('#video').currentTime") > 3
+    assert page.locator(ROWS).count() == 0
+    # the collision endpoints answer cleanly
+    for url in ("events.json", "hazards.json"):
+        with pytest.raises(AssertionError, match="404"):
+            api(f"/api/runs/{rid}/{url}")
+    assert api(f"/api/runs/{rid}/worldmap") == {"exists": False}
+    # Re-run collision makes the next id (c1 stays burnt)
+    page.click("#rerunBtn")
+    page.wait_for_function("(r) => document.querySelector(`#runList li.run-group[data-run=\"${r}\"] .coll-row.sel[data-cid=\"c2\"]`)",
+                           arg=rid, timeout=120_000)
+    assert [c["id"] for c in api(f"/api/runs/{rid}/collisions")] == ["c2"] and api(f"/api/runs/{rid}")["collisionSeq"] == 2
+    assert not page.errors, page.errors

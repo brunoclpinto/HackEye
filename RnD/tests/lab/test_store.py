@@ -530,11 +530,11 @@ def test_collision_doc_update_label_and_delete(lab_dir: Path) -> None:
     cd.delete(R1, "c2", 0)
     assert (runs.get_run(R1) or {})["collisions"] == ["c1"]
     assert not cd.collision_dir(R1, "c2").exists()
-    with pytest.raises(
-        errors.CollisionError, match="c1 is the only collision run of this run; it cannot be deleted"
-    ) as e4:
-        cd.delete(R1, "c1", 0)
+    with pytest.raises(errors.CollisionError, match="c1 has 2 reviews") as e4:
+        cd.delete(R1, "c1", 2)
     assert e4.value.status == 409
+    cd.delete(R1, "c1", 0)  # the only one can be deleted (v26.5.8 follow-up)
+    assert (runs.get_run(R1) or {})["collisions"] == []
 
 
 # --------------------------------------------------------------------------

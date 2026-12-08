@@ -47,7 +47,7 @@ export class HazardWindow {
 
   /** Make sure the window covers the playhead; prefetch ahead during playback. Returns a promise (or null). */
   update(t) {
-    if (!this.runId || !Number.isFinite(t)) return null;
+    if (!this.runId || !this.cid || !Number.isFinite(t)) return null;      // no collision run: nothing to fetch
     const { start, end } = this.run.request;
     if (t < start - 1 || t > end + 1 || performance.now() < this.retryAt) return null;
     if (!this._covers(t)) {
@@ -88,7 +88,7 @@ export class HazardWindow {
 
   /** The analysed frame with the largest t <= s from the server (auto-fill). Resolves to the frame or null. */
   async frameAt(t) {
-    if (!this.runId) return null;
+    if (!this.runId || !this.cid) return null;
     try { return (await api(`/api/runs/${this.runId}/frame?t=${t.toFixed(3)}${this._cq('&')}`, { quiet: true })).frame ?? null; }
     catch { return null; }
   }
