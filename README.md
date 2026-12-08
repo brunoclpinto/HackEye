@@ -97,6 +97,9 @@ Sad, love the glasses though the lenses suck big time for me... but then again, 
 
 Models are trained in the sister repo [HackEye-Models](https://github.com/brunoclpinto/HackEye-Models).
 
+**Project prefixes**, used for branches and model files: **HKA** Apple app, **HKD** Android app, **HKL** the Lab (`RnD/`),
+**HKM** HackEye-Models, **HKML** the Models Lab (HackEye-Models `lab/`). For example branch `HKL26.5`, model `Student-HKM26.6.0-48-736.pt`.
+
 ## Built with, and thanks
 HackEye stands on the shoulders of a lot of great open work. Thank you to everyone who builds and maintains it:
 - **Models**: [Ultralytics YOLO26](https://github.com/ultralytics/ultralytics), [Depth Anything V2 and 3](https://github.com/ByteDance-Seed/Depth-Anything-3), [UniDepth v2](https://github.com/lpiccinelli-eth/UniDepth).
