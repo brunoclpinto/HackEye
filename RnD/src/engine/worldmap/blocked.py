@@ -76,6 +76,8 @@ class BlockedMixin:
             return float(hit.mean()), m
 
         kind = None
+        # (v26.5.8) the class id of every evidence cell (-1: an object-base point)
+        ecls: npt.NDArray[Any] = np.zeros(0, dtype=np.int64)
         wmask = wall_lut[self.classes] & conf_ok
         # v26.5.1: the lane tests and the blockage position are relative to the walking axis (the pose axes at 0)
         share, m = lane_share(self.wfwd[wmask], self.wright[wmask], float(bcfg.get("aheadM", 3.0)))
@@ -85,12 +87,14 @@ class BlockedMixin:
         if share >= float(bcfg.get("widthFrac", 0.7)):
             kind = "wall"
             ef, er = self.wfwd[wmask], self.wright[wmask]
+            ecls = self.classes[wmask].astype(np.int64)
         else:
             reach = float(ocfg.get("aheadM", 6.5))
             omask = obs_lut[self.classes] & conf_ok
             pf, pr = self.recent_obstacle_points()  # type: ignore[assignment]
             pfw, prw = self.rotate_to_walk(pf, pr)
             ef, er = np.concatenate([self.wfwd[omask], pfw]), np.concatenate([self.wright[omask], prw])
+            ecls = np.concatenate([self.classes[omask].astype(np.int64), np.full(len(pfw), -1, dtype=np.int64)])
             share, m = lane_share(ef, er, reach)
             if share >= float(ocfg.get("widthFrac", 0.5)):
                 kind = "obstacle"
@@ -107,6 +111,26 @@ class BlockedMixin:
         if under.any():
             ids, cnt = np.unique(self.classes[under], return_counts=True)
             lab = (bcfg.get("walkableLabels") or {}).get(self._names[int(ids[int(np.argmax(cnt))])], lab)
+        # v26.5.8 (review 2, 78.0 s: "wall blocking at 12:15 in 9"): what blocks (the class most of the evidence in
+        # the lane has) and the walkway it stands on (the walkable class of the lane just before its near edge;
+        # None = none seen there: a crosswalk that ends before the wall is not "blocked")
+        blocker = None
+        ids_in = ecls[m] if ecls.size == ef.size else ecls[:0]
+        ids_in = ids_in[ids_in >= 0]
+        if ids_in.size:
+            ids_u, cnt_u = np.unique(ids_in, return_counts=True)
+            top = int(ids_u[int(np.argmax(cnt_u))])
+            blocker = self._names[top] if top < len(self._names) else None
+        walkway = None
+        before = (
+            walk_lut[self.classes]
+            & (self.wfwd >= max(min_ahead, near - float(bcfg.get("walkwayBeforeM", 2.0))))
+            & (self.wfwd <= near - 0.1)
+            & (np.abs(self.wright) <= lane_half)
+        )
+        if before.any():
+            ids_w, cnt_w = np.unique(self.classes[before], return_counts=True)
+            walkway = (bcfg.get("walkableLabels") or {}).get(self._names[int(ids_w[int(np.argmax(cnt_w))])])
         out = {
             "kind": kind,
             "share": round(share, 2),
@@ -115,6 +139,9 @@ class BlockedMixin:
             "cright": round(cr, 2),
             "blockQ": block_q,
             "blockClock": clock_text(block_q),
+            "blocker": blocker,
+            "walkway": walkway,
+            "nearM": round(near, 2),
         }
         # v26.2.14 (``blocked.obstacle.minWidthM``, review 11, 87.67 s: "not at all, it's a small obstacle"): the
         # obstacle kind is only SAID when one obstacle was seen at least this wide (the lateral extent of the frame's
@@ -149,6 +176,8 @@ class BlockedMixin:
         step = float(bcfg.get("angleStepDeg", 7.5))
         max_ang = float(bcfg.get("angleDeg", 60.0))
         min_clear = float(bcfg.get("minClearM", 2.0))
+        # v26.5.8 (0 = off): a deep blockage needs a free run to its near edge + this, not past its far end
+        pass_depth = float(bcfg.get("passDepthM", 0.0))
         for ang in np.arange(-max_ang, max_ang + 1e-6, step):
             if abs(ang) < 1e-6:
                 continue
@@ -175,7 +204,7 @@ class BlockedMixin:
                     if gap * ob.cell > 0.3:
                         break
             clear = run * ob.cell
-            need = max(min_clear, (far + 0.5) / math.cos(a))
+            need = max(min_clear, (min(far + 0.5, near + pass_depth) if pass_depth > 0 else far + 0.5) / math.cos(a))
             if clear >= need - 1e-9 and (
                 best is None
                 or abs(ang) < abs(best[1]) - 1e-9

@@ -12,7 +12,7 @@ import pytest  # noqa: E402
 # the v26.2.10 behaviour has its own tests (test_worldmap_v26210, test_collision_v26210) and the golden of test_orientation.
 _V2629_MAP = {"decay": "time", "conflictFactor": 1.0, "voteCap": 0.0, "poseAlign": False, "gapCloseM": 0.5, "faceThicknessM": 0.3}
 _CURRENT = ("test_worldmap_v26210", "test_collision_v26210", "test_orientation", "test_collision_v26212_fixture", "test_collision_v26212",
-            "test_collision_v26213_fixture", "test_collision_v26213", "test_collision_v26214_fixture", "test_collision_v26214")
+            "test_collision_v26213_fixture", "test_collision_v26213", "test_collision_v26214_fixture", "test_collision_v26214", "test_collision_v26508")
 
 
 @pytest.fixture(autouse=True, scope="module")

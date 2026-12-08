@@ -115,3 +115,10 @@ At most **one phrase per frame**. Priority: final > danger/feature/thin notice (
 ## v26.5.3 (mobile rigs)
 
 `passing_close`, `observe_movers` and `away_speech` also read a coasting mover with `held == "side"` (a mover with a confirmed world track that left a side of the picture, `Coast` `roles.sideHold`); such an item that had a `from_side` may be spoken ("person approaching from left at 10 in 3"). A held static (`ghost`, `held` `near`) goes through the ordinary danger / final / beep ladder. People beside the path / catching up: `lab/CONTRACTS.md` 7.3f.
+
+## v26.5.8 (review 2 of the iPhone)
+
+- **Blocked phrase** `SpeechPolicy.blocked_text` (templates `blocked.templates` `free` / `none` / `blocker` / `blockerNone`, all with `{steps}`): see `engine/worldmap/README.md`.
+- **No repeat of the blockage** (`speech.blockedDup.enabled` `"mobile"`): while a said blockage holds (`policy.blocked_spot`, set by the driver, cleared after `blocked.clearS`), a danger / context item of a `blocked.solidClasses` class within `blocked.sameSpotM` is consumed as if said (`_covers_blockage`).
+- **Silence for what cannot hit you** (`speech.silent`, `enabled` `"mobile"`, `_silent`): a mover that moves away / does not close (`notClosingMps`), is no collision or near pass and is outside the lane + `moverLateralMarginM` is not said; a static context item of `staticClasses` beyond `staticLateralM` of the walking axis is not said. "started moving away" (`speech.away.startMinMps` 0.5) needs the mover's trusted world track speed (`policy.world_speed`, set by the driver).
+- **`speech.thinDefer`** (`"mobile"`): no thin notice for a pole whose danger role waits for its confirmation frame (it was said twice, 0.17 s apart).

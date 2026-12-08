@@ -124,6 +124,7 @@ class RunState:
     world: Any = None
     coast: Any = None
     hold: Any = None  # v26.5.3: engine.tracking.hold.NearHold
+    thin_pole: Any = None  # v26.5.8: roles.thinPole resolved for this rig
     hold_surf: Any = None
     side_on: Any = None
     pb_on: Any = None
@@ -156,6 +157,7 @@ class RunState:
     blk_kind: Any = None
     blk_seen_t: Any = None
     blk_open: Any = None
+    blk_start_t: Any = None  # v26.5.8: when the blockage in view was first seen
     meas_hist: Any = None
     meas_win: Any = None
     reset_classes: Any = None

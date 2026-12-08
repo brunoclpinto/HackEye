@@ -66,6 +66,11 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
     win = store_requests.run_window(rec, req)
     windowed = not profiles.is_full_window(win, src_w, src_h)
     spec = resolve_input_spec(win["w"], win["h"], profile, None, None)
+    # v26.5.8 (W3): a phone recording (telemetry) is a 4K frame at 18.7 px/deg: the bilinear 3x downscale aliases the
+    # fine texture the GoPro-trained model reads as 'void'. INTER_AREA (antialiased) is the mobile-only input setting;
+    # GoPro recordings keep the bilinear letterbox, bit for bit.
+    mobile_resample = constants.MOBILE_RESAMPLE if rec.get("telemetry") else "linear"
+    interp = cv2.INTER_AREA if mobile_resample == "area" else cv2.INTER_LINEAR
     grid_h = round(constants.GRID_W * src_h / src_w)
     g0, gcols = profiles.grid_columns(win, src_w, constants.GRID_W) if windowed else (0, constants.GRID_W)
     d0, d1 = (
@@ -95,7 +100,7 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         gridH=grid_h,
         srcW=src_w,
         srcH=src_h,
-        inputSpec={"w": spec.dst_w, "h": spec.dst_h, "description": spec.description},
+        inputSpec={"w": spec.dst_w, "h": spec.dst_h, "description": spec.description, "resample": mobile_resample},
         classNames=cache.class_names,
         window=win,
         gridWindow={"c0": g0, "cols": gcols} if windowed else None,
@@ -160,7 +165,7 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
                 raw, depth_units = depth_model.predict(rgb)
                 depth_maps.append(_depth_map(raw, depth_units))
                 depth_seconds += time.perf_counter() - td
-            letterboxed, meta = letterbox_with_meta(rgb, spec.dst_w, spec.dst_h)
+            letterboxed, meta = letterbox_with_meta(rgb, spec.dst_w, spec.dst_h, interp)
             class_ids = model.predict_class_grid(letterboxed, spec.dst_w, spec.dst_h)
             grid = grid_from_semantic_mask(class_ids, meta).class_ids
             if student_depth:  # ray range of the same letterboxed frame (one forward when seg is the student too)

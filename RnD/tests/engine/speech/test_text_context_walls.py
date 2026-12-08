@@ -16,7 +16,18 @@ from typing import Any
 import collision
 from common_paths import find_common_dir
 
-TEXT_NAMES: list[str] = ["_n", "_join_clocks", "_steps_txt", "_fmt", "_text", "_plural", "_kind", "_entry", "_words"]
+TEXT_NAMES: list[str] = [
+    "_n",
+    "_join_clocks",
+    "_steps_txt",
+    "_fmt",
+    "_text",
+    "_plural",
+    "_kind",
+    "_entry",
+    "_words",
+    "blocked_text",
+]
 CONTEXT_NAMES: list[str] = [
     "clear_context",
     "_key",

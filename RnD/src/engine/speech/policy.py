@@ -141,6 +141,18 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             0.0  # v26.5.1: the walking axis, degrees right of the camera axis (set by the driver each frame)
         )
         self.pred_stats = {"phrases": 0, "changed": 0, "dropped": 0}
+        # v26.5.8 (review 2, 79.17 s: "its the same wall, no need to repeat"): while a "blocked" phrase holds, an item that is the
+        # blockage's own evidence (a solid class within ``blocked.sameSpotM`` of its place) is not said again; set by the driver
+        self.blocked_spot: tuple[float, float] | None = None
+        self.blocked_cfg: dict[str, Any] = config.get("blocked") or {}
+        self.blocked_dup = False  # resolved by the driver from ``speech.blockedDup.enabled`` (true | "mobile")
+        sl = self.cfg.get("silent") or {}  # v26.5.8: what cannot hit you is not said (see ``_silent``)
+        self.silent_cfg: dict[str, Any] = sl
+        self.world_speed: dict[int, float] = {}
+        self.thin_defer = False  # resolved by the driver from ``speech.thinDefer`` (true | "mobile")
+        self.silent_on = (
+            False  # resolved by the driver: True = the rules apply (``speech.silent.enabled``: true | "mobile")
+        )
         mo = config.get("motion") or {}  # v26.2.14: movers by their own motion (see _OwnMotion)
         self.motion_on = bool(mo.get("enabled", False))
         self.mo_again_steps = float(
@@ -248,6 +260,42 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             or it.collision
             or abs(it.lateral_m) <= self.zone_half
         )
+
+    def _covers_blockage(self, it: Item) -> bool:
+        """v26.5.8: ``it`` is the evidence of the blockage that was said and still holds (a wall or obstacle within ``blocked.sameSpotM`` of it)."""
+        if not self.blocked_dup or self.blocked_spot is None:
+            return False
+        bc = self.blocked_cfg
+        return it.class_name in bc.get("solidClasses", ()) and math.hypot(
+            it.wx - self.blocked_spot[0], it.wy - self.blocked_spot[1]
+        ) <= float(bc.get("sameSpotM", 3.0))
+
+    def _silent(self, it: Item) -> bool:
+        """v26.5.8 (``speech.silent``, review 2, 21.5 / 91.84 / 107.0 s: "no collision risk, no mention"): a phrase about something that cannot
+        hit you is not said (the item is consumed as if spoken; beeps are untouched):
+
+        * a mover that moves away or does not close, outside the lane (``|lateral| > laneHalf + moverLateralMarginM``), is no collision course
+          and not a near pass: "cyclist moving away at 11:15 in 7";
+        * a static item in the context role (never a danger) whose place is beyond ``staticLateralM`` of the walking axis."""
+        sl = self.silent_cfg
+        if not self.silent_on:
+            return False
+        if it.group == "moving":
+            if not sl.get("movers", True) or it.collision or it.near_pass:
+                return False
+            if abs(it.lateral_m) <= self.lane_half + float(sl.get("moverLateralMarginM", 0.7)):
+                return False
+            return bool(
+                it.receding
+                or (
+                    it.moving is True
+                    and not it.approaching
+                    and (it.closing is None or it.closing <= float(sl.get("notClosingMps", 0.2)))
+                )
+            )
+        if it.group == "static" and it.role == "context" and float(sl.get("staticLateralM", 0.0)) > 0:
+            return abs(it.lateral_m) > float(sl["staticLateralM"]) and it.class_name in sl.get("staticClasses", ())
+        return False
 
     def _compose(self, build: Any, lead: Item | None, wrap: Any = None) -> Any:
         """(text, predicted info) of a phrase. ``build(view)`` -> list of (items, text) segments, ``view(item)`` -> the item to say (None =
@@ -459,6 +507,13 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                     self._event(t, "danger", "", None)
                     return None
             pend_d = kept
+        for i in [i for i in pend_d if self._covers_blockage(i) or self._silent(i)]:
+            # v26.5.8: the blockage's own wall / obstacle (or something that cannot hit us): consumed as if said, nothing is said
+            tr = tracks[i.track_id]
+            tr.danger_done = True
+            tr.said = (i.distance_m, i.clock_q, i.steps, t)
+            self._register(t, i, tracks, danger=True)
+            pend_d = [j for j in pend_d if j is not i]
         dropped_close: list[Item] = []
         if (
             self.coloc_m > 0 and len(pend_d) > 1
@@ -500,6 +555,9 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             and not self.stationary
             and self._zone_ok(i)
             and not i.unstable
+            and not (
+                self.thin_defer and i.role == "danger" and not ok(i)
+            )  # v26.5.8: a danger waiting for its confirmation is said as a danger
         ]
         in_danger = {i.track_id for i in pend_d}
         note = [i for i in pend_t if i.track_id not in in_danger]
@@ -642,6 +700,8 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                 (it.role == "context" or (self.summary and self.first_summary and it.summary_ok))
                 and it.label in self.context_speak
                 and self._zone_ok(it)
+                and not self._covers_blockage(it)
+                and not self._silent(it)
             ):
                 key = self._key(it)
                 if not self._known(key) and (key not in cands or it.distance_m < cands[key].distance_m):

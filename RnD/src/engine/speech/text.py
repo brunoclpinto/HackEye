@@ -116,6 +116,28 @@ class TextMixin:
             return self._text(template, near)
         return self._fmt("multi", label=near.label, clocks=self._join_clocks(group), steps=steps)
 
+    def blocked_text(self, blk: dict[str, Any], steps: float, bcfg: dict[str, Any]) -> str:
+        """v26.5.8 (review 2, 26.0 / 78.0 s): the "blocked" phrase. It names the blocker and its distance and the free direction:
+        "wall blocking at 12:15 in 9, continues 11:15". When the blocker is something that stands on the walkway (``blocked.walkwayBlockers``,
+        or only object-base evidence) the walkway is named instead, the one the blockage stands on: "sidewalk blocked at 12 in 5, continues 11:15";
+        a walkway that ends before the blocker is not named. ``blk`` is ``StaticMap.blocked_ahead``'s result, ``steps`` the blockage's steps."""
+        tpl = bcfg["templates"]
+        n = self._n(steps)
+        st = "1 step" if n == 1 else str(n)
+        free = blk.get("free") and blk.get("clock")
+        blocker = blk.get("blocker")
+        if blocker is None or blocker in bcfg.get("walkwayBlockers", ()):
+            label = blk.get("walkway") or blk["label"]
+            key = "free" if free else "none"
+        else:
+            label = (bcfg.get("blockerLabels") or {}).get(blocker, "obstacle")
+            key = "blocker" if free else "blockerNone"
+        return str(
+            tpl.get(key, tpl["free" if free else "none"]).format(
+                label=label, clock=blk["blockClock"], free=blk.get("clock"), steps=st
+            )
+        )
+
     @staticmethod
     def _words(text: str) -> int:
         return len(text.replace(",", " ").split())

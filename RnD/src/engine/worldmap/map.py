@@ -39,6 +39,11 @@ class WorldMap:
         depth: dict[str, Any] | None = None,
     ):
         self.cfg = cfg or config.default_config_loader()
+        # v26.5.8 (O47): a phone (``groundGeometry`` "tilt") reads the config's ``tilt`` block on top of the shared keys
+        # (faces that hide the ground behind them); the GoPro path is untouched
+        phone = settings.get("groundGeometry") == "tilt" and settings.get("projection") != "fisheye"
+        if phone and self.cfg.get("tilt"):
+            self.cfg = {**self.cfg, **self.cfg["tilt"]}
         self.grids = grids
         self.times = np.asarray(times, dtype=float)
         self.frames = frames

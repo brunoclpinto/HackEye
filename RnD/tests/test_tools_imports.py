@@ -113,6 +113,16 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.store": ("runs",),
         "worldmap_metrics": ("ray_scan",),
     },
+    "worldmap_through.py": {  # v26.5.8: the through-ray classes of the map behind wall faces
+        "offline_pass": ("scratch",),
+        "worldmap": ("KIND_SURFACE", "UNKNOWN", "build", "class_kinds", "load_config"),
+        "engine.worldmap.fusion": ("Fusion",),
+        "collision": ("load_config",),
+        "lab": ("collisions",),
+        "lab.collisions": ("collision_dir", "resolve"),
+        "lab.stages": ("worldmap",),
+        "lab.store": ("runs",),
+    },
     "sensors_report.py": {
         "sensors": (
             "crop",
@@ -184,6 +194,28 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.stages.audit": ("CLASSES", "audit", "classify", "lidar_stats", "tally"),
         "lab.store": ("runs",),
         "offline_pass": ("scratch",),
+    },
+    "lidar_flat.py": {},  # v26.5.8 W3: the LiDAR floor-plane fit (numpy only)
+    "domain_gap.py": {  # v26.5.8 W3: flat-ground recall against LiDAR, class shares vs the GoPro fixtures
+        "lab": ("recordings",),
+        "lab.recordings": ("get_recording",),
+        "lab.analysis": ("run_dir",),
+        "lab.stages": ("lidar",),
+        "lidar_flat": ("flat_ground",),
+    },
+    "input_ab.py": {  # v26.5.8 W3: offline input A/B scored with the LiDAR-flat pixels
+        "engine.infer.segmentation.model": ("SegmentationModel",),
+        "lab": ("recordings",),
+        "lab.recordings": ("get_recording", "sensors_for"),
+        "lab.analysis": ("run_dir",),
+        "lab.stages": ("lidar",),
+        "lab.stages.frames": ("_FrameReader",),
+        "letterbox": ("letterbox_with_meta",),
+        "lidar_flat": ("flat_ground",),
+    },
+    "spot_candidates.py": {  # v26.5.8 W3: frames for the unlabelled-stretch spot
+        "lab.analysis": ("run_dir",),
+        "worldmap_render": ("palette", "snapshot_image"),
     },
     "worldmap_render.py": {
         "lab.analysis": ("LAB_DIR", "run_dir"),

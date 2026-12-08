@@ -696,6 +696,7 @@ def setup(
     s.policy.world = s.world
     # v26.5.3 (mobile rigs only; GoPro unchanged): the near-zone hold (statics from memory; movers coast longer) and the side hold
     s.hold = _NearHold(s.roles.get("nearHold") or {}, bool(s.mobile))
+    s.thin_pole = _mode_on((s.roles.get("thinPole") or {}).get("enabled", False), bool(s.mobile))  # v26.5.8
     _sh = s.roles.get("sideHold") or {}
     s.side_on = _mode_on(_sh.get("enabled", False), bool(s.mobile))
     s.coast = _Coast(
@@ -768,7 +769,18 @@ def setup(
     s.mover = _OwnMotion(s.config.get("motion") or {})  # v26.2.14: the own velocity of the movers
     s.policy.motion_on = s.mover.on
     s.blk_cfg = s.config.get("blocked") or {}
+    if s.mobile:  # v26.5.8: ``blocked.mobile`` overrides the keys for a phone (the GoPro keeps them)
+        s.blk_cfg = {**s.blk_cfg, **(s.blk_cfg.get("mobile") or {})}
+    s.policy.blocked_cfg = s.blk_cfg  # (v26.5.8: the policy keeps what the blockage stands on out of its other phrases)
+    s.policy.thin_defer = _mode_on(
+        s.policy.cfg.get("thinDefer", False), s.mobile
+    )  # v26.5.8: no thin notice one frame before the same pole's danger phrase
+    s.policy.blocked_dup = _mode_on((s.policy.cfg.get("blockedDup") or {}).get("enabled", False), s.mobile)  # v26.5.8
+    s.policy.silent_on = _mode_on(
+        (s.policy.silent_cfg or {}).get("enabled", False), s.mobile
+    )  # v26.5.8: no phrase for what cannot hit us
     s.blk_run, s.blk_last_t, s.blk_pos, s.blk_kind = 0, -math.inf, None, None
+    s.blk_start_t = -math.inf
     s.blk_seen_t, s.blk_open = (
         -math.inf,
         False,
@@ -1600,7 +1612,7 @@ def motion_roles(s: RunState, f: FrameState) -> None:
             # v26.2.2: a predicted mover keeps the motion state of its last measurement; only the geometry is new
             it.ego_known, it.ego_settled = f.ego_speed is not None, f.ego_settled
             it.steps = steps_to(it.distance_m, s.step_len)
-            _assign_role(it, f.span, s.roles, s.lane_half, s.step_len, f.stationary)
+            _assign_role(it, f.span, s.roles, s.lane_half, s.step_len, f.stationary, s.thin_pole)
             if f.stationary and not (it.moving is True and it.collision):
                 it.role, it.urgency, it.collision, it.summary_ok, it.proximity = "none", "none", False, False, False
             _mute_solid(it, s.smap)
@@ -1707,7 +1719,7 @@ def motion_roles(s: RunState, f: FrameState) -> None:
             # across the camera axis keeps or gains distance: chest0002 51-52 s) and has been tracked for ``laneBaseMinAgeSeconds`` (a
             # burst of a few frames beside a path is segmentation noise: 4929 review 5, 51.0-51.3 s); until then it is no danger
             it.along_path = True
-        _assign_role(it, f.span, s.roles, s.lane_half, s.step_len, f.stationary)
+        _assign_role(it, f.span, s.roles, s.lane_half, s.step_len, f.stationary, s.thin_pole)
         _mute_solid(it, s.smap)
         if s.pb_on and it.people and it.group == "moving":
             _people_beside(s, f, it)
@@ -1948,6 +1960,14 @@ def speech(s: RunState, f: FrameState) -> None:
             s.meas_hist.append((f.t, float(np.median(f.w_now))))
         s.meas_hist[:] = [h for h in s.meas_hist if h[0] >= f.t - s.meas_win - 1e-9]
         s.policy.ego_meas = float(np.median([h[1] for h in s.meas_hist])) if len(s.meas_hist) >= 3 else None
+    if s.policy.silent_on and s.wtracks.on:  # v26.5.8: "started moving" is a start measured on the world track
+        s.policy.world_speed = {
+            it.track_id: math.hypot(e["vx"], e["vy"])
+            for it in f.items
+            if it.group == "moving"
+            for e in [_trusted_track(s.wtracks, it.track_id, f.t)]
+            if e is not None
+        }
     s.policy.observe_movers(f.t, f.items, s.tracks)
     f.speech = s.policy.step(f.t, f.items, s.tracks, f.surface_known)
     if s.policy.rule9b_t == f.t:
@@ -1972,15 +1992,21 @@ def speech(s: RunState, f: FrameState) -> None:
         s.blk_run = (
             s.blk_run + 1 if f.blk is not None and f.blk["kind"] == s.blk_kind else (1 if f.blk is not None else 0)
         )  # confirmed as one kind
+        if s.blk_run == 1:
+            s.blk_start_t = f.t  # v26.5.8: when this blockage was first seen (``blocked.freeWaitS``)
         s.blk_kind = f.blk["kind"] if f.blk is not None else None
         if f.t - s.blk_seen_t > float(s.blk_cfg.get("clearS", 2.0)):
             s.blk_open = False
+            s.policy.blocked_spot = None
         if f.blk is not None:
             s.blk_seen_t = f.t
         if (
             f.blk is not None
             and not s.blk_open
             and f.blk.get("wideOk", True)
+            and (
+                f.blk.get("free") or f.t - s.blk_start_t >= float(s.blk_cfg.get("freeWaitS", 0.0)) - 1e-9
+            )  # v26.5.8: the free direction is the most useful part: wait a moment for it (mobile)
             and s.blk_run >= int(s.blk_cfg.get("confirmFrames", 2))
             and f.t - s.blk_last_t >= float(s.blk_cfg.get("cooldownS", 5.0))
             and s.policy._gap_ok(f.t, priority=True)
@@ -1991,13 +2017,7 @@ def speech(s: RunState, f: FrameState) -> None:
             if s.blk_pos is None or math.hypot(f.bx - s.blk_pos[0], f.by - s.blk_pos[1]) > float(
                 s.blk_cfg.get("sameSpotM", 3.0)
             ):
-                f.txt = (
-                    s.blk_cfg["templates"]["free"].format(
-                        label=f.blk["label"], clock=f.blk["blockClock"], free=f.blk["clock"]
-                    )
-                    if f.blk.get("free")
-                    else s.blk_cfg["templates"]["none"].format(label=f.blk["label"], clock=f.blk["blockClock"])
-                )
+                f.txt = s.policy.blocked_text(f.blk, steps_to(f.blk["cfwd"], s.step_len), s.blk_cfg)
                 f.speech = s.policy._event(f.t, "feature", f.txt, None)
                 f.speech["blocked"] = {
                     k: f.blk[k]
@@ -2011,10 +2031,13 @@ def speech(s: RunState, f: FrameState) -> None:
                         "endClass",
                         "cfwd",
                         "cright",
+                        "blocker",
+                        "walkway",
                     )
                     if k in f.blk
                 }
                 s.blk_last_t, s.blk_pos, s.blk_open = f.t, (f.bx, f.by), True
+                s.policy.blocked_spot = (f.bx, f.by)
     elif f.speech is not None:  # noqa: SIM114
         s.blk_run = 0
     elif s.blk_cfg.get("enabled", False):
@@ -2768,6 +2791,7 @@ STAGES: list[Stage] = [
             "step_len",
             "t",
             "tau",
+            "thin_pole",
             "tr",
             "tracks",
             "tree_cfg_run",
@@ -2927,6 +2951,7 @@ STAGES: list[Stage] = [
             "blk_pos",
             "blk_run",
             "blk_seen_t",
+            "blk_start_t",
             "bx",
             "by",
             "config",
@@ -2952,6 +2977,7 @@ STAGES: list[Stage] = [
             "w_now",
             "wfollow",
             "world",
+            "wtracks",
         ),
         (
             "blk",
@@ -2961,6 +2987,7 @@ STAGES: list[Stage] = [
             "blk_pos",
             "blk_run",
             "blk_seen_t",
+            "blk_start_t",
             "bx",
             "by",
             "speech",

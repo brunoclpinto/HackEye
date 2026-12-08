@@ -111,6 +111,7 @@ class Observer:
             if cid < 256 and name in cfg.get("occluderClasses", ()):
                 self.occ_lut[cid] = True
         self.hidden_factor = float(cfg.get("surfaceHiddenFactor", 1.0))
+        self.band_m = float(cfg.get("hiddenBandM", 0.0))  # v26.5.8
         self.ray_hidden = None
         bin_deg = float(cfg.get("hiddenBinDeg", 0.5))
         self.hid_bin_deg = bin_deg
@@ -476,8 +477,17 @@ class Observer:
         r = np.where(
             np.isfinite(r), r, np.where(np.isfinite(left) & np.isfinite(right), np.maximum(left, right), np.inf)
         )
-        hidden = self.cell_range > (r + self.thick_m)[self.cell_bin]
-        hidden &= ~((self.kind[obs] == KIND_SURFACE) & (obs != UNKNOWN))
+        rb = r[self.cell_bin]
+        hidden = self.cell_range > (rb + self.thick_m)
+        sees_ground = (self.kind[obs] == KIND_SURFACE) & (obs != UNKNOWN)
+        if self.band_m > 0.0:
+            # v26.5.8 (O47): ground this frame labels behind the solid face it sees is not ground (the segmentation
+            # boundary / the base's depth bleeds a few decimetres past the wall base): within ``hiddenBandM`` behind the
+            # face the frame's own ground observation yields to the face (no vote, not seen); the stored votes are cut
+            band = hidden & (self.cell_range <= rb + self.thick_m + self.band_m) & sees_ground
+            obs[band] = UNKNOWN
+            sees_ground &= ~band
+        hidden &= ~sees_ground
         self.ray_hidden = hidden
 
     def _face_cells(self, grid: Any, rr: Any, cc: Any, dist: Any, lat_b: Any) -> Any:

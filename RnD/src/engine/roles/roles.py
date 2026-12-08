@@ -16,6 +16,7 @@ __all__ = [
     "fast_warning",
     "image_course",
     "is_static_like",
+    "is_tall_thin",
     "not_approaching",
     "on_collision_course",
     "pole_like",
@@ -35,6 +36,15 @@ def speed_witness(it: Item) -> bool:
 def pole_like(it: Item) -> bool:
     """Static, tall and thin, not clipped, not running along the path (also the depth-scale witnesses)."""
     if it.group != "static" or it.clipped or it.along_path or it.lane_part:
+        return False
+    w, h = it.bbox[2] - it.bbox[0], it.bbox[3] - it.bbox[1]
+    return h >= POINT_ASPECT * w
+
+
+def is_tall_thin(it: Item) -> bool:
+    """A static, thin-class (pole, sign, light) item that is tall and narrow in the picture and not cut by the
+    bottom edge (``pole_like`` without the ``along_path`` condition: v26.5.8)."""
+    if it.group != "static" or not it.thin or it.clipped or it.lane_part:
         return False
     w, h = it.bbox[2] - it.bbox[0], it.bbox[3] - it.bbox[1]
     return h >= POINT_ASPECT * w
@@ -154,18 +164,28 @@ def assign_role(
     lane_half_m: float,
     step_length_m: float,
     stationary: bool = False,
+    thin_pole: bool = False,
 ) -> None:
     danger_steps, final_steps = roles["dangerSteps"], roles["finalSteps"]
     it.role, it.urgency, it.collision, it.summary_ok, it.proximity = "none", "none", False, False, False
     if it.group == "moving" and roles.get("courseSource", "image") == "world":
         it.course_src = "world" if it.wcourse is not None else "image"
     big_enough = it.area_m2 >= roles.get("minObstacleAreaM2", 0.0)  # a 15 px blip 4 m away is segmentation noise
+    along = it.along_path
+    if thin_pole and is_tall_thin(it):
+        # v26.5.8 (``roles.thinPole``, review 1 / 2, the pole at 67.5 / 69 s: "should also beep"): a tall thin thing is
+        # no boundary running along the path, and a pole is a few pixels wide (its area sat at 0.06-0.09 m2 around
+        # the 0.08 blip limit while ``along_path`` flickered every other frame, so its role never held for
+        # ``confirmFrames``)
+        tp = roles.get("thinPole") or {}
+        big_enough = it.area_m2 >= float(tp.get("minAreaM2", 0.0))
+        along = False
     if is_static_like(it):
         # v26.1.11 (review 4, 39.0 s): a vehicle whose motion is not measured yet (a new track: a moving car
         # re-detected in
         # fragments has no closing speed for ~0.75 s) is no static danger while we CAN measure motion; it waits
         unmeasured_mover = it.group == "moving" and it.moving is None and it.ego_known
-        in_lane = it.map_cells > 0 if it.map_judged else (it.lane_hit and not it.along_path) or it.map_cells > 0
+        in_lane = it.map_cells > 0 if it.map_judged else (it.lane_hit and not along) or it.map_cells > 0
         if big_enough and in_lane and it.steps <= danger_steps and not unmeasured_mover:
             it.role, it.collision = "danger", True
         elif (

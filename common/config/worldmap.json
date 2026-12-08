@@ -33,6 +33,8 @@
   "occluderClasses": ["building"],
   "surfaceHiddenFactor": 0.3,
   "hiddenBinDeg": 0.5,
+  "hiddenBandM": 0.0,
+  "tilt": {"occluderClasses": ["building", "barrier wall"], "surfaceHiddenFactor": 0.0, "hiddenThicknessM": 0.0, "hiddenBandM": 20.0},
   "gapCloseM": 0.0,
   "objectWinShare": 0.35,
   "objectClearFactor": 0.3,

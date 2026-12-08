@@ -65,7 +65,9 @@ def letterbox_params(src_w: float, src_h: float, dst_w: float, dst_h: float) -> 
     )
 
 
-def letterbox_with_meta(src_rgb: npt.NDArray[Any], dst_w: int, dst_h: int) -> tuple[npt.NDArray[Any], LetterboxMeta]:
+def letterbox_with_meta(
+    src_rgb: npt.NDArray[Any], dst_w: int, dst_h: int, interpolation: int = cv2.INTER_LINEAR
+) -> tuple[npt.NDArray[Any], LetterboxMeta]:
     """CPU reference letterbox: centered resize onto a black canvas.
 
     Apple's production path does this on GPU via CoreImage+Metal for the live
@@ -75,14 +77,15 @@ def letterbox_with_meta(src_rgb: npt.NDArray[Any], dst_w: int, dst_h: int) -> tu
 
     Resampling kernel is bilinear (cv2.INTER_LINEAR), matching the Swift
     letterbox in spirit. This is a correctness contract, not a quality
-    preference — a different kernel changes detections.
+    preference — a different kernel changes detections. ``interpolation`` stays bilinear for every caller but the
+    phone path (v26.5.8: ``cv2.INTER_AREA`` for the 4K -> 720p downscale, see ``lab.stages.inference``).
     """
     src_h, src_w = src_rgb.shape[:2]
     meta = letterbox_params(src_w, src_h, dst_w, dst_h)
 
     resized_w = max(1, round(src_w * meta.scale))
     resized_h = max(1, round(src_h * meta.scale))
-    resized = cv2.resize(src_rgb, (resized_w, resized_h), interpolation=cv2.INTER_LINEAR)
+    resized = cv2.resize(src_rgb, (resized_w, resized_h), interpolation=interpolation)
 
     canvas = np.zeros((dst_h, dst_w, 3), dtype=src_rgb.dtype)
     ox, oy = round(meta.pad_x), round(meta.pad_y)

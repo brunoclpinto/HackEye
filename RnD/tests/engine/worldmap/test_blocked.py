@@ -66,6 +66,8 @@ def _same(got: dict[str, Any] | None, want: dict[str, Any] | None) -> None:
         assert got is None
         return
     assert got is not None
+    # v26.5.8 adds blocker / walkway / nearM (tests/test_collision_v26508.py)
+    got = {k: v for k, v in got.items() if k not in ("blocker", "walkway", "nearM")}
     assert list(got) == list(want)
     for k, v in want.items():
         if isinstance(v, float):

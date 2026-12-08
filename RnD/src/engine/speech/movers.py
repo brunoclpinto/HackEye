@@ -27,6 +27,10 @@ class MoversMixin:
     mover_state: dict[int, dict[str, Any]]
     lane_half: float
     stationary: bool
+    silent_on: bool  # v26.5.8
+    world_speed: dict[
+        int, float
+    ]  # v26.5.8: track id -> its trusted world track's speed (m/s), set by the driver each frame
 
     if TYPE_CHECKING:
 
@@ -114,6 +118,12 @@ class MoversMixin:
             ):
                 continue
             static = st.get("static_at_leave", False)
+            if (
+                static
+                and self.silent_on
+                and self.world_speed.get(it.track_id, 0.0) < float(a.get("startMinMps", 0.5)) - 1e-9
+            ):
+                continue  # v26.5.8 (review 2, 21.5 s: "did not start moving away"): a start from standing is measured on the world track
             need = float(a.get("confirmS", 0.0)) if static else float(a.get("confirmMovingS", 0.8))
             if t - st["leave_t0"] < need - 1e-9 or t - st["fired_t"] < float(a.get("cooldownS", 10.0)) - 1e-9:
                 continue

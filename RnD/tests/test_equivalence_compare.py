@@ -183,6 +183,8 @@ def test_canon_rounds_digests_polygons_and_marks_nan() -> None:
 
 def test_plan_covers_every_fixture_and_records_why_cases_are_skipped() -> None:
     cases, skipped = eq.plan()
-    assert {c.fixture for c in cases} == set(eq.fixture_names())
+    # a phone fixture is no corpus case
+    phone = {n for n in eq.fixture_names() if eq._meta(n).get("sensorsExtras")}
+    assert {c.fixture for c in cases} == set(eq.fixture_names()) - phone
     assert all(s["reason"] for s in skipped)
     assert {(c.fixture, c.window) for c in eq.quick_plan(cases)} == set(eq.QUICK_WINDOWS)

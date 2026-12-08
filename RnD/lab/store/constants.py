@@ -45,6 +45,7 @@ STUDENT_DEPTH = ("student", "student-plane")
 # collision re-run of an old DA2 run uses the current default.
 SUPERSEDED_ANCHORS = {"da2-metric-outdoor-small": {"initial"}}
 DEPTH_W, DEPTH_H = 120, 68  # stored depth map size (CONTRACTS depth.npz)
+MOBILE_RESAMPLE = "area"  # v26.5.8: phone 4K -> input downscale ("area" / "linear"); GoPro always "linear"
 DEPTH_MIN_REL = 1e-3  # floor for relative depth (non-finite / <= 0 become nan)
 DEPTH_MIN_M, DEPTH_MAX_M = 0.1, 200.0  # clip range for metric depth (metres)
 DEFAULT_MODEL = os.environ.get("HACKEYE_LAB_DEFAULT_MODEL", "Yolo26m-sem-HackEye26.1-48-1280.pt")

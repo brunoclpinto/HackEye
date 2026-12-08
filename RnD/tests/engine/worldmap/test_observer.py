@@ -104,6 +104,7 @@ def _check(got: dict[str, Any], want: dict[str, Any]) -> None:
 
 
 ATTRS_AFTER_INIT: list[str] = [
+    "band_m",
     "cam",
     "cam_h",
     "cell",
