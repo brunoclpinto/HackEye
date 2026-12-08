@@ -12,7 +12,7 @@ conditions that go beyond attribution. This file lists:
 > HackEye for anything commercial, the items in section 1 will very likely stop you, or require
 > separate licences.
 
-Last reviewed: 2026-10-17. Sister repository: [HackEye-Models](https://github.com/brunoclpinto/HackEye-Models)
+Last reviewed: 2026-12-08. Sister repository: [HackEye-Models](https://github.com/brunoclpinto/HackEye-Models)
 (training) has its own [THIRD_PARTY_LICENSES.md](https://github.com/brunoclpinto/HackEye-Models/blob/main/THIRD_PARTY_LICENSES.md).
 
 ---
@@ -75,12 +75,20 @@ gratefully gives it:
 - **wandb** (imported by UniDepth's code; disabled with `WANDB_MODE=disabled` in the containers, so nothing is logged or sent): MIT.
 - **PyYAML**: MIT.
 
-**Testing**
+**Testing and code checks**
 - **pytest**: MIT.
 - **Playwright**: Apache-2.0.
+- **Google Chrome** (driven by Playwright in the throwaway E2E container; the bundled Chromium can't play H.264): Google Chrome Terms of Service. Test tooling only, never redistributed.
+- **ruff** and **mypy** (`tools/check.Dockerfile`): MIT.
+- **ESLint**, `@eslint/js`, `eslint-plugin-import` and `globals` (`tools/js/package.json`, own image): MIT.
+- **Node.js** (`node` base image of the JS check): MIT.
+
+**Infrastructure**
+- **Docker** / Docker Compose: Apache-2.0. Runs the Lab, the check images and the E2E browser.
+- **Tailscale** (`tailscale serve` exposes the Lab on the private tailnet): BSD-3-Clause client.
 
 **Base images**
-- `pytorch/pytorch` and Microsoft's Playwright images, under their projects' licences.
+- `pytorch/pytorch`, `node` and Microsoft's Playwright images, under their projects' licences.
 
 Thank you to all their authors and maintainers.
 

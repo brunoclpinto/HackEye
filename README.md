@@ -17,60 +17,58 @@ In front of every feature and their intermediate steps, an emoji will show how c
 ## Where will it work
 Well, since models can be converted and logic can be translated into different languages, lets go and say everywhere.
 
+Today the logic is built and tuned in the **HackEye Lab** (Python, Linux GPU box) on real walking footage, and then ported to the app.
+The iOS app is being rebuilt on the Lab's specs.
+
 ## What can it do?
+Everything below runs in the Lab on recorded walks and gets reviewed by me, phrase by phrase, before it goes anywhere near the app.
+Version history, my reviews and every decision: [RnD/docs/DECISIONS.md](RnD/docs/DECISIONS.md).
 
-### Bus 🫩
-Yep, detects if bus is coming and tries to process its number/destination information.
+### Collision warnings 🫩
+Tells you what's ahead and only what matters, "less is more": context first, then only potential dangers.
+- **Speech in clock notation**: 12 is straight ahead, 9 is left, 3 is right, distances in steps ("pole at 12 in 5").
+- **Parking-sensor beeps**, panned left/right, speeding up as a collision gets closer. Only for things actually in your way.
+- **Movers**: people, cyclists and vehicles approaching, cutting in front or moving away; things that can't hit you stay quiet.
+- **Predictive speech**: phrases are timed so the step count is right when the sentence ends, not when it starts.
 
-#### Technical docs
+### Where can i go? 🫩
+- **Semantic segmentation** (YOLO26 semantic, 48 HackEye classes) labels sidewalk, road, crosswalk, curb, walls, poles, people, vehicles...
+- **Walking corridor**: the lane you'll actually walk through, with "sidewalk blocked at 12 in 5, continues 11:15" when something is in it.
+- **Crosswalk sounds** when entering and leaving one 😁.
 
-#### Bus is comming!!! 😁
-Detects bus is on route towards you, combined with simple bounding box size changes for tracking direction.  
-Each detected bus throughout a session will receive an iterated ID starting at Bus1, to try and separate whats been detected.  
+### World map 🫩
+A bird's-eye map of what the camera has *seen* (facts only, nothing guessed), with walls as solid faces and tracked items that keep their place when they leave the view.
+Still shows surfaces behind walls once in a while.
 
-Expect some false positives, YOLO detects Tram, large trucks, campers, delivery trucks and trolleys as Bus.
+### Depth 😁
+Metric depth per frame (Depth Anything V2 Metric Outdoor Small), checked and scaled against the iPhone's LiDAR when the recording has it.
+On the phone, ground distances are within ~2% of the LiDAR.
 
-#### Read the info 😦
-It does detect and performs OCR, but results are quite spotty, wrong for most of the time and only correct and clear when its way too close.  
-To improve accuracy and reduce amount of bad information it currently only speaks out the bus number.
-
-DROPPED, not good enough to spend valuable mobile resources.
+### Bus 😱 DROPPED
+Detected incoming buses and tried to read their number/destination.
+Detection worked with a lot of false positives (trams, trucks, campers...), OCR was only right when way too close.
+Removed in the 26.1 rebuild, not good enough to spend valuable mobile resources.
 
 ## What am working on?
+Milestone status and next steps: [RnD/docs/plans/v26.5.md](RnD/docs/plans/v26.5.md).
 
-### Semantic Segnentation
-Tested it by replacing bus detection, it does work wounderfully at a really short distance, so can't use it as a one model fits all.
-Noticed its heavy, requires around 100ms for processing at 512x896.
-To be tested for navigation, might be possible to run at lower resolution.
+### iPhone footage (v26.5)
+Moved from a GoPro to an iPhone on a chest harness, recording video plus its own sensors (IMU, GPS, lens, LiDAR) with the app's capture feed.
+Footage is noticeably wobbly, so the ground geometry follows the phone's own tilt frame by frame.
+Semantic detection on iPhone footage is worse than on the GoPro, being looked into.
 
-### Sidewalk detection
+### The app rebuild
+The iOS app was cleaned up and is being rebuilt on the Lab's specs. First piece done: the capture feed that records walks for the Lab.
+See [Apple/docs/DECISIONS.md](Apple/docs/DECISIONS.md).
 
 ## What will it do?
-### Crosswalk Assistance 
 ### Read buttons and device screens
 Goal is to be able to read button options on a device, elevator or whatever.
 Should be able to read all options and single my choice by pointing finger.
 Believe this one is gonna be fun to make it work, we'll see.
 
 ### Navigation
-Path and obstacle detection to help find the best way forward.
-Will use a 3 step approach.
-
-#### Where can i go?
-This will be determined by a segmentation model to define possible paths and obstacles.
-After research and discussion with LLM the selected model is LRASPP-MobileNetV3 (BiSeNet-Cityscapes also under consideration) on pytorch, this is a model that is considered good for outdoor approach and with potential for indoor walkable path detection.
-Model still requires fine-tuning for both indoor and outdoor, follow its progression https://github.com/brunoclpinto/LRASPP_MobileNetV3_Walkable
-
-#### What's coming my way
-Detects potential collisions by tracking object movements and whether their path intersects with ours.
-YOLO will handle this one, will most likely be trained for this app specific needs, check it out https://github.com/brunoclpinto/YOLO-HackEye
-
-#### STOP NOW
-A fail safe depth detection system that is meant to trigger when the previous 2 fail to notice impending obstacle using FastDepth.
-
-#### Matrix mapping
-Convert segmentation into 2D viable path matrix where fastest path can be easily calculated.
-Maybe i'll make it work, would be awesome though!!
+Path to a destination on top of the collision warnings, using the world map and GPS.
 
 ## Hardware
 
@@ -79,6 +77,8 @@ Works great, less battery drain than external but device positions sucks... coul
 Still supports them just in case.
 Only back cameras though, my choice, front camera makes no sense.
 
+It is currently the recording rig though: an iPhone with LiDAR on the chest harness gives the Lab its best ground truth.
+
 ### Meta Ray-Ban gen1
 They work, paring process and device state communication is spotty but the SDK is still under dev and with great updates so far.
 
@@ -86,13 +86,36 @@ Did hit a snag, left arm of the glasses is having internal ribbon contact issues
 Trying to get response from ray-ban for warranty but so far nothing.
 Sad, love the glasses though the lenses suck big time for me... but then again, i'm the one that needs extra special conditions and equipment for confort.
 
-## Licences and thanks
+## What's in here
+
+| Folder | What | Docs |
+|---|---|---|
+| [`RnD/`](RnD/) | The HackEye Lab: web UI to analyse footage, play it back with overlays and warning audio, and review every notification. The collision engine lives in `RnD/src/engine/`. | [RnD/README.md](RnD/README.md), [Lab contracts](RnD/lab/CONTRACTS.md), [engine](RnD/src/engine/README.md), [decisions](RnD/docs/DECISIONS.md), [plans](RnD/docs/plans/) |
+| [`Apple/`](Apple/) | The iOS app (being rebuilt). | [Apple/docs/DECISIONS.md](Apple/docs/DECISIONS.md), [plans](Apple/docs/plans/) |
+| [`common/`](common/) | Shared config (collision rules, world map, safety mapping) and the phone recording formats. | [common/README.md](common/README.md), [iPhone recording](common/docs/iphone-recording.md), [Android recording](common/docs/android-recording.md) |
+| [`models/`](models/) | Local weights for the legacy CLI. The Lab's models come from HackEye-Models. | [models/README.md](models/README.md) |
+
+Models are trained in the sister repo [HackEye-Models](https://github.com/brunoclpinto/HackEye-Models).
+
+## Built with, and thanks
+HackEye stands on the shoulders of a lot of great open work. Thank you to everyone who builds and maintains it:
+- **Models**: [Ultralytics YOLO26](https://github.com/ultralytics/ultralytics), [Depth Anything V2 and 3](https://github.com/ByteDance-Seed/Depth-Anything-3), [UniDepth v2](https://github.com/lpiccinelli-eth/UniDepth).
+- **Datasets**: [Mapillary Vistas](https://www.mapillary.com/dataset/vistas), [ADE20K](https://groups.csail.mit.edu/vision/datasets/ADE20K/), [Cityscapes](https://www.cityscapes-dataset.com/), [Virtual KITTI 2](https://europe.naverlabs.com/research/computer-vision/proxy-virtual-worlds-vkitti-2/).
+- **ML and vision**: PyTorch, torchvision, NumPy, SciPy, OpenCV, ONNX Runtime, Hugging Face (`transformers`, `huggingface_hub`, `safetensors`), timm, Pillow, pycolmap, trimesh, einops.
+- **Lab**: FastAPI, Starlette, Uvicorn, Pydantic, FFmpeg.
+- **Testing and tooling**: pytest, Playwright, Google Chrome, ruff, mypy, ESLint, Node.js, Docker, Tailscale.
+- **App**: Apple's SDKs and Meta's Wearables Device Access Toolkit.
+
+Full list with every licence: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+## Licences
 HackEye's own code is [Apache-2.0](LICENSE), but **its models and app builds are not only Apache-2.0**:
 - The YOLO26 segmentation and detection models come from Ultralytics, which makes them **AGPL-3.0**.
 - Those models are trained on non-commercial datasets: Mapillary Vistas (CC BY-NC-SA), ADE20K and Cityscapes.
+- Depth Anything V2 Metric Outdoor (the Lab's default depth) is fine-tuned on Virtual KITTI 2 (CC BY-NC-SA).
 - One of the Lab depth options, UniDepth v2, is CC BY-NC.
+- Meta's glasses SDK is under Meta's own terms and is never vendored here.
 
-HackEye is and will stay free and non-commercial, which fits all of these. If you fork it, read
-**[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)** first: it lists what needs legal handling and
-thanks the many permissively licensed projects this is built on.
+**How HackEye complies:** it is and will stay free and non-commercial, which fits all of these. The full source is public (AGPL-3.0's requirement for the models), no dataset is redistributed, every component is credited above and in the licence file, and no restrictive model is relicensed.
 
+If you fork it, read **[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)** first: it lists what needs legal handling, a checklist for shipping a build, and thanks the many permissively licensed projects this is built on.
