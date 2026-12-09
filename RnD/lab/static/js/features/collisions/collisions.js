@@ -146,8 +146,16 @@ async function saveCollLabel(runId, d, input) {
 async function deleteColl(runId, d) {
   const only = collsOf(runId).length < 2 ? " It is the only collision run of this run; the run keeps its analysis and can be re-run." : "";
   if (!window.confirm(`Delete collision run ${d.id}${d.label ? ` (${d.label})` : ""}? Its events, hazards and world map are removed.${only}`)) return;
-  try { await api(`/api/runs/${runId}/collisions/${d.id}`, { method: "DELETE", quiet: true }); }
-  catch (e) { toast(`Delete ${d.id}: ${e.message}`); return; }
+  const url = `/api/runs/${runId}/collisions/${d.id}`;
+  try { await api(url, { method: "DELETE", quiet: true }); }
+  catch (e) {
+    // v26.5.8 follow-up: a collision run with reviews is refused; name the count and offer to delete them with it
+    const m = /has (\d+) reviews?/.exec(e.message);
+    if (!m) { toast(`Delete ${d.id}: ${e.message}`); return; }
+    if (!window.confirm(`${d.id} has ${m[1]} review${m[1] === "1" ? "" : "s"} (verdicts / notes). Delete ${m[1] === "1" ? "it" : "them"} together with ${d.id}? Export the reviews first if you still need them.`)) return;
+    try { await api(`${url}?withReviews=true`, { method: "DELETE", quiet: true }); }
+    catch (e2) { toast(`Delete ${d.id}: ${e2.message}`); return; }
+  }
   if (S.run?.id === runId) {
     const wasSel = S.cid === d.id;
     await refreshCollisions();

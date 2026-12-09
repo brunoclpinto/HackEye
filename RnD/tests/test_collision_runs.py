@@ -209,6 +209,24 @@ def test_delete_refused_for_reviewed_ones(lab):
     assert c.get(f"/api/runs/{RUN}").json()["collisions"] == ["c2"]
 
 
+def test_delete_with_reviews_when_asked(lab):
+    """v26.5.8 follow-up (user: an obsolete reviewed c1 'stays there'): ?withReviews=true drops its reviews with it; others stay."""
+    c, d = lab
+    post(c)
+    post(c)
+    for cid, t in (("c1", 1.0), ("c1", 2.0), ("c2", 1.0)):
+        ev = {"t": t, "text": "pole 12", "type": "speech"}
+        assert c.post("/api/recordings/rec1/reviews", json={"kind": "verdict", "verdict": "correct", "t": t, "event": ev, "runId": RUN,
+                                                            "collisionId": cid}).status_code == 201
+    r = c.delete(f"/api/runs/{RUN}/collisions/c1")
+    assert r.status_code == 409 and "2 reviews" in r.json()["detail"]
+    r = c.delete(f"/api/runs/{RUN}/collisions/c1?withReviews=true")
+    assert r.status_code == 200 and r.json()["collisions"] == ["c2"]
+    assert not (d / "collisions" / "c1").exists()
+    left = c.get("/api/recordings/rec1/reviews").json()["annotations"]
+    assert [a["collisionId"] for a in left] == ["c2"]
+
+
 def test_delete_the_only_collision_run(lab):
     c, d = lab
     post(c)

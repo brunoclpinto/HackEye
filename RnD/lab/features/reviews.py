@@ -386,6 +386,23 @@ def count_for_collision(rec_id: str, run_id: str, cid: str) -> int:
     return sum(1 for a in anns if a.get("runId") == run_id and (a.get("collisionId") or "c1") == cid)
 
 
+def delete_for_collision(rec_id: str, run_id: str, cid: str) -> int:
+    """v26.5.8 follow-up: drop every review of collision run `cid` (same match as `count_for_collision`).
+
+    Returns how many."""
+    with _lock:
+        doc = _load(rec_id)
+        anns = doc["annotations"]
+        kept = [a for a in anns if not (a.get("runId") == run_id and (a.get("collisionId") or "c1") == cid)]
+        n = len(doc["annotations"]) - len(kept)
+        if n:
+            doc["annotations"] = kept
+            _save(rec_id, doc)
+    if n:
+        _log(f"{rec_id}: - {n} reviews of {run_id}/{cid}")
+    return n
+
+
 def recordings_with_reviews() -> list[str]:
     d = LAB_DIR / "reviews"
     return sorted(p.stem for p in d.glob("*.json")) if d.is_dir() else []
