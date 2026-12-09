@@ -69,7 +69,7 @@ _V26214_OK = ("test_collision_v26214", "test_collision_v26214_fixture")
 V26213_SETTINGS = {("motion", "enabled"): False, ("blocked", "obstacle", "minWidthM"): 0.0, ("output", "fullAllItems"): False}
 # v26.5.8 follow-up (no bump): ``geometry.dangerConeFromM`` widens the danger lane past 4 m. The modules below run with the new default
 # (their goldens were regenerated, see plans/v26.5.8-followup-danger-cone-results.md); every other module pins the fixed lane (null).
-_CONE_OK = ("test_danger_cone", "test_orientation")
+_CONE_OK = ("test_danger_cone", "test_orientation", "test_collision_v26508")
 _STATE = {"module": ""}
 
 

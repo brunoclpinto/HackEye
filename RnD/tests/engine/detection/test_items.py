@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
 _CFG: dict[str, Any] = json.loads((find_common_dir() / "config" / "collision.json").read_text())
+_CFG["geometry"]["dangerConeFromM"] = None  # characterisation on the fixed lane (its geometry below is built without the cone)
 _IMAGE_CFG: dict[str, Any] = copy.deepcopy(_CFG)
 _IMAGE_CFG["roles"]["staticSource"] = "image"  # the lane part is the image rule (the map replaces it by default)
 

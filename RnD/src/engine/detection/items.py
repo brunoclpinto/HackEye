@@ -11,7 +11,7 @@ from scipy import ndimage
 
 from engine.core.classes import FOUR_CONNECTIVITY, ITEM_GROUPS, ClassIds
 from engine.core.clock import bearing_deg, clock_from_bearing, clock_quarter, clock_text, pan_from_bearing
-from engine.core.groundgeom import FrameGeo, bottom_point, ground_dist, lateral_of
+from engine.core.groundgeom import FrameGeo, bottom_point, danger_half_m, ground_dist, lateral_of
 from engine.core.types import Item
 
 __all__ = ["detect_items", "lane_part_item", "split_people", "tree_trunk"]
@@ -237,7 +237,9 @@ def detect_items(
                     lane_row = geo.lane[row]
                     cover = 0.0
                     if lane_row.any():
-                        cover = float(np.count_nonzero((rr == row) & in_lane)) / float(lane_row.sum())
+                        # cover is a share of the FIXED lane width (featureMinLaneCover in metres), not of the wider cone
+                        widen = danger_half_m(dist, 1.0, config["geometry"].get("dangerConeFromM")) if dist else 1.0
+                        cover = float(np.count_nonzero((rr == row) & in_lane)) * widen / float(lane_row.sum())
                     x = (col + 0.5) / gw
                     bearing = bearing_deg(x, geo.hfov_deg, geo.projection, geo.cam)
                     is_tree = (
@@ -350,7 +352,9 @@ def lane_part_item(
         touches=True,
         lane_hit=True,
         along_path=False,
-        lane_cover=float(np.count_nonzero(sel & (rr == row))) / float(max(1, lane_cols.size)),
+        lane_cover=float(np.count_nonzero(sel & (rr == row)))
+        * danger_half_m(dist, 1.0, config["geometry"].get("dangerConeFromM"))
+        / float(max(1, lane_cols.size)),
         lane_part=True,
         lane_part_weak=not flat,
         depth_cells=(rr[sel], cc[sel]),
