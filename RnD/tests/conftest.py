@@ -67,6 +67,9 @@ V26212_SETTINGS = {("beeps", "follow", "windowS"): 0, ("speech", "knownWall", "e
 # and the whole component of every hazards item are on by default. The modules that pin the v26.2.13 output run with them off.
 _V26214_OK = ("test_collision_v26214", "test_collision_v26214_fixture")
 V26213_SETTINGS = {("motion", "enabled"): False, ("blocked", "obstacle", "minWidthM"): 0.0, ("output", "fullAllItems"): False}
+# v26.5.8 follow-up (no bump): ``geometry.dangerConeFromM`` widens the danger lane past 4 m. The modules below run with the new default
+# (their goldens were regenerated, see plans/v26.5.8-followup-danger-cone-results.md); every other module pins the fixed lane (null).
+_CONE_OK = ("test_danger_cone", "test_orientation")
 _STATE = {"module": ""}
 
 
@@ -104,6 +107,8 @@ def pytest_configure(config):
                 for k in path[:-1]:
                     d = d[k]
                 d[path[-1]] = v
+        if module not in _CONE_OK:
+            c["geometry"]["dangerConeFromM"] = None
         if module not in _V26214_OK:
             for path, v in V26213_SETTINGS.items():
                 d = c

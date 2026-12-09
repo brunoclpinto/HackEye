@@ -12,6 +12,7 @@ import numpy.typing as npt
 from scipy import ndimage
 
 from engine.core.clock import clock_from_bearing, clock_quarter, clock_text, pan_from_bearing
+from engine.core.groundgeom import danger_half_m
 from engine.worldmap import faceedge
 from engine.worldmap.blocked import BlockedMixin
 
@@ -62,6 +63,7 @@ class StaticMap(BlockedMixin):
     again at the dead-reckoned position until they are passed or decayed."""
 
     walk_yaw: float = 0.0  # v26.5.1: the walking axis right of the pose axis, degrees (see ``set_walk_yaw``)
+    cone_from: float | None = None  # v26.5.8 follow-up: geometry.dangerConeFromM (None = the fixed lane)
     _wfwd: Any = None
     _wright: Any = None
     classes: Any
@@ -109,8 +111,10 @@ class StaticMap(BlockedMixin):
         self.step_len = step_len
         # the corridor the map judges
         self.corr_margin = float(roles.get("mapCorridorMarginM", 0.0))
-        self.corr_full = (ob.fwd > 0.0) & (np.abs(ob.right) <= lane_half + self.corr_margin)
         self.lane_half = lane_half
+        # v26.5.8 follow-up (``geometry.dangerConeFromM``): the corridor keeps its angle past that distance
+        self.cone_from = config["geometry"].get("dangerConeFromM")
+        self.corr_full = (ob.fwd > 0.0) & (np.abs(ob.right) <= self._half(ob.fwd) + self.corr_margin)
         # v26.5.1 (walking frame): the cells' forward / right metres relative to the WALKING axis (the pose frame
         # rotated by ``walk_yaw`` degrees, + = the walking direction is right of the camera axis); the pose arrays at 0
         self.walk_yaw = 0.0
@@ -204,6 +208,10 @@ class StaticMap(BlockedMixin):
             self.obs_widths.append((t, float(right[near].max() - right[near].min()) if near.sum() >= 2 else 0.0))
             self.obs_widths = [w for w in self.obs_widths if w[0] >= t - self.obs_recent_s - 1e-9]
 
+    def _half(self, fwd: Any) -> Any:
+        """The danger lane's half width at forward distance ``fwd`` (``danger_half_m``)."""
+        return danger_half_m(fwd, self.lane_half, self.cone_from)
+
     @property
     def wfwd(self) -> Any:
         """Forward metres of every cell along the walking axis (the pose axis while ``walk_yaw`` is 0)."""
@@ -227,7 +235,7 @@ class StaticMap(BlockedMixin):
             self._wfwd, self._wright = ob.fwd * c + ob.right * s_, ob.right * c - ob.fwd * s_
         else:
             self._wfwd = self._wright = None
-        self.corr_full = (self.wfwd > 0.0) & (np.abs(self.wright) <= self.lane_half + self.corr_margin)
+        self.corr_full = (self.wfwd > 0.0) & (np.abs(self.wright) <= self._half(self.wfwd) + self.corr_margin)
 
     def rotate_to_walk(self, fwd: Any, right: Any) -> tuple[Any, Any]:
         """(forward, right) of pose-frame points relative to the walking axis (unchanged at ``walk_yaw`` 0)."""

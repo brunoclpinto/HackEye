@@ -22,6 +22,7 @@ def v2629_configs() -> tuple[dict, dict]:
     import worldmap
     cfg = copy.deepcopy(col.load_config())
     cfg["personSplit"]["enabled"] = False
+    cfg["geometry"]["dangerConeFromM"] = None  # v26.5.8 follow-up: the fixed danger lane (these goldens predate it)
     wcfg = {**worldmap.load_config(), "decay": "time", "conflictFactor": 1.0, "voteCap": 0.0, "poseAlign": False, "gapCloseM": 0.5, "faceThicknessM": 0.3}
     return cfg, wcfg
 

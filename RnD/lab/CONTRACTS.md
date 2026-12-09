@@ -354,6 +354,7 @@ Spoken labels: pole→pole, sign→sign, traffic-light→traffic light, traffic-
 |---|---|---|
 | `defaultStepLengthM` | `0.70` | Fallback step length only if `ego.priorStepLengthM` is missing; also the Lab's placeholder text. |
 | `laneHalfWidthM` | `0.60` | Danger lane: `abs(lateral) ≤` this. |
+| `dangerConeFromM` | `4.0` | v26.5.8 follow-up (no bump): the danger lane's half width at distance `d` ahead is `laneHalfWidthM × max(1, d / dangerConeFromM)`: ±0.6 m up to 4 m, then a constant angle (±8.5°, spoken 11:45-12:15; ±1.0 m at 6.7 m). Applies to the image lane mask, the drawn `lane` polygon (6 vertices once it widens) and the map corridor of the face/edge judgment only; `beepLateralM`, `movingLaneHalfWidthM`, world tracks, `blocked_ahead` and the hold keep their own widths. `null` / `0` = the old fixed lane. |
 | `maxRangeM` | `30.0` | Items whose contact point is farther (or at/above the horizon) are dropped. |
 | `horizonEma` | `0.05` | Smoothing factor of the per-frame horizon. |
 | `horizonMaxStep` | `0.004` | The horizon moves at most this much (normalised y) per analysed frame. |

@@ -23,6 +23,7 @@
   "geometry": {
     "defaultStepLengthM": 0.70,
     "laneHalfWidthM": 0.60,
+    "dangerConeFromM": 4.0,
     "maxRangeM": 30.0,
     "horizonEma": 0.05,
     "horizonMaxStep": 0.004,

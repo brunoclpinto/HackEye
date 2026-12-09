@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -21,6 +21,7 @@ __all__ = [
     "FrameGeo",
     "Geometry",
     "bottom_point",
+    "danger_half_m",
     "ego_frame",
     "frame_geometry",
     "ground_dist",
@@ -226,6 +227,17 @@ def ground_visible_from_m(
     return d / math.cos(math.radians(walk_yaw_deg)) if walk_yaw_deg else d
 
 
+def danger_half_m(d: Any, lane_half_m: float, cone_from_m: float | None) -> Any:
+    """v26.5.8 follow-up (``geometry.dangerConeFromM``): the half width of the DANGER lane at distance ``d`` ahead (a
+    float or an array): ``lane_half * max(1, d / cone_from)`` = the fixed lane up to ``cone_from`` m, then a constant
+    angle (atan(0.6 / 4) = 8.5 deg: 11:45 - 12:15). ``cone_from_m`` None / 0 = the old fixed lane."""
+    if not cone_from_m or cone_from_m <= 0.0:
+        return lane_half_m if np.ndim(d) == 0 else np.full(np.shape(d), float(lane_half_m))
+    if np.ndim(d):
+        return lane_half_m * np.maximum(1.0, np.asarray(d) / cone_from_m)
+    return lane_half_m * max(1.0, float(d) / cone_from_m)
+
+
 def frame_geometry(
     gh: int,
     gw: int,
@@ -242,6 +254,7 @@ def frame_geometry(
     cam: Lens | None = None,
     walk_yaw_deg: float = 0.0,
     tilt: bool = False,
+    cone_from_m: float | None = None,
 ) -> FrameGeo:
     """``tilt`` (v26.5.7, a phone: rectilinear K lens, depth distances): the ground geometry is the TILTED pinhole's
     (``Geometry`` on the K lens, the camera pitch the ``horizon`` implies; ``ground_dist`` / ``lateral_of`` go through
@@ -255,6 +268,11 @@ def frame_geometry(
         cos_phi = math.cos(math.atan((cam.cy - horizon * gh) / cam.fy))
     # half width of the lane in px at each row = lane_half * f / distance
     half_px = np.where(below, lane_half_m * cos_phi * (rows_bottom - horizon) * gh / camera_height_m, -1.0)
+    if cone_from_m:
+        ahead_px = (rows_bottom - horizon) * gh  # = f * H / level distance
+        # v26.5.8 follow-up: past ``cone_from_m`` the lane keeps its angle: half(d) = lane_half * d / cone_from
+        d_row = np.where(below, f * camera_height_m / np.maximum(ahead_px, 1e-9), 0.0)
+        half_px = np.where(below, half_px * danger_half_m(d_row, 1.0, cone_from_m), -1.0)
     col_c = np.arange(gw) + 0.5 - (gw / 2.0 if cam is None else cam.cx)
     if walk_yaw_deg:
         # v26.5.1: the lane runs along the walking axis, ``walk_yaw_deg`` right of the camera axis: the body centre

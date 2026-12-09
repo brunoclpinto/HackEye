@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from engine.core.geom import round_opt as _r
+from engine.core.groundgeom import danger_half_m
 from engine.output.outline import item_full, item_outline
 
 if TYPE_CHECKING:
@@ -17,7 +18,9 @@ if TYPE_CHECKING:
 __all__ = ["hazard_dict", "hazard_json", "lane_polygon", "region_rows"]
 
 
-def lane_polygon(geo: FrameGeo, lane_half_m: float, far_distance_m: float) -> list[list[float]]:
+def lane_polygon(
+    geo: FrameGeo, lane_half_m: float, far_distance_m: float, cone_from_m: float | None = None
+) -> list[list[float]]:
     yaw = getattr(geo, "walk_yaw_deg", 0.0)
     cam = geo.cam if getattr(geo, "tilt", False) else None  # the K lens of a tilted-pinhole run (v26.5.7)
     # v26.5.7 (a phone, tilted pinhole): the lane's pixel half width is cos(phi) x the level formula's, phi = the
@@ -27,6 +30,9 @@ def lane_polygon(geo: FrameGeo, lane_half_m: float, far_distance_m: float) -> li
 
     def half(y: float) -> float:
         h = cos_phi * lane_half_m * (y - geo.horizon) * geo.gh / geo.camera_height_m / geo.gw
+        ahead = (y - geo.horizon) * geo.gh
+        if cone_from_m and ahead > 1e-9:  # v26.5.8 follow-up: past ``cone_from_m`` the lane keeps its angle
+            h *= float(danger_half_m(geo.f * geo.camera_height_m / ahead, 1.0, cone_from_m))
         return h / math.cos(math.radians(yaw)) if yaw else h
 
     def mid(y: float) -> float:
@@ -34,23 +40,28 @@ def lane_polygon(geo: FrameGeo, lane_half_m: float, far_distance_m: float) -> li
         # v26.5.1: the lane runs along the walking axis, ``yaw`` degrees right of the camera axis (f tan(yaw) px)
         return m + geo.f * math.tan(math.radians(yaw)) / geo.gw if yaw else m
 
-    if cam is not None:
-        phi = math.atan((cam.cy - geo.horizon * geo.gh) / cam.fy)  # + = looking down
-        y_far = (cam.cy + cam.fy * math.tan(math.atan(geo.camera_height_m / far_distance_m) - phi)) / geo.gh
-        y_far = min(1.0, max(y_far, 0.0, geo.horizon))
-    else:
-        y_far = min(1.0, geo.horizon + geo.camera_height_m * geo.f / (far_distance_m * geo.gh))
-        y_far = max(y_far, geo.horizon)
+    def y_at(dist: float) -> float:
+        if cam is not None:
+            phi = math.atan((cam.cy - geo.horizon * geo.gh) / cam.fy)  # + = looking down
+            y = (cam.cy + cam.fy * math.tan(math.atan(geo.camera_height_m / dist) - phi)) / geo.gh
+            return min(1.0, max(y, 0.0, geo.horizon))
+        return max(min(1.0, geo.horizon + geo.camera_height_m * geo.f / (dist * geo.gh)), geo.horizon)
+
+    y_far = y_at(far_distance_m)
 
     def cl(x: float) -> float:
         return round(min(1.0, max(0.0, x)), 4)
 
-    return [
-        [cl(mid(1.0) - half(1.0)), 1.0],
-        [cl(mid(1.0) + half(1.0)), 1.0],
-        [cl(mid(y_far) + half(y_far)), round(y_far, 4)],
-        [cl(mid(y_far) - half(y_far)), round(y_far, 4)],
-    ]
+    right = [[cl(mid(1.0) + half(1.0)), 1.0]]
+    left = [[cl(mid(1.0) - half(1.0)), 1.0]]
+    if cone_from_m and far_distance_m > cone_from_m:
+        y_c = y_at(cone_from_m)  # the lane widens from here: one more vertex per side
+        if y_far < y_c < 1.0:
+            right.append([cl(mid(y_c) + half(y_c)), round(y_c, 4)])
+            left.append([cl(mid(y_c) - half(y_c)), round(y_c, 4)])
+    right.append([cl(mid(y_far) + half(y_far)), round(y_far, 4)])
+    left.append([cl(mid(y_far) - half(y_far)), round(y_far, 4)])
+    return [left[0], *right, *left[:0:-1]]
 
 
 def region_rows(region: Region | None, step: int = 4) -> list[list[float]]:

@@ -1030,6 +1030,7 @@ def detection(s: RunState, f: FrameState) -> None:
         s.lens,
         f.walk_yaw,
         s.tilt,
+        s.geo_cfg.get("dangerConeFromM"),
     )
     if s.tilt and s.roll_on and f.geo.lens is not None:
         f.geo.lens.roll = (
@@ -2094,7 +2095,9 @@ def output_frame(s: RunState, f: FrameState) -> None:
             "region": None
             if f.region is None
             else {"surface": f.region.group, "label": f.region.label, "rows": _region_rows(f.region)},
-            "lane": _lane_polygon(f.geo, s.lane_half, s.roles["dangerSteps"] * s.step_len),
+            "lane": _lane_polygon(
+                f.geo, s.lane_half, s.roles["dangerSteps"] * s.step_len, s.geo_cfg.get("dangerConeFromM")
+            ),
             "ego": {
                 "speedMps": _r(f.ego_speed, 2),
                 "cadenceHz": _r(f.cadence, 2),
@@ -2409,6 +2412,7 @@ STAGES: list[Stage] = [
             "dt",
             "f",
             "geo",
+            "geo_cfg",
             "gh",
             "grid",
             "gw",
@@ -3041,6 +3045,7 @@ STAGES: list[Stage] = [
             "full_all",
             "gait_check",
             "geo",
+            "geo_cfg",
             "gh",
             "ground_visible",
             "gw",

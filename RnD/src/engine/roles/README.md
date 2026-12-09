@@ -94,3 +94,5 @@ The rules below used to be sections of the Lab contract. Section references (`§
 ## v26.5.8 thin poles (`roles.thinPole`, `"mobile"`)
 
 `assign_role(..., thin_pole=False)`: a tall thin static item of a thin class (`is_tall_thin`) ignores `along_path` and uses `thinPole.minAreaM2` (0.03) instead of `minObstacleAreaM2` (0.08). On the phone a pole's area sat at 0.06-0.09 m2 and `along_path` flickered every other frame, so its role never held for `confirmFrames`: no beep (review 1: 69 s; review 2: 67.5 s). Tests: `tests/test_collision_v26508.py`.
+
+**Danger lane (v26.5.8 follow-up):** the static in-lane test is the image `lane_hit` / map cells, both built with the widening danger lane (`geometry.dangerConeFromM`, `core.groundgeom.danger_half_m`); `assign_role`'s own `lane_half_m` uses (movers, people) stay fixed.
