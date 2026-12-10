@@ -178,6 +178,7 @@ class BlockedMixin:
         min_clear = float(bcfg.get("minClearM", 2.0))
         # v26.5.8 (0 = off): a deep blockage needs a free run to its near edge + this, not past its far end
         pass_depth = float(bcfg.get("passDepthM", 0.0))
+        feas: list[tuple[float, float]] = []  # v26.5.9: every free ray (angle, clear m), the choice below
         for ang in np.arange(-max_ang, max_ang + 1e-6, step):
             if abs(ang) < 1e-6:
                 continue
@@ -205,12 +206,29 @@ class BlockedMixin:
                         break
             clear = run * ob.cell
             need = max(min_clear, (min(far + 0.5, near + pass_depth) if pass_depth > 0 else far + 0.5) / math.cos(a))
+            if clear >= need - 1e-9:
+                feas.append((float(ang), clear))
             if clear >= need - 1e-9 and (
                 best is None
                 or abs(ang) < abs(best[1]) - 1e-9
                 or (abs(abs(ang) - abs(best[1])) <= 1e-9 and clear > best[0] + 1e-9)
             ):
                 best = (clear, float(ang))
+        if feas and str(bcfg.get("freeChoice", "min")) == "group":
+            # v26.5.9 (``blocked.mobile.freeChoice``, review 4, 25.83 s: "it continues at 1"): the smallest |angle|
+            # flips side between frames on a patchy map (a lone free ray left of a row of bins, a wide free plaza
+            # right of it). The direction is the middle of the widest run of adjacent free rays (ties: the larger
+            # summed clearance), snapped to a free ray of the run (ties: the one nearest straight ahead)
+            runs: list[list[tuple[float, float]]] = [[feas[0]]]
+            for ray in feas[1:]:
+                if ray[0] - runs[-1][-1][0] <= step + 1e-6:
+                    runs[-1].append(ray)
+                else:
+                    runs.append([ray])
+            widest = max(runs, key=lambda g: (len(g), sum(c for _, c in g)))
+            mid = 0.5 * (widest[0][0] + widest[-1][0])
+            clear_b, ang_b = min(((c, a_) for a_, c in widest), key=lambda x: (abs(x[1] - mid), abs(x[1])))
+            best = (clear_b, ang_b)
         if best is None:
             return {**out, "free": None}
         clear, ang = best  # type: ignore[assignment]

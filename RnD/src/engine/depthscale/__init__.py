@@ -10,11 +10,12 @@ from engine.depthscale.anchors import (
     ground_anchor,
     plane_fit,
 )
-from engine.depthscale.scale import DepthScale, ground_depth_distance, item_depth_m
+from engine.depthscale.scale import DepthScale, GroundCheck, ground_depth_distance, item_depth_m
 
 __all__ = [
     "DepthAnchor",
     "DepthScale",
+    "GroundCheck",
     "InitialAnchor",
     "PlaneAnchor",
     "PlaneFit",

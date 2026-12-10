@@ -58,6 +58,7 @@ OWN_ATTRS: list[str] = [
     "theta",
     "known",
     "cache",
+    "trust",  # v26.5.9
 ]
 U = 1.3
 

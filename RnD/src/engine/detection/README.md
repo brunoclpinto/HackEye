@@ -19,7 +19,7 @@ Legacy names are re-exports of the same objects. The package `__init__` re-expor
 v26.5.1: bearings go through `geo.cam` (the grid's `engine.core.lens.Lens`: principal point, focal length) via `bearing_deg(..., lens)`; a `FrameGeo` without `cam` keeps the hfov maths.
 
 ### Inputs / outputs
-- `detect_items(grid, ids, geo, config, dmap=None) -> list[Item]`: `grid` int class ids, `ids` is `ClassIds`, `geo` is
+- `detect_items(grid, ids, geo, config, dmap=None, ratio_dmap=None) -> list[Item]` (v26.5.9: `ratio_dmap` = the RAW depth map of a phone, any scale; `split_people(..., ratio_dmap=None)` cuts at a boundary whose neighbouring column groups' raw-depth medians differ by more than `depthRatio`: a near jogger and the far walkers behind him are one component, the pieces keep their own contact points): `grid` int class ids, `ids` is `ClassIds`, `geo` is
   `FrameGeo`, `config` the collision config, `dmap` optional metric depth (m).
 - `split_people(comp, r0, c0, geo, cfg, dmap, min_pixels, full=None)` -> `[(rows, cols, mask, col0, row0), ...]` or None.
 - `tree_trunk(grid, veg_id, full_ref, cfg) -> bool`; `lane_part_item(main, rr, cc, geo, config) -> Item | None`.
@@ -29,7 +29,7 @@ v26.5.1: bearings go through `geo.cam` (the grid's `engine.core.lens.Lens`: prin
   (`map` drops the lane part), `roles.alongPathRatio`, `personSplit.{enabled, classes}`,
   `tree.{enabled, poleClass, canopyClass}`.
 - `split_people` (`personSplit`): `personWidthM` (0.55), `splitWidthFactor` (1.4), `minPieceM` (0.25), `valleyRows` (2),
-  `valleyFrac` (0.08), `splitDepthJumpM` (0.0 = off; required when the depth jump is used).
+  `valleyFrac` (0.08), `splitDepthJumpM` (0.0 = off; required when the depth jump is used), `depthRatio` (v26.5.9, 1.5; 0 = off: needs `ratio_dmap`, which only a mobile rig passes).
 - `tree_trunk` (`tree`): `gapRows` (2), `minOverlap` (0.5).
 - `lane_part_item`: `roles.{laneBaseMinColumns, laneBaseMinRowColumns, laneBaseMinConcentration}`, `geometry.maxRangeM`.
 

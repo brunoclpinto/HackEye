@@ -1,4 +1,5 @@
 """The own ground velocity of a mover, fitted from its own positions on the dead-reckoned world plane."""
+# ruff: noqa: E501
 
 from __future__ import annotations
 
@@ -7,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
+
+from engine.motion.trust import MoverTrust
 
 if TYPE_CHECKING:
     from engine.core.types import Item
@@ -42,6 +45,13 @@ class OwnMotion:
         self.theta: float | None = None
         self.known = False
         self.cache: dict[int, tuple[float, float, float] | None] = {}
+        self.trust = MoverTrust(
+            cfg.get("trust") or {}, mobile=False
+        )  # v26.5.9: closing speed you can trust (see ``vet``)
+
+    def set_rig(self, mobile: bool) -> None:
+        """v26.5.9: the trust rules are on for a mobile rig only when ``motion.trust.enabled`` is "mobile"."""
+        self.trust = MoverTrust(self.cfg.get("trust") or {}, mobile=mobile)
 
     def advance(self, t: float, dt: float, speed: float | None, heading: float | None) -> None:
         """Our pose of this frame; ``known`` False when the speed or the heading is not known (nothing is observed
@@ -65,6 +75,7 @@ class OwnMotion:
         )
 
     def observe(self, it: Item, t: float) -> None:
+        self.trust.observe(it, t)
         if not self.known or (it.clipped and not it.from_depth) or it.jumped:
             return
         tid = it.track_id
@@ -176,3 +187,53 @@ class OwnMotion:
             elif speed < float(c.get("standingMps", 0.3)):
                 # standing (between standingMps and the minimum speed the closing-rate state stays)
                 it.moving = False
+
+    def vet(self, it: Item, t: float, first_t: float, u: float | None) -> str:
+        """v26.5.9 (``motion.trust``): a mover keeps its motion claim (``moving`` True, "approaching", "moving away", a near pass, the side it comes
+        from, its closing speed) only when ``MoverTrust.trusted`` agrees; otherwise the claim is withdrawn (the words and the closing speed; a rider / vehicle is
+        unmeasured again, a person stays a mover: the plain phrase, no course). Returns "" (nothing to judge or trusted) or the reason it was withdrawn (age | window | slope | loom)."""
+        if not self.trust.on or it.group != "moving" or it.coasting or it.ghost or it.held:
+            return ""
+        if it.moving is not True and not it.approaching and not it.receding:
+            return ""
+        ok, why = self.trust.trusted(it, t, first_t, u)
+        if ok:
+            return ""
+        it.approaching = it.receding = it.near_pass = False
+        it.from_side = ""
+        if it.fast:  # a rider / vehicle: no "approaching" by default either (``SpeechPolicy._kind``)
+            it.moving = None
+        it.closing = None  # a person stays a mover (no course from an unmeasured closing speed, but no "unknown in the lane" beep either)
+        return why
+
+    def quiet(self, it: Item, t: float, first_t: float) -> str:
+        """v26.5.9 (``motion.trust``, review 4, 135.17 s: "already passed and moving away"): a rider / vehicle is not spoken while it is new
+        and its motion unknown (``holdFastS``, unless it is within ``holdMinSteps``), nor once it is measured moving away from us faster than
+        ``passedMps`` (it has passed). The slot is the near-pass one: ``speak`` False. Returns the reason ("" = speak)."""
+        tr = self.trust
+        if not tr.on or it.group != "moving" or not it.fast or it.role != "danger" or it.coasting or it.ghost:
+            return ""
+        c = tr.cfg
+        if (
+            it.moving is None
+            and t - first_t < float(c.get("holdFastS", tr.min_age)) - 1e-9
+            and it.steps > float(c.get("holdMinSteps", 3.0))
+        ):
+            it.speak = False
+            return "young"
+        if it.receding and it.moving is True:
+            m = tr.measure(it.track_id, t)
+            if m is None or m[0] <= -float(
+                c.get("passedMps", 1.0)
+            ):  # (None: the window was broken by a jump; the word stays trusted for holdS)
+                it.speak = False
+                return "passed"
+        if (
+            it.own_ok
+            and it.own is not None
+            and it.own_closing is not None
+            and it.own_closing <= -max(float(c.get("passedOwnMps", 0.3)), float(it.own[2]))
+        ):
+            it.speak = False  # its own motion (Theil-Sen over 1.2 s) takes it away from us faster than we walk, by more than its sigma: nothing to warn of
+            return "away"
+        return ""

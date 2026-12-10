@@ -55,7 +55,7 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.contact_y_raw": ("detection",),
     "Item.area_m2": ("detection",),
     "Item.track_id": ("tracking",),
-    "Item.closing": ("tracking", "worldmap"),  # differs: worldmap via _map_source
+    "Item.closing": ("tracking", "worldmap", "motion"),  # differs: worldmap via _map_source
     "Item.moving": ("motion",),
     "Item.approaching": ("motion",),
     "Item.steps": ("roles", "speech"),  # differs: speech view copy via replace
@@ -74,7 +74,7 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.summary_ok": ("roles", "worldmap"),  # differs: worldmap via mute_solid
     "Item.people": ("detection",),
     "Item.fast": ("detection",),
-    "Item.speak": ("roles", "tracking", "worldmap"),  # differs: worldmap via mute_solid
+    "Item.speak": ("roles", "tracking", "worldmap", "motion"),  # differs: worldmap via mute_solid
     "Item.thin": ("detection",),
     "Item.collision": ("roles", "worldmap"),  # differs: worldmap via mute_solid
     "Item.prox_run": ("tracking",),

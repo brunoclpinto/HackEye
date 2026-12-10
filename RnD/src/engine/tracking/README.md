@@ -15,6 +15,7 @@ frame-to-frame matcher, and the coasting of movers that left the image. Imports 
 | `velocity.py` | `cross_velocity` | velocity across the line of sight from the bearing rate; only used as a veto for "standing" | `collision._cross_velocity` |
 | `match.py` | `match` | greedy matching `{item index: track id}`, same group + class + lane_part; IoU or the ground gate | `collision._match` |
 | `coast.py` | `Coast` | movers that disappeared keep their last world velocity for a bounded time; `observe()`, `items()`; v26.5.3: `Coast(cfg, hold)` holds a mover that left a side / the bottom edge longer (`held` `side` / `near`) | `collision._Coast` |
+| `relink.py` | `relink` | v26.5.9 (mobile): `{item index: (parent track id, takeover)}` for every unmatched mover item that continues a mover track seen within `relinkS` (same class, within `relinkM` m, or the same bearing when the distance is unreliable): a lost parent is taken over (same id), a still-alive rider / vehicle parent is a fragment (the caller copies its age and "said" state) | -- |
 | `hold.py` | `NearHold`, `mode_on` | v26.5.3 (mobile rigs): a static lane danger that left the bottom edge stays a `ghost` item (`held` `near`) from its world track / last place, propagated by the pose, until passed / gone; `observe()`, `advance()`, `items()` | -- |
 
 `engine/tracking/__init__.py` re-exports `Coast` and the four velocity functions. `match` is **not** re-exported (it
@@ -33,6 +34,7 @@ would shadow the submodule `engine.tracking.match`), nor are `coast` / `velocity
 
 ## Config keys read
 
+- `tracking.relink.{enabled ("mobile"), relinkS, relinkM, relinkBearingDeg, farM, aliveClasses}` -- `relink` (passed in as `cfg`).
 - `tracking.iouMatch`, `tracking.groundGateLateralM`, `tracking.groundGateDistanceFrac` (required), `tracking.panMatchMinShift`
   (optional, 0.0) -- `match` (passed in as `trk`).
 - `coast.enabled`, `seconds`, `vehicleSeconds`, `histSeconds`, `minPoints`, `minSpanSeconds`, `maxSpeedMps`, `maxRangeM`,

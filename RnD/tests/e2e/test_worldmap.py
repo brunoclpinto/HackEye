@@ -137,6 +137,8 @@ def test_click_on_an_item_marker_reads_that_item(page):
     for a in range(int(rq["start"]), int(rq["end"]), 30):
         doc = api(f"/api/runs/{run}/hazards?from={a}&to={a + 30}")
         for f in doc["frames"]:
+            if f["t"] < rq["start"] + 1.0:
+                continue                                           # v26.5.9: a seek onto the first frame draws no new frame (no status)
             hs = [h for h in f.get("hazards", []) if h.get("distanceM") is not None and h.get("lateralM") is not None]
             for h in hs:
                 if massive.search(h.get("className") or "") or not (3 < h["distanceM"] < 15 and abs(h["lateralM"]) < 6):

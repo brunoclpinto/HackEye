@@ -120,9 +120,21 @@ def test_a_verdict_belongs_to_its_collision_run_and_a_reviewed_one_cannot_be_del
         _wait_selected(page, a)
         assert page.inner_text("#rvCorrect") == "1"
 
-        page.once("dialog", lambda d: d.accept())
+        # v26.5.8 follow-up: a reviewed run asks a second time, naming the count; declining keeps it
+        msgs = []
+
+        def answer(d):
+            msgs.append(d.message)
+            if len(msgs) == 1:
+                d.accept()
+            else:
+                d.dismiss()
+
+        page.on("dialog", answer)
         page.click(f"{_row(a)} .coll-del")
-        page.wait_for_function("() => document.querySelector('#toasts').textContent.includes('1 review')", timeout=10_000)
+        page.wait_for_timeout(1_500)
+        page.remove_listener("dialog", answer)
+        assert len(msgs) == 2 and "1 review" in msgs[1], msgs
         assert a in _ids()
     finally:
         for rec, ann_id in list(created_reviews):

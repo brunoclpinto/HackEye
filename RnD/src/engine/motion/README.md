@@ -5,7 +5,7 @@ are compared against, the approach / recede / still / side state with hysteresis
 from the item's own positions on the dead-reckoned world plane. Imports only numpy, the stdlib and `engine.core`
 (types only, under `TYPE_CHECKING`).
 
-**Fields written** (`engine.core.types.FIELD_WRITERS`): owns `Item.moving`, `Item.approaching`, `Item.receding`, `Item.ego_known`, `Item.own_fast`, `Item.ego_settled`, `Item.lat_vel`, `Item.cross_mps`, `Item.own`, `Item.own_ok`, `Item.own_closing`, `Item.near_pass`, `Item.from_side`, `Track.moving`, `Track.lhist`, `Track.along_s`, `Track.along_t`, `Track.mstate`, `Track.still_t0`.
+**Fields written** (`engine.core.types.FIELD_WRITERS`): owns `Item.moving`, `Item.approaching`, `Item.receding`, `Item.ego_known`, `Item.own_fast`, `Item.ego_settled`, `Item.lat_vel`, `Item.cross_mps`, `Item.own`, `Item.own_ok`, `Item.own_closing`, `Item.near_pass`, `Item.from_side`, also writes `Item.closing` and `Item.speak` (v26.5.9: `vet`, `quiet`), `Track.moving`, `Track.lhist`, `Track.along_s`, `Track.along_t`, `Track.mstate`, `Track.still_t0`.
 
 ## API
 
@@ -13,7 +13,8 @@ from the item's own positions on the dead-reckoned world plane. Imports only num
 |---|---|---|---|
 | `state.py` | `robust_speed(hist, t, speed, window_s)` | median of the ego speed over the last `window_s` s; **updates `hist` in place** (`hist[:] = ...`) | `collision._robust_speed` |
 | `state.py` | `motion_state(tr, t, along, side, cross, roles, vehicle=False)` | `"side"` / `"approach"` / `"recede"` / `"still"` / `None`, with hysteresis on `tr.mstate` | `collision._motion_state` |
-| `own.py` | `OwnMotion` | Theil-Sen velocity of a mover from its own world positions; `advance`, `observe`, `estimate`, `classify` | `collision._OwnMotion` |
+| `own.py` | `OwnMotion` | Theil-Sen velocity of a mover from its own world positions; `advance`, `observe`, `estimate`, `classify`; v26.5.9: `set_rig`, `vet` (withdraws a motion claim the trust rules do not back), `quiet` (a new / passed rider is not spoken) | `collision._OwnMotion` |
+| `trust.py` | `MoverTrust`, `theil_sen` | v26.5.9 (`motion.trust`, mobile): per mover track the (t, distance, bbox height) history since its last distance break; `trusted(it, t, first_t, u)` = age >= `minAgeS`, a robust (Theil-Sen) closing speed over `windowS` that agrees with the word, a looming (ln bbox height) rate that does not contradict it; a distance jump (`jumpMps` x dt + `jumpFloorM`) restarts the window | -- |
 
 `engine/motion/__init__.py` re-exports the three names and the submodules `own`, `state` (`__all__`). No function shares a
 name with a submodule.
@@ -26,6 +27,7 @@ name with a submodule.
   candidate; reset to None on every other outcome). `run_collision` also writes `tr.still_t0` (field ownership, Phase 4).
 - `OwnMotion.classify(it, t, u, words=True)` writes the item fields `own`, `own_ok`, `own_closing`, `near_pass`,
   `from_side`, `moving`, `approaching`, `receding`. With too few frames it writes nothing.
+- `OwnMotion.vet(it, t, first_t, u)` (v26.5.9) writes `moving` (None), `approaching` / `receding` / `near_pass` (False), `from_side` (""), `closing` (None) when the claim of a mover is not trusted; `OwnMotion.quiet(it, t, first_t)` writes `speak` (False) for a new unmeasured rider within `holdFastS` (unless within `holdMinSteps` steps) and for one measured moving away (`passedMps`). Config: `motion.trust.{enabled ("mobile"), minAgeS, windowS, minPoints, maxLookS, holdS, jumpMps, jumpDefaultMps, jumpFloorM, minAlongMps, loomTol, holdFastS, holdMinSteps, passedMps}`.
 - `OwnMotion.advance(t, dt, speed, heading)` integrates our pose; `known` is False when speed or heading is unknown.
 
 ## Config keys read

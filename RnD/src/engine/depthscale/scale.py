@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from engine.core.groundgeom import Geometry
     from engine.core.types import Item, Track
 
-__all__ = ["DepthScale", "ground_depth_distance", "item_depth_m"]
+__all__ = ["DepthScale", "GroundCheck", "ground_depth_distance", "item_depth_m"]
 
 
 def item_depth_m(
@@ -98,6 +98,48 @@ def ground_depth_distance(
     it.ground_m = g if (contact and math.isfinite(g) and rows_below >= cfg["minRowsBelowHorizon"]) else None
     it.dist_source = distfuse.SRC_NAMES[int(src[0])]
     return float(d[0])
+
+
+class GroundCheck:
+    """v26.5.9 (``distance.groundCheck``; mobile rigs): the ground-contact cross-check of a depth distance beyond the
+    LiDAR's reach.
+
+    The LiDAR anchors the mono depth where it can see (<= 5 m); beyond that the scaled mono reads up to ~1.5-1.9 times
+    long (a person at 9 m read 16 m, review 4, 142.0 s) or, under a merged component, too near. The tilted ground
+    geometry of v26.5.7 (gravity horizon, LiDAR camera height) is within ~2 % of the LiDAR at 1-8 m and does not drift
+    with range. For an item of a ground-standing class that stands on a surface (the pixel below its lowest pixel is a
+    surface class, not clipped, ``minRowsBelowHorizon`` rows below the horizon), a depth distance that disagrees with
+    the ground contact by more than ``maxRatio`` is replaced by the ground contact (``mode`` "replace"; "blend" = the
+    geometric mean). The depth must lie beyond ``fromM`` (the LiDAR's reach): what the LiDAR measured stays, whatever
+    the ground contact says (a near LiDAR reading under a far contact is a real, other surface)."""
+
+    def __init__(self, cfg: dict[str, Any], gh: int, surf_lut: npt.NDArray[Any]):
+        self.classes = frozenset(cfg.get("classes", ("person", "rider", "vehicle")))
+        self.from_m = float(cfg.get("fromM", 5.0))
+        self.min_rows = float(cfg.get("minRowsBelowHorizon", 4.0))
+        self.max_ratio = float(cfg.get("maxRatio", 1.25))
+        self.max_ground_m = float(cfg.get("maxGroundM", 40.0))
+        self.mode = str(cfg.get("mode", "replace"))
+        self.gh = int(gh)
+        self.surf_lut = surf_lut
+
+    def apply(self, it: Item, grid: npt.NDArray[Any], y: float, horizon: float, ground_m: float) -> float | None:
+        """The replacement distance (m) of ``it`` (``it.depth_m`` = its depth distance, ``ground_m`` the ground
+        contact distance of its smoothed contact row ``y``), or None to keep the depth. Sets ``raw_depth_m``,
+        ``ground_m`` and ``dist_source`` ("ground") on a replacement."""
+        d = it.depth_m
+        if d is None or not (d > 0.0) or it.class_name not in self.classes:
+            return None
+        if not (math.isfinite(ground_m) and 0.0 < ground_m <= self.max_ground_m):
+            return None
+        if it.clipped or not 0 <= it.base_row < self.gh - 1 or it.base_col < 0:
+            return None
+        if (y - horizon) * self.gh < self.min_rows or not bool(self.surf_lut[grid[it.base_row + 1, it.base_col]]):
+            return None
+        if d <= self.from_m or not (d > ground_m * self.max_ratio or ground_m > d * self.max_ratio):
+            return None
+        it.raw_depth_m, it.ground_m, it.dist_source = d, ground_m, "ground"
+        return math.sqrt(d * ground_m) if self.mode == "blend" else ground_m
 
 
 class DepthScale:

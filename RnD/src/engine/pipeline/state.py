@@ -85,6 +85,7 @@ class RunState:
     corrector: Any = None
     hsig: Any = None
     surf_lut: Any = None
+    gcheck: Any = None
     gd_geo: Any = None
     win_bounds: Any = None
     mser: Any = None
@@ -316,6 +317,7 @@ class FrameState:
     w_now: Any = None
     speech: Any = None
     blk: Any = None
+    blk_early: Any = None  # v26.5.9: the blockage was computed before the speech policy ran (``speech.blockedTake``)
     th_: Any = None
     bx: Any = None
     by: Any = None

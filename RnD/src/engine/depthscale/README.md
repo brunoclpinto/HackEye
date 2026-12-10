@@ -28,6 +28,7 @@ Legacy facade (same objects): `collision._DepthAnchor`, `_InitialAnchor`, `_grou
 | `DepthScale` | class | level `c` of the anchored depth: witness samples (`sample`), windowed median, log-space blend, slew limit (`update`), `value`, `holding` |
 | `item_depth_m` | function | median metric depth under the lowest rows of an item; None without a valid pixel |
 | `ground_depth_distance` | function | item distance from its scaled depth and the ground ray of its base (`distfuse.resolve`); sets `raw_depth_m`, `ground_m`, `dist_source` |
+| `GroundCheck` | class | v26.5.9 (`distance.groundCheck`, mobile rigs): ground-contact cross-check of a depth distance beyond the LiDAR's reach; `apply(it, grid, y, horizon, ground_m)` returns the replacement distance or None, sets `raw_depth_m` / `ground_m` / `dist_source` "ground" |
 
 ### Plane tracking (v26.5.4; `distance.planeTrack`; mobile rig + plane depth + NO LiDAR only)
 
@@ -36,6 +37,10 @@ The frozen plane scale (median of the first 6 valid fits, 0.52 on the iPhone wal
 `scale = gain * (H / h) * (hRefUnits / h) ** (gamma - 1)`   (`H` = the camera height setting; the start-up median still decides when a value exists)
 
 Equivalent: `scale = gain * hRef^(gamma-1) * H / h^gamma`. The ground-implied LiDAR scale moves with the plane fit height to about the power `gamma` 3.5 (log-log fit on 0-450 s: 3.58; the gain 1.069 = the ground-implied scale over the plane scale at `hRefUnits` 2.46, `H` 1.28; v26.5.5: `H` is now the mobile height prior 1.406 m and the gain is 0.96, see below). `stages.py` calls `set_track` in `setup` only when the rig is mobile, the depth is plane-anchored and there is no LiDAR (`s.lidar is None`), so GoPro and LiDAR-on iPhone runs are unchanged. `path change` + `recalibrateOnPathChange` still reset it. Instance attributes are untouched when tracking is off (`track`, `h_track` are class defaults).
+
+### Ground-contact cross-check (v26.5.9; `distance.groundCheck`; mobile rig + depth distances only)
+
+The LiDAR anchors the mono depth up to 5 m; beyond it the scaled mono reads up to 1.5-1.9 times long (a person at ~9 m read 16 m, 12.6 m after the object factor). For a person / rider / vehicle (`classes`) that stands on a surface (not clipped, the pixel below its lowest pixel is a worldmap surface class, `minRowsBelowHorizon` rows below the horizon, scaled by the cell conversion), whose depth distance is beyond `fromM` (5 m: what the LiDAR measured is never touched) and whose ground contact (the v26.5.7 tilted geometry: gravity horizon, LiDAR camera height; the track-smoothed contact row; `maxGroundM` 40) differs from it by more than `maxRatio` (1.25) in either direction, the distance is the ground contact (`mode` "replace"; "blend" = geometric mean). The item carries `distanceSource` "ground", `rawDepthM`, `groundM`. `stages.depthscale` calls it right after the depth distance is set (features skip, lane parts skip); `depthM` stays the raw depth. GoPro runs never build it (`s.gcheck` None).
 
 ## Inputs / outputs
 
@@ -52,6 +57,7 @@ Equivalent: `scale = gain * hRef^(gamma-1) * H / h^gamma`. The ground-implied Li
 - `ego.*` (`ego_cfg`): `calibrationWindowSeconds`, `calibrationMinSamples`, `calibrationEmaMinSeconds`,
   `calibrationEmaSeconds`, `scaleMaxChangePerSecond`.
 - `distance.planeTrack` (v26.5.4): `enabled`, `emaSeconds`, `gamma`, `hRefUnits`, `gain`, `minFraction`.
+- `distance.groundCheck` (v26.5.9, `GroundCheck`): `enabled`, `classes`, `fromM`, `minRowsBelowHorizon` (a cell-scaled length key), `maxRatio`, `maxGroundM`, `mode`.
 - `distance.groundDepth` (`cfg` of `ground_depth_distance`): `minRowsBelowHorizon` (the rest is read by
   `engine.core.distfuse.resolve`).
 

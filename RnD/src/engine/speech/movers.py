@@ -31,6 +31,7 @@ class MoversMixin:
     world_speed: dict[
         int, float
     ]  # v26.5.8: track id -> its trusted world track's speed (m/s), set by the driver each frame
+    away_warned_on: bool  # v26.5.9: ``speech.away.warnedGate`` resolved by the driver (getattr: policies built without a driver keep it off)
 
     if TYPE_CHECKING:
 
@@ -57,6 +58,13 @@ class MoversMixin:
             st = self.away_state.setdefault(
                 tid, {"col_t": -math.inf, "dan_q": 0, "still_t0": None, "leave_t0": None, "fired_t": -math.inf}
             )
+            # v26.5.9: when this object was last warned about: a phrase (``Track.said``) or a real collision course (beeps)
+            warned = self.__dict__.setdefault("away_warned_t", {})
+            tr = tracks.get(tid)
+            if tr is not None and tr.said is not None:
+                warned[tid] = max(warned.get(tid, -math.inf), float(tr.said[3]))
+            if it.collision and it.role == "danger":
+                warned[tid] = t
             if it.moving is False:
                 if st["still_t0"] is None:
                     st["still_t0"] = t
@@ -99,6 +107,7 @@ class MoversMixin:
                 st["leave_t0"] = None
         for tid in [k for k in self.away_state if k not in seen and t - self.away_state[k]["col_t"] > 10.0]:
             del self.away_state[tid]
+            self.__dict__.get("away_warned_t", {}).pop(tid, None)
 
     def away_speech(self, t: float, items: list[Item]) -> dict[str, Any] | None:
         """The "moved away" phrase of a mover that has been leaving the lane for ``confirmS`` (``confirmMovingS`` for one that was moving before:
@@ -127,6 +136,19 @@ class MoversMixin:
             need = float(a.get("confirmS", 0.0)) if static else float(a.get("confirmMovingS", 0.8))
             if t - st["leave_t0"] < need - 1e-9 or t - st["fired_t"] < float(a.get("cooldownS", 10.0)) - 1e-9:
                 continue
+            if getattr(self, "away_warned_on", False) and not static:
+                # v26.5.9 (review 4, 136.34 s: "2 notifications for one object is a no-no"): "moved away" is for an object that was warned
+                # about, not within ``minGapS`` of that warning (``neverWarned`` also drops one that was never warned about), and not for a rider that
+                # has passed us; else the slot is consumed silently
+                w = self.__dict__.get("away_warned_t", {}).get(it.track_id, -math.inf)
+                passed = (
+                    it.fast and it.receding and it.closing is not None and it.closing <= -float(a.get("passedMps", 1.0))
+                )  # a rider / vehicle that rides away from us faster than we walk has passed: nothing "moved away"
+                if passed or (
+                    bool(a.get("neverWarned", True)) if w == -math.inf else t - w < float(a.get("minGapS", 3.0)) - 1e-9
+                ):
+                    st["fired_t"], st["leave_t0"], st["col_t"] = t, None, -math.inf
+                    continue
             if not self._gap_ok(t, priority=True, danger=True):
                 continue
             tpl = a["templates"]["started" if static else "moved"]

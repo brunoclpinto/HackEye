@@ -53,6 +53,7 @@ LENGTH_KEYS: tuple[str, ...] = (
     "tree.gapRows",
     "tracking.motionMinRowsBelowHorizon",
     "distance.groundDepth.minRowsBelowHorizon",
+    "distance.groundCheck.minRowsBelowHorizon",  # v26.5.9
 )
 AREA_KEYS: tuple[str, ...] = (
     "minComponentFraction",  # a fraction of the grid area

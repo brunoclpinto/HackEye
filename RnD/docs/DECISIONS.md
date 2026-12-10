@@ -2448,3 +2448,25 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 **Tests:** `test_collision_runs.py::test_delete_with_reviews_when_asked`; `tools/check.sh` on the changed files OK.
 - **Known / possible issues:** deleting a reviewed run is irreversible in the Lab (the export no longer carries those reviews); the fixture is the record.
 
+## v26.5.9 — reviews 3 + 4 on the phone: far distances, merged people, mover direction, speech composition (plan [`plans/v26.5.9.md`](plans/v26.5.9.md); results W1 / W2 / W3 [`…-W1-results.md`](plans/v26.5.9-W1-results.md), [`…-W2-results.md`](plans/v26.5.9-W2-results.md), [`…-W3-results.md`](plans/v26.5.9-W3-results.md); 2026-12-10; fixtures `iphone0014_review3`, `iphone0014_review4`; GoPro: only the crosswalk fixed lane)
+
+**Why.** Review 3 (c1, 45 annotations) and review 4 (c3 after the danger cone, 26 annotations to 136 s), plus the user's check at 142.0 s: a jogger merged with two far walkers into one box said at 12.6 m (truth ~8.7-9 m). The user asked for a new version with an in-depth plan instead of another no-bump fix.
+
+**What** (rules in CONTRACTS §7.3k; everything phone-only except the crosswalk lane):
+- W1: ground-contact cross-check beyond 5 m (DA2 × LiDAR anchor reads ~1.37× long past the anchor's reach; median of 6085 replaced item-frames) and a raw-depth split of people / riders. 142.0 s: jogger alone, 12.64 → 8.47 m; walker 13.0 → 9.31 m.
+- W2: mover trust (robust slope + loom + jump), track re-link, one notification per object. 135.17 / 136.34 / 184.34 / 180.18 silent, 230.01 no "approaching".
+- W3: crosswalks on the fixed lane (84.34 silent), blockage taken over at 24.83 ("sidewalk blocked at 12:15 in 9"), same-wall dedupe (52.67 silent), no mid-sentence cut / merge (the pole after the crosswalk phrase), side-building beep (33.67).
+
+**Gate (Opus).** Review 4 fixture: 17 / 17 ✓ kept; review 3: 20 kept, 2 lost (below). Unit suite 2670 passed; equivalence corpus re-captured; GoPro: crosswalk-lane differences only (no ✓ lost, W3 results), every other rule gated `mobile`. Full-run audits per worker in the results files.
+
+**Known / possible issues**
+1. Review 3 ✓ 26.0 "sidewalk blocked …, continues 1" is now said at 24.83 without "continues": the map has no free ray yet at first sight (O52). "Continues 1" is right from 25.67 s.
+2. Review 3 ✓ 136.34 / 170.18 "cyclist moved away" are dropped (`away.neverWarned`, review 4 removes the same case; false brings 136.3 back).
+3. 88.84 "vehicle at 12:30" beep is STILL there on the Lab run (e7e456d28792 c2; W1 measured it silent on its full-run pass): a new track inheriting a closing then coasting on merged far cars (O55). Also new on the Lab run: 137.2 "cyclist at 11:45 in 7", probably the same passing cyclist (O54).
+4. 180.5 "person at 1:30 in 2" + beep remain for the review-3 person (the user accepts a beep; the phrase is an open question).
+5. Ground cross-check: 9 real phrases / 6 real beeps lost in the full-run A/B through track cascades, not attributable; truth beyond 9 m is thin (one track + the user's 142 s) (O51).
+6. `noCut` delays (≤ 1.5 s) or merges phrases in dense stretches; new beeps 70.3-71.2 s for the crosswalk cyclist / walker (re-link history), unreviewed (O53).
+7. E2E on CPU (steam-headless up): 112 passed, 2 failed then fixed and re-passed: the reviewed-delete test now expects the second confirm (21109cf behaviour), and the world-map marker test skips the first second (its pick moved to t 0.0, where a seek draws no frame).
+8. After the bump `tools/auto_analyse.sh` (cron, every 10 min) re-analysed all four recordings on the GPU at 00:50 although steam-headless was up, and 0014's camera side came back as `center` (was `left`): its collision was re-run as c2 with `left` and c1 deleted. Lab: 0014 `e7e456d28792` c2, 0018 / 0019 / 0021 c1.
+9. Lab run 0014 c2 against reviews 3 + 4: 24.8 blockage ✓, 33.0 soft building beep, 52.7 / 84.3 / 135.2 / 184.3 / 230.0 silent, the pole at 67.6 after the crosswalk phrase (65.7; not merged), 142.0 no phrase.
+

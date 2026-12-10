@@ -26,6 +26,7 @@ def split_people(
     dmap: npt.NDArray[Any] | None,
     min_pixels: float,
     full: tuple[Any, ...] | None = None,
+    ratio_dmap: npt.NDArray[Any] | None = None,
 ) -> list[Any] | None:
     """v26.2.10: cut a person component that is wider than ``splitWidthFactor`` x the image width of a ``personWidthM`` person at its distance
     into columns, one per person. Candidate cuts: the valleys between heads of the column height profile (the top edge per column;
@@ -33,6 +34,9 @@ def split_people(
     ``splitDepthJumpM`` (metric depth map, median per column). Pieces narrower than ``minPieceM``  are merged into their narrower neighbour.
     ``comp`` is the part of the component below the horizon (what the item is made of); ``full`` = (mask, col0, row0) of the same component
     without that cut: the heads are above the horizon of a nearby person, and the height profile reads them there.
+    v26.5.9 (``depthRatio``; ``ratio_dmap`` = the RAW depth map of a phone, any scale): a boundary between neighbouring column groups whose raw-depth
+    medians differ by more than ``depthRatio`` (1.5) is a cut candidate too: a near jogger and the far walkers behind him are one component of the class
+    grid, and the depth ratio is the same whatever the scale of the (relative) map. The pieces then each keep their own contact point.
     Returns [(rows, cols, mask, col0, row0), ...] (image coordinates, the piece's own cropped mask) or None when nothing is cut."""  # noqa: E501
     from scipy.signal import find_peaks
 
@@ -78,14 +82,18 @@ def split_people(
         seg = hgt[a_ : b_ + 1]
         low = np.flatnonzero(seg <= seg.min() + 1e-9)
         cuts.append(int(a_ + low[len(low) // 2]))
-    if dmap is not None and float(cfg.get("splitDepthJumpM", 0.0)) > 0.0:
-        dh, dw = dmap.shape
+    ratio = float(cfg.get("depthRatio", 0.0)) if ratio_dmap is not None else 0.0
+    jump_on = dmap is not None and float(cfg.get("splitDepthJumpM", 0.0)) > 0.0
+    if jump_on or ratio > 1.0:
+        dsrc = dmap if dmap is not None else ratio_dmap
+        assert dsrc is not None
+        dh, dw = dsrc.shape
         dcol = np.full(w, np.nan)
         for c in range(w):
             rr_ = np.flatnonzero(comp[:, c])
             if rr_.size:
                 dr = np.minimum(dh - 1, ((rr_ + r0 + 0.5) / gh * dh).astype(int))
-                v = dmap[dr, min(dw - 1, int((c + c0 + 0.5) / gw * dw))].astype(float)
+                v = dsrc[dr, min(dw - 1, int((c + c0 + 0.5) / gw * dw))].astype(float)
                 v = v[np.isfinite(v) & (v > 0)]
                 if v.size:
                     dcol[c] = np.median(v)
@@ -95,11 +103,25 @@ def split_people(
             l_, r_ = dcol[max(0, b_ - g) : b_], dcol[b_ : b_ + g]
             if np.isfinite(l_).any() and np.isfinite(r_).any():
                 jump[b_] = abs(float(np.nanmedian(r_) - np.nanmedian(l_)))
-        thr = float(cfg["splitDepthJumpM"])
-        for b_ in np.flatnonzero(jump >= thr):
-            lo, hi = max(0, b_ - int(min_w)), min(w, b_ + int(min_w) + 1)
-            if jump[b_] >= jump[lo:hi].max() - 1e-9 and int(b_) not in cuts:
-                cuts.append(int(b_))
+        if jump_on:
+            thr = float(cfg["splitDepthJumpM"])
+            for b_ in np.flatnonzero(jump >= thr):
+                lo, hi = max(0, b_ - int(min_w)), min(w, b_ + int(min_w) + 1)
+                if jump[b_] >= jump[lo:hi].max() - 1e-9 and int(b_) not in cuts:
+                    cuts.append(int(b_))
+        if ratio > 1.0:
+            gr = max(g, int(min_w))  # the groups beside a boundary: at least a piece wide
+            rat = np.ones(w + 1)
+            for b_ in range(1, w):
+                l_, r_ = dcol[max(0, b_ - gr) : b_], dcol[b_ : b_ + gr]
+                if np.isfinite(l_).any() and np.isfinite(r_).any():
+                    ml, mr = float(np.nanmedian(l_)), float(np.nanmedian(r_))
+                    if ml > 0.0 and mr > 0.0:
+                        rat[b_] = max(ml, mr) / min(ml, mr)
+            for b_ in np.flatnonzero(rat >= ratio):
+                lo, hi = max(0, b_ - int(min_w)), min(w, b_ + int(min_w) + 1)
+                if rat[b_] >= rat[lo:hi].max() - 1e-9 and int(b_) not in cuts:
+                    cuts.append(int(b_))
     cuts = sorted(set(c for c in cuts if 0 < c < w))
     while cuts:  # merge pieces narrower than ``minPieceM`` into their narrower neighbour
         edges = [0] + cuts + [w]  # noqa: RUF005
@@ -134,7 +156,12 @@ def split_people(
 
 
 def detect_items(
-    grid: npt.NDArray[Any], ids: ClassIds, geo: FrameGeo, config: dict[str, Any], dmap: npt.NDArray[Any] | None = None
+    grid: npt.NDArray[Any],
+    ids: ClassIds,
+    geo: FrameGeo,
+    config: dict[str, Any],
+    dmap: npt.NDArray[Any] | None = None,
+    ratio_dmap: npt.NDArray[Any] | None = None,
 ) -> list[Item]:
     """Components (per class, 4-connected, below the horizon) with contact geometry.
 
@@ -143,7 +170,8 @@ def detect_items(
 
     v26.2.10 (``personSplit``): a ``person`` / ``rider`` component much wider than one person at its distance is several people standing
     together (a semantic model has no instances): it is cut into one piece per head (``split_people``), each piece an item of its own.
-    ``dmap`` (metric metres) adds the depth jumps between columns as cut candidates.
+    ``dmap`` (metric metres) adds the depth jumps between columns as cut candidates; v26.5.9 ``ratio_dmap`` (the raw depth map of a phone, any
+    scale) adds the depth RATIOS (``personSplit.depthRatio``).
     """  # noqa: E501
     gh, gw = geo.gh, geo.gw
     min_pixels = config["minComponentFraction"] * gw * gh
@@ -193,7 +221,9 @@ def detect_items(
                 if split_on and ids.names[cid] in split_names:
                     fsl = fobj[fid - 1]
                     full = (fl[fsl] == fid, fsl[1].start, fsl[0].start)
-                    split = split_people(comp, sl[0].start, sl[1].start, geo, split_cfg, dmap, min_pixels, full)
+                    split = split_people(
+                        comp, sl[0].start, sl[1].start, geo, split_cfg, dmap, min_pixels, full, ratio_dmap
+                    )
                     if split:
                         pieces, full_ref = (
                             split,
@@ -237,7 +267,7 @@ def detect_items(
                     lane_row = geo.lane[row]
                     cover = 0.0
                     if lane_row.any():
-                        # cover is a share of the FIXED lane width (featureMinLaneCover in metres), not of the wider cone
+                        # cover is a share of the FIXED lane width (featureMinLaneCover in metres), not the cone
                         widen = danger_half_m(dist, 1.0, config["geometry"].get("dangerConeFromM")) if dist else 1.0
                         cover = float(np.count_nonzero((rr == row) & in_lane)) * widen / float(lane_row.sum())
                     x = (col + 0.5) / gw
