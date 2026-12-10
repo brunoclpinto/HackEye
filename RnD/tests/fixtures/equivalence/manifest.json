@@ -4,43 +4,43 @@
    "bytes": 110227,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 3.2
+   "seconds": 3.7
   },
   "4929_review1/w0/ground": {
    "bytes": 13936,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 1.7
+   "seconds": 1.6
   },
   "4929_review1/w0/image": {
    "bytes": 26316,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 2.6
+   "seconds": 2.4
   },
   "4929_review1/w0/nopred": {
    "bytes": 13916,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 2.3
+   "seconds": 2.4
   },
   "4929_review1/w0/onepose_off": {
    "bytes": 13940,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 2.5
+   "seconds": 1.5
   },
   "4929_review1/w0/onepose_on": {
    "bytes": 25656,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 3.9
+   "seconds": 2.3
   },
   "4929_review1/w1/default": {
    "bytes": 62277,
    "kind": "pipeline",
    "nFrames": 43,
-   "seconds": 2.0
+   "seconds": 2.9
   },
   "4929_review1/w1/ground": {
    "bytes": 11788,
@@ -52,49 +52,49 @@
    "bytes": 19377,
    "kind": "pipeline",
    "nFrames": 43,
-   "seconds": 2.8
+   "seconds": 1.8
   },
   "4929_review1/w1/nopred": {
    "bytes": 11776,
    "kind": "pipeline",
    "nFrames": 43,
-   "seconds": 1.6
+   "seconds": 1.8
   },
   "4929_review1/w1/onepose_off": {
    "bytes": 11796,
    "kind": "pipeline",
    "nFrames": 43,
-   "seconds": 1.7
+   "seconds": 1.2
   },
   "4929_review1/w1/onepose_on": {
    "bytes": 19145,
    "kind": "pipeline",
    "nFrames": 43,
-   "seconds": 2.0
+   "seconds": 2.3
   },
   "4929_review1/w2/default": {
    "bytes": 52609,
    "kind": "pipeline",
    "nFrames": 24,
-   "seconds": 1.2
+   "seconds": 1.0
   },
   "4929_review1/w2/ground": {
    "bytes": 12372,
    "kind": "pipeline",
    "nFrames": 24,
-   "seconds": 1.1
+   "seconds": 1.0
   },
   "4929_review1/w2/image": {
    "bytes": 18671,
    "kind": "pipeline",
    "nFrames": 24,
-   "seconds": 1.1
+   "seconds": 1.4
   },
   "4929_review1/w2/nopred": {
    "bytes": 12352,
    "kind": "pipeline",
    "nFrames": 24,
-   "seconds": 1.0
+   "seconds": 0.9
   },
   "4929_review1/w2/onepose_off": {
    "bytes": 12376,
@@ -106,67 +106,67 @@
    "bytes": 18951,
    "kind": "pipeline",
    "nFrames": 24,
-   "seconds": 1.1
+   "seconds": 1.2
   },
   "4929_review2/w0/default": {
    "bytes": 110227,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 2.6
+   "seconds": 2.5
   },
   "4929_review2/w0/ground": {
    "bytes": 13936,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 1.7
+   "seconds": 1.5
   },
   "4929_review2/w0/image": {
    "bytes": 26316,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 3.8
+   "seconds": 3.6
   },
   "4929_review2/w0/nopred": {
    "bytes": 13916,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 2.5
+   "seconds": 2.4
   },
   "4929_review2/w0/onepose_off": {
    "bytes": 13940,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 2.5
+   "seconds": 1.5
   },
   "4929_review2/w0/onepose_on": {
    "bytes": 25656,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 2.7
+   "seconds": 2.4
   },
   "4929_review2/w1/default": {
    "bytes": 261478,
    "kind": "pipeline",
    "nFrames": 83,
-   "seconds": 6.6
+   "seconds": 6.7
   },
   "4929_review2/w1/ground": {
    "bytes": 54932,
    "kind": "pipeline",
    "nFrames": 83,
-   "seconds": 3.0
+   "seconds": 2.7
   },
   "4929_review2/w1/image": {
    "bytes": 68388,
    "kind": "pipeline",
    "nFrames": 83,
-   "seconds": 4.9
+   "seconds": 4.6
   },
   "4929_review2/w1/nopred": {
    "bytes": 54860,
    "kind": "pipeline",
    "nFrames": 83,
-   "seconds": 4.2
+   "seconds": 2.7
   },
   "4929_review2/w1/onepose_off": {
    "bytes": 54932,
@@ -178,43 +178,43 @@
    "bytes": 68236,
    "kind": "pipeline",
    "nFrames": 83,
-   "seconds": 4.6
+   "seconds": 4.3
   },
   "4929_review2/w2/default": {
    "bytes": 300072,
    "kind": "pipeline",
    "nFrames": 102,
-   "seconds": 5.7
+   "seconds": 5.5
   },
   "4929_review2/w2/ground": {
    "bytes": 60768,
    "kind": "pipeline",
    "nFrames": 102,
-   "seconds": 5.5
+   "seconds": 3.7
   },
   "4929_review2/w2/image": {
    "bytes": 73301,
    "kind": "pipeline",
    "nFrames": 102,
-   "seconds": 5.7
+   "seconds": 8.4
   },
   "4929_review2/w2/nopred": {
    "bytes": 60588,
    "kind": "pipeline",
    "nFrames": 102,
-   "seconds": 3.8
+   "seconds": 3.6
   },
   "4929_review2/w2/onepose_off": {
    "bytes": 60748,
    "kind": "pipeline",
    "nFrames": 102,
-   "seconds": 4.5
+   "seconds": 3.7
   },
   "4929_review2/w2/onepose_on": {
    "bytes": 74545,
    "kind": "pipeline",
    "nFrames": 102,
-   "seconds": 7.7
+   "seconds": 8.8
   },
   "4929_review2/w3/default": {
    "bytes": 134345,
@@ -226,145 +226,145 @@
    "bytes": 15952,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 1.9
+   "seconds": 1.8
   },
   "4929_review2/w3/image": {
    "bytes": 27668,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 3.1
+   "seconds": 2.8
   },
   "4929_review2/w3/nopred": {
    "bytes": 15928,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 2.7
+   "seconds": 1.8
   },
   "4929_review2/w3/onepose_off": {
    "bytes": 15928,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 2.6
+   "seconds": 1.7
   },
   "4929_review2/w3/onepose_on": {
    "bytes": 27432,
    "kind": "pipeline",
    "nFrames": 60,
-   "seconds": 4.6
+   "seconds": 4.4
   },
   "4929_review2/w4/default": {
    "bytes": 140793,
    "kind": "pipeline",
    "nFrames": 71,
-   "seconds": 4.2
+   "seconds": 3.9
   },
   "4929_review2/w4/ground": {
    "bytes": 19448,
    "kind": "pipeline",
    "nFrames": 71,
-   "seconds": 3.4
+   "seconds": 2.8
   },
   "4929_review2/w4/image": {
    "bytes": 32215,
    "kind": "pipeline",
    "nFrames": 71,
-   "seconds": 4.7
+   "seconds": 3.9
   },
   "4929_review2/w4/nopred": {
    "bytes": 19428,
    "kind": "pipeline",
    "nFrames": 71,
-   "seconds": 2.3
+   "seconds": 2.1
   },
   "4929_review2/w4/onepose_off": {
    "bytes": 19464,
    "kind": "pipeline",
    "nFrames": 71,
-   "seconds": 3.4
+   "seconds": 3.3
   },
   "4929_review2/w4/onepose_on": {
    "bytes": 32387,
    "kind": "pipeline",
    "nFrames": 71,
-   "seconds": 5.6
+   "seconds": 5.7
   },
   "4929_review3/w0/default": {
    "bytes": 117218,
    "kind": "pipeline",
    "nFrames": 72,
-   "seconds": 4.5
+   "seconds": 2.9
   },
   "4929_review3/w0/ground": {
    "bytes": 15556,
    "kind": "pipeline",
    "nFrames": 72,
-   "seconds": 2.0
+   "seconds": 2.9
   },
   "4929_review3/w0/image": {
    "bytes": 28984,
    "kind": "pipeline",
    "nFrames": 72,
-   "seconds": 3.1
+   "seconds": 2.8
   },
   "4929_review3/w0/nopred": {
    "bytes": 15536,
    "kind": "pipeline",
    "nFrames": 72,
-   "seconds": 2.1
+   "seconds": 1.9
   },
   "4929_review3/w0/onepose_off": {
    "bytes": 15548,
    "kind": "pipeline",
    "nFrames": 72,
-   "seconds": 2.9
+   "seconds": 2.0
   },
   "4929_review3/w0/onepose_on": {
    "bytes": 28248,
    "kind": "pipeline",
    "nFrames": 72,
-   "seconds": 4.6
+   "seconds": 2.8
   },
   "4929_review3/w1/default": {
    "bytes": 424198,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 9.4
+   "seconds": 8.3
   },
   "4929_review3/w1/ground": {
    "bytes": 84400,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 8.6
+   "seconds": 8.5
   },
   "4929_review3/w1/image": {
    "bytes": 100246,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 8.9
+   "seconds": 8.2
   },
   "4929_review3/w1/nopred": {
    "bytes": 84356,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 6.0
+   "seconds": 8.4
   },
   "4929_review3/w1/onepose_off": {
    "bytes": 84392,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 8.5
+   "seconds": 5.5
   },
   "4929_review3/w1/onepose_on": {
    "bytes": 101822,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 9.2
+   "seconds": 9.6
   },
   "4929_review3/w2/default": {
    "bytes": 296007,
    "kind": "pipeline",
    "nFrames": 133,
-   "seconds": 11.7
+   "seconds": 7.2
   },
   "4929_review3/w2/ground": {
    "bytes": 40100,
@@ -382,553 +382,553 @@
    "bytes": 40076,
    "kind": "pipeline",
    "nFrames": 133,
-   "seconds": 4.4
+   "seconds": 4.1
   },
   "4929_review3/w2/onepose_off": {
    "bytes": 40108,
    "kind": "pipeline",
    "nFrames": 133,
-   "seconds": 4.7
+   "seconds": 6.2
   },
   "4929_review3/w2/onepose_on": {
    "bytes": 56789,
    "kind": "pipeline",
    "nFrames": 133,
-   "seconds": 7.6
+   "seconds": 6.9
   },
   "4929_review3/w3/default": {
    "bytes": 413813,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 11.2
+   "seconds": 16.2
   },
   "4929_review3/w3/ground": {
    "bytes": 78904,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 8.7
+   "seconds": 9.7
   },
   "4929_review3/w3/image": {
    "bytes": 95470,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 11.0
+   "seconds": 9.7
   },
   "4929_review3/w3/nopred": {
    "bytes": 78740,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 9.6
+   "seconds": 5.8
   },
   "4929_review3/w3/onepose_off": {
    "bytes": 78876,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 9.0
+   "seconds": 9.6
   },
   "4929_review3/w3/onepose_on": {
    "bytes": 94970,
    "kind": "pipeline",
    "nFrames": 155,
-   "seconds": 10.6
+   "seconds": 9.9
   },
   "4929_review4/w0/default": {
    "bytes": 469040,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 12.6
+   "seconds": 11.3
   },
   "4929_review4/w0/depth": {
    "bytes": 88432,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 8.2
+   "seconds": 7.5
   },
   "4929_review4/w0/ground": {
    "bytes": 89708,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 12.2
+   "seconds": 8.1
   },
   "4929_review4/w0/ground+depth": {
    "bytes": 110428,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 13.5
+   "seconds": 18.3
   },
   "4929_review4/w0/image": {
    "bytes": 108042,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 15.5
+   "seconds": 16.7
   },
   "4929_review4/w0/nopred": {
    "bytes": 88316,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 10.5
+   "seconds": 7.5
   },
   "4929_review4/w0/onepose_off": {
    "bytes": 88480,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 11.8
+   "seconds": 11.5
   },
   "4929_review4/w0/onepose_on": {
    "bytes": 109462,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 12.3
+   "seconds": 11.1
   },
   "4929_review4/w0/wt_depth": {
    "bytes": 105799,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 11.0
+   "seconds": 15.5
   },
   "4929_review4/w0/wt_ground+depth": {
    "bytes": 89908,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 11.4
+   "seconds": 7.5
   },
   "4929_review4/w1/default": {
    "bytes": 607552,
    "kind": "pipeline",
    "nFrames": 234,
-   "seconds": 17.4
+   "seconds": 23.3
   },
   "4929_review4/w1/depth": {
    "bytes": 84656,
    "kind": "pipeline",
    "nFrames": 234,
-   "seconds": 10.5
+   "seconds": 14.8
   },
   "4929_review4/w1/ground": {
    "bytes": 88704,
    "kind": "pipeline",
    "nFrames": 234,
-   "seconds": 12.4
+   "seconds": 14.8
   },
   "4929_review4/w1/ground+depth": {
    "bytes": 113637,
    "kind": "pipeline",
    "nFrames": 234,
-   "seconds": 18.3
+   "seconds": 23.2
   },
   "4929_review4/w1/image": {
    "bytes": 106738,
    "kind": "pipeline",
    "nFrames": 234,
-   "seconds": 16.9
+   "seconds": 17.2
   },
   "4929_review4/w1/nopred": {
    "bytes": 84572,
    "kind": "pipeline",
    "nFrames": 234,
-   "seconds": 12.6
+   "seconds": 10.1
   },
   "4929_review4/w1/onepose_off": {
    "bytes": 84676,
    "kind": "pipeline",
    "nFrames": 234,
-   "seconds": 10.9
+   "seconds": 11.1
   },
   "4929_review4/w1/onepose_on": {
    "bytes": 109554,
    "kind": "pipeline",
    "nFrames": 234,
-   "seconds": 23.1
+   "seconds": 18.3
   },
   "4929_review4/w1/wt_depth": {
    "bytes": 99603,
    "kind": "pipeline",
    "nFrames": 234,
-   "seconds": 14.1
+   "seconds": 17.8
   },
   "4929_review4/w1/wt_ground+depth": {
    "bytes": 85460,
    "kind": "pipeline",
    "nFrames": 234,
-   "seconds": 11.4
+   "seconds": 12.9
   },
   "4929_review4/w2/default": {
    "bytes": 1070022,
    "kind": "pipeline",
    "nFrames": 330,
-   "seconds": 30.9
+   "seconds": 34.0
   },
   "4929_review4/w3/default": {
    "bytes": 672182,
    "kind": "pipeline",
    "nFrames": 203,
-   "seconds": 19.5
+   "seconds": 22.4
   },
   "4929_review4/w3/depth": {
    "bytes": 143556,
    "kind": "pipeline",
    "nFrames": 203,
-   "seconds": 15.5
+   "seconds": 10.2
   },
   "4929_review4/w3/ground": {
    "bytes": 143708,
    "kind": "pipeline",
    "nFrames": 203,
-   "seconds": 16.5
+   "seconds": 11.3
   },
   "4929_review4/w3/ground+depth": {
    "bytes": 166160,
    "kind": "pipeline",
    "nFrames": 203,
-   "seconds": 18.8
+   "seconds": 23.3
   },
   "4929_review4/w3/image": {
    "bytes": 163890,
    "kind": "pipeline",
    "nFrames": 203,
-   "seconds": 21.7
+   "seconds": 21.8
   },
   "4929_review4/w3/nopred": {
    "bytes": 143500,
    "kind": "pipeline",
    "nFrames": 203,
-   "seconds": 11.1
+   "seconds": 15.8
   },
   "4929_review4/w3/onepose_off": {
    "bytes": 143540,
    "kind": "pipeline",
    "nFrames": 203,
-   "seconds": 11.0
+   "seconds": 10.5
   },
   "4929_review4/w3/onepose_on": {
    "bytes": 165838,
    "kind": "pipeline",
    "nFrames": 203,
-   "seconds": 16.9
+   "seconds": 14.3
   },
   "4929_review4/w3/wt_depth": {
    "bytes": 163145,
    "kind": "pipeline",
    "nFrames": 203,
-   "seconds": 20.3
+   "seconds": 19.9
   },
   "4929_review4/w3/wt_ground+depth": {
    "bytes": 143276,
    "kind": "pipeline",
    "nFrames": 203,
-   "seconds": 16.0
+   "seconds": 15.9
   },
   "4929_review4/w4/default": {
    "bytes": 1171175,
    "kind": "pipeline",
    "nFrames": 365,
-   "seconds": 27.0
+   "seconds": 37.4
   },
   "4929_review4/w5/default": {
    "bytes": 1236555,
    "kind": "pipeline",
    "nFrames": 349,
-   "seconds": 41.2
+   "seconds": 47.1
   },
   "4929_review4/w6/default": {
    "bytes": 561361,
    "kind": "pipeline",
    "nFrames": 204,
-   "seconds": 21.0
+   "seconds": 13.6
   },
   "4929_review4/w6/depth": {
    "bytes": 87856,
    "kind": "pipeline",
    "nFrames": 204,
-   "seconds": 10.0
+   "seconds": 8.7
   },
   "4929_review4/w6/ground": {
    "bytes": 89720,
    "kind": "pipeline",
    "nFrames": 204,
-   "seconds": 14.2
+   "seconds": 12.5
   },
   "4929_review4/w6/ground+depth": {
    "bytes": 115112,
    "kind": "pipeline",
    "nFrames": 204,
-   "seconds": 21.9
+   "seconds": 13.9
   },
   "4929_review4/w6/image": {
    "bytes": 111266,
    "kind": "pipeline",
    "nFrames": 204,
-   "seconds": 14.2
+   "seconds": 19.3
   },
   "4929_review4/w6/nopred": {
    "bytes": 87716,
    "kind": "pipeline",
    "nFrames": 204,
-   "seconds": 13.2
+   "seconds": 10.3
   },
   "4929_review4/w6/onepose_off": {
    "bytes": 87840,
    "kind": "pipeline",
    "nFrames": 204,
-   "seconds": 9.7
+   "seconds": 13.1
   },
   "4929_review4/w6/onepose_on": {
    "bytes": 115202,
    "kind": "pipeline",
    "nFrames": 204,
-   "seconds": 14.1
+   "seconds": 14.5
   },
   "4929_review4/w6/wt_depth": {
    "bytes": 107349,
    "kind": "pipeline",
    "nFrames": 204,
-   "seconds": 16.4
+   "seconds": 16.3
   },
   "4929_review4/w6/wt_ground+depth": {
    "bytes": 89036,
    "kind": "pipeline",
    "nFrames": 204,
-   "seconds": 12.3
+   "seconds": 12.2
   },
   "4929_review5/w0/default": {
    "bytes": 1601014,
    "kind": "pipeline",
    "nFrames": 661,
-   "seconds": 50.2
+   "seconds": 45.6
   },
   "4929_review6/w0/default": {
    "bytes": 7953461,
    "kind": "pipeline",
    "nFrames": 2713,
-   "seconds": 272.1
+   "seconds": 291.6
   },
   "chest0002_crosswalk/w0/default": {
    "bytes": 490808,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 16.0
+   "seconds": 12.2
   },
   "chest0002_crosswalk/w0/depth": {
    "bytes": 84372,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 12.3
+   "seconds": 7.9
   },
   "chest0002_crosswalk/w0/ground": {
    "bytes": 86220,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 11.7
+   "seconds": 10.8
   },
   "chest0002_crosswalk/w0/ground+depth": {
    "bytes": 106585,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 13.2
+   "seconds": 12.6
   },
   "chest0002_crosswalk/w0/image": {
    "bytes": 104233,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 17.7
+   "seconds": 13.2
   },
   "chest0002_crosswalk/w0/nopred": {
    "bytes": 84172,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 10.1
+   "seconds": 12.1
   },
   "chest0002_crosswalk/w0/onepose_off": {
    "bytes": 84392,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 12.1
+   "seconds": 12.0
   },
   "chest0002_crosswalk/w0/onepose_on": {
    "bytes": 105177,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 13.4
+   "seconds": 11.8
   },
   "chest0002_crosswalk/w0/wt_depth": {
    "bytes": 102611,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 11.4
+   "seconds": 15.6
   },
   "chest0002_crosswalk/w0/wt_ground+depth": {
    "bytes": 86128,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 10.1
+   "seconds": 7.8
   },
   "chest0002_crosswalk/w1/default": {
    "bytes": 463728,
    "kind": "pipeline",
    "nFrames": 145,
-   "seconds": 12.2
+   "seconds": 11.2
   },
   "chest0002_crosswalk/w1/depth": {
    "bytes": 83188,
    "kind": "pipeline",
    "nFrames": 145,
-   "seconds": 11.3
+   "seconds": 7.3
   },
   "chest0002_crosswalk/w1/ground": {
    "bytes": 91252,
    "kind": "pipeline",
    "nFrames": 145,
-   "seconds": 8.2
+   "seconds": 10.6
   },
   "chest0002_crosswalk/w1/ground+depth": {
    "bytes": 111725,
    "kind": "pipeline",
    "nFrames": 145,
-   "seconds": 13.0
+   "seconds": 12.7
   },
   "chest0002_crosswalk/w1/image": {
    "bytes": 102049,
    "kind": "pipeline",
    "nFrames": 145,
-   "seconds": 17.8
+   "seconds": 17.7
   },
   "chest0002_crosswalk/w1/nopred": {
    "bytes": 83040,
    "kind": "pipeline",
    "nFrames": 145,
-   "seconds": 11.5
+   "seconds": 7.2
   },
   "chest0002_crosswalk/w1/onepose_off": {
    "bytes": 83152,
    "kind": "pipeline",
    "nFrames": 145,
-   "seconds": 8.5
+   "seconds": 11.7
   },
   "chest0002_crosswalk/w1/onepose_on": {
    "bytes": 103061,
    "kind": "pipeline",
    "nFrames": 145,
-   "seconds": 18.1
+   "seconds": 11.4
   },
   "chest0002_crosswalk/w1/wt_depth": {
    "bytes": 100757,
    "kind": "pipeline",
    "nFrames": 145,
-   "seconds": 13.6
+   "seconds": 8.8
   },
   "chest0002_crosswalk/w1/wt_ground+depth": {
    "bytes": 91696,
    "kind": "pipeline",
    "nFrames": 145,
-   "seconds": 7.3
+   "seconds": 10.4
   },
   "chest0002_crosswalk/w2/default": {
    "bytes": 147177,
    "kind": "pipeline",
    "nFrames": 49,
-   "seconds": 5.5
+   "seconds": 3.2
   },
   "chest0002_crosswalk/w2/depth": {
    "bytes": 30736,
    "kind": "pipeline",
    "nFrames": 49,
-   "seconds": 3.5
+   "seconds": 3.3
   },
   "chest0002_crosswalk/w2/ground": {
    "bytes": 30992,
    "kind": "pipeline",
    "nFrames": 49,
-   "seconds": 3.0
+   "seconds": 3.4
   },
   "chest0002_crosswalk/w2/ground+depth": {
    "bytes": 43915,
    "kind": "pipeline",
    "nFrames": 49,
-   "seconds": 4.3
+   "seconds": 5.2
   },
   "chest0002_crosswalk/w2/image": {
    "bytes": 43548,
    "kind": "pipeline",
    "nFrames": 49,
-   "seconds": 3.7
+   "seconds": 5.1
   },
   "chest0002_crosswalk/w2/nopred": {
    "bytes": 30632,
    "kind": "pipeline",
    "nFrames": 49,
-   "seconds": 2.5
+   "seconds": 3.2
   },
   "chest0002_crosswalk/w2/onepose_off": {
    "bytes": 30764,
    "kind": "pipeline",
    "nFrames": 49,
-   "seconds": 3.0
+   "seconds": 2.1
   },
   "chest0002_crosswalk/w2/onepose_on": {
    "bytes": 43688,
    "kind": "pipeline",
    "nFrames": 49,
-   "seconds": 4.6
+   "seconds": 5.2
   },
   "chest0002_crosswalk/w2/wt_depth": {
    "bytes": 42211,
    "kind": "pipeline",
    "nFrames": 49,
-   "seconds": 2.9
+   "seconds": 2.7
   },
   "chest0002_crosswalk/w2/wt_ground+depth": {
    "bytes": 31040,
    "kind": "pipeline",
    "nFrames": 49,
-   "seconds": 2.8
+   "seconds": 3.0
   },
   "chest0002_crosswalk/w3/default": {
    "bytes": 515955,
    "kind": "pipeline",
    "nFrames": 157,
-   "seconds": 17.9
+   "seconds": 13.1
   },
   "chest0002_crosswalk/w3/depth": {
    "bytes": 98412,
    "kind": "pipeline",
    "nFrames": 157,
-   "seconds": 11.8
+   "seconds": 8.0
   },
   "chest0002_crosswalk/w3/ground": {
    "bytes": 103300,
    "kind": "pipeline",
    "nFrames": 157,
-   "seconds": 9.5
+   "seconds": 13.0
   },
   "chest0002_crosswalk/w3/ground+depth": {
    "bytes": 123253,
    "kind": "pipeline",
    "nFrames": 157,
-   "seconds": 13.5
+   "seconds": 15.2
   },
   "chest0002_crosswalk/w3/image": {
    "bytes": 118339,
    "kind": "pipeline",
    "nFrames": 157,
-   "seconds": 13.6
+   "seconds": 11.8
   },
   "chest0002_crosswalk/w3/nopred": {
    "bytes": 98272,
    "kind": "pipeline",
    "nFrames": 157,
-   "seconds": 12.1
+   "seconds": 10.0
   },
   "chest0002_crosswalk/w3/onepose_off": {
    "bytes": 98452,
    "kind": "pipeline",
    "nFrames": 157,
-   "seconds": 10.6
+   "seconds": 8.9
   },
   "chest0002_crosswalk/w3/onepose_on": {
    "bytes": 119719,
    "kind": "pipeline",
    "nFrames": 157,
-   "seconds": 14.6
+   "seconds": 13.9
   },
   "chest0002_crosswalk/w3/wt_depth": {
    "bytes": 116811,
@@ -940,55 +940,55 @@
    "bytes": 103320,
    "kind": "pipeline",
    "nFrames": 157,
-   "seconds": 10.0
+   "seconds": 7.4
   },
   "chest0002_crosswalk/w4/default": {
    "bytes": 216754,
    "kind": "pipeline",
    "nFrames": 59,
-   "seconds": 4.9
+   "seconds": 6.2
   },
   "chest0002_crosswalk/w4/depth": {
    "bytes": 37800,
    "kind": "pipeline",
    "nFrames": 59,
-   "seconds": 3.0
+   "seconds": 2.8
   },
   "chest0002_crosswalk/w4/ground": {
    "bytes": 39596,
    "kind": "pipeline",
    "nFrames": 59,
-   "seconds": 3.1
+   "seconds": 2.9
   },
   "chest0002_crosswalk/w4/ground+depth": {
    "bytes": 56381,
    "kind": "pipeline",
    "nFrames": 59,
-   "seconds": 7.1
+   "seconds": 4.4
   },
   "chest0002_crosswalk/w4/image": {
    "bytes": 54599,
    "kind": "pipeline",
    "nFrames": 59,
-   "seconds": 6.0
+   "seconds": 4.4
   },
   "chest0002_crosswalk/w4/nopred": {
    "bytes": 37736,
    "kind": "pipeline",
    "nFrames": 59,
-   "seconds": 4.4
+   "seconds": 3.6
   },
   "chest0002_crosswalk/w4/onepose_off": {
    "bytes": 37820,
    "kind": "pipeline",
    "nFrames": 59,
-   "seconds": 3.0
+   "seconds": 3.1
   },
   "chest0002_crosswalk/w4/onepose_on": {
    "bytes": 54787,
    "kind": "pipeline",
    "nFrames": 59,
-   "seconds": 6.4
+   "seconds": 4.6
   },
   "chest0002_crosswalk/w4/wt_depth": {
    "bytes": 52539,
@@ -1000,37 +1000,37 @@
    "bytes": 38172,
    "kind": "pipeline",
    "nFrames": 59,
-   "seconds": 3.5
+   "seconds": 3.7
   },
   "chest0002_crosswalk/w5/default": {
    "bytes": 390806,
    "kind": "pipeline",
    "nFrames": 131,
-   "seconds": 14.7
+   "seconds": 9.4
   },
   "chest0002_crosswalk/w5/depth": {
    "bytes": 61808,
    "kind": "pipeline",
    "nFrames": 131,
-   "seconds": 6.7
+   "seconds": 6.2
   },
   "chest0002_crosswalk/w5/ground": {
    "bytes": 63748,
    "kind": "pipeline",
    "nFrames": 131,
-   "seconds": 6.9
+   "seconds": 6.8
   },
   "chest0002_crosswalk/w5/ground+depth": {
    "bytes": 83408,
    "kind": "pipeline",
    "nFrames": 131,
-   "seconds": 11.1
+   "seconds": 15.6
   },
   "chest0002_crosswalk/w5/image": {
    "bytes": 81228,
    "kind": "pipeline",
    "nFrames": 131,
-   "seconds": 14.7
+   "seconds": 14.6
   },
   "chest0002_crosswalk/w5/nopred": {
    "bytes": 61728,
@@ -1042,37 +1042,37 @@
    "bytes": 61832,
    "kind": "pipeline",
    "nFrames": 131,
-   "seconds": 6.8
+   "seconds": 6.3
   },
   "chest0002_crosswalk/w5/onepose_on": {
    "bytes": 82004,
    "kind": "pipeline",
    "nFrames": 131,
-   "seconds": 14.6
+   "seconds": 9.6
   },
   "chest0002_crosswalk/w5/wt_depth": {
    "bytes": 79064,
    "kind": "pipeline",
    "nFrames": 131,
-   "seconds": 8.2
+   "seconds": 7.9
   },
   "chest0002_crosswalk/w5/wt_ground+depth": {
    "bytes": 63876,
    "kind": "pipeline",
    "nFrames": 131,
-   "seconds": 8.2
+   "seconds": 6.4
   },
   "chest0004_review10/w0/default": {
    "bytes": 1114891,
    "kind": "pipeline",
    "nFrames": 432,
-   "seconds": 43.7
+   "seconds": 33.0
   },
   "chest0004_review11/w0/default": {
    "bytes": 4120347,
    "kind": "pipeline",
    "nFrames": 1440,
-   "seconds": 147.0
+   "seconds": 125.5
   },
   "chest0004_review7/w0/default": {
    "bytes": 379560,
@@ -1084,118 +1084,118 @@
    "bytes": 80532,
    "kind": "pipeline",
    "nFrames": 120,
-   "seconds": 9.6
+   "seconds": 7.1
   },
   "chest0004_review7/w0/ground": {
    "bytes": 80036,
    "kind": "pipeline",
    "nFrames": 120,
-   "seconds": 7.9
+   "seconds": 7.7
   },
   "chest0004_review7/w0/ground+depth": {
    "bytes": 96526,
    "kind": "pipeline",
    "nFrames": 120,
-   "seconds": 11.0
+   "seconds": 15.1
   },
   "chest0004_review7/w0/image": {
    "bytes": 96201,
    "kind": "pipeline",
    "nFrames": 120,
-   "seconds": 10.6
+   "seconds": 9.6
   },
   "chest0004_review7/w0/nopred": {
    "bytes": 80380,
    "kind": "pipeline",
    "nFrames": 120,
-   "seconds": 8.6
+   "seconds": 7.0
   },
   "chest0004_review7/w0/onepose_off": {
    "bytes": 80544,
    "kind": "pipeline",
    "nFrames": 120,
-   "seconds": 9.8
+   "seconds": 7.1
   },
   "chest0004_review7/w0/onepose_on": {
    "bytes": 96149,
    "kind": "pipeline",
    "nFrames": 120,
-   "seconds": 13.9
+   "seconds": 14.6
   },
   "chest0004_review7/w0/wt_depth": {
    "bytes": 93846,
    "kind": "pipeline",
    "nFrames": 120,
-   "seconds": 13.8
+   "seconds": 10.0
   },
   "chest0004_review7/w0/wt_ground+depth": {
    "bytes": 80008,
    "kind": "pipeline",
    "nFrames": 120,
-   "seconds": 10.6
+   "seconds": 7.2
   },
   "chest0004_review8/w0/default": {
    "bytes": 2791233,
    "kind": "pipeline",
    "nFrames": 930,
-   "seconds": 89.7
+   "seconds": 86.0
   },
   "chest0004_review9/w0/default": {
    "bytes": 556309,
    "kind": "pipeline",
    "nFrames": 181,
-   "seconds": 22.5
+   "seconds": 14.7
   },
   "chest0004_review9/w0/depth": {
    "bytes": 120716,
    "kind": "pipeline",
    "nFrames": 181,
-   "seconds": 16.2
+   "seconds": 16.6
   },
   "chest0004_review9/w0/ground": {
    "bytes": 120708,
    "kind": "pipeline",
    "nFrames": 181,
-   "seconds": 14.4
+   "seconds": 11.8
   },
   "chest0004_review9/w0/ground+depth": {
    "bytes": 138243,
    "kind": "pipeline",
    "nFrames": 181,
-   "seconds": 16.0
+   "seconds": 14.2
   },
   "chest0004_review9/w0/image": {
    "bytes": 137375,
    "kind": "pipeline",
    "nFrames": 181,
-   "seconds": 15.1
+   "seconds": 14.2
   },
   "chest0004_review9/w0/nopred": {
    "bytes": 120592,
    "kind": "pipeline",
    "nFrames": 181,
-   "seconds": 11.6
+   "seconds": 16.2
   },
   "chest0004_review9/w0/nosensors": {
    "bytes": 114272,
    "kind": "pipeline",
    "nFrames": 181,
-   "seconds": 14.6
+   "seconds": 10.8
   },
   "chest0004_review9/w0/onepose_off": {
    "bytes": 121120,
    "kind": "pipeline",
    "nFrames": 181,
-   "seconds": 16.5
+   "seconds": 10.6
   },
   "chest0004_review9/w0/onepose_on": {
    "bytes": 138223,
    "kind": "pipeline",
    "nFrames": 181,
-   "seconds": 16.8
+   "seconds": 19.6
   },
   "labapi": {
-   "bytes": 44776,
+   "bytes": 45548,
    "fixture": "chest0004_review9",
    "kind": "api",
    "window": "w0"
@@ -1787,7 +1787,7 @@
    "reason": "window longer than 40 s: default mode only (run time)"
   }
  ],
- "totalBytes": 41259712,
+ "totalBytes": 41260484,
  "volatile": [
   "analysisVersion",
   "baseUpdatedAt",

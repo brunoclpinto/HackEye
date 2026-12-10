@@ -2037,6 +2037,23 @@ def egostate_pathchange(s: RunState, f: FrameState) -> None:
     )
 
 
+def _free_wait_first(s: RunState) -> float | None:
+    """``blocked.mobile.freeWaitFirstS`` (None = absent or negative: off, the blockage phrase replaces its blocker's at once)."""
+    v = s.blk_cfg.get("freeWaitFirstS")
+    return None if v is None or float(v) < 0 else float(v)
+
+
+def _free_ready(s: RunState, f: FrameState, since: float) -> bool:
+    """v26.5.8 / v26.5.10 (``blocked.mobile.freeWaitS`` / ``freeWaitFirstS``, review 4, 25.83 s: "it continues at 1", the user's answer F: "wait ~1 s
+    and say continues 1"): may the blockage be said yet? One whose blocker's phrase was taken (``speech.blockedTake``: first sight) is said
+    ``freeWaitFirstS`` after it was first seen, with the free direction of that moment (the first free ray can be the lone one on the wrong side:
+    25.5 s "continues 11:15", from 25.67 s "continues 1"); any other one as soon as it has a free direction, or after ``freeWaitS``."""
+    first = _free_wait_first(s)
+    if first is not None and s.policy.take_t >= f.t - since - 1e-9:
+        return bool(since >= first - 1e-9)
+    return bool(f.blk.get("free") or since >= float(s.blk_cfg.get("freeWaitS", 0.0)) - 1e-9)
+
+
 def speech(s: RunState, f: FrameState) -> None:
     # speech
     # context waits for the first surface (up to the old debounce, no longer: the persistence needed
@@ -2128,12 +2145,12 @@ def speech(s: RunState, f: FrameState) -> None:
             and not s.blk_open
             and f.blk.get("wideOk", True)
             and (
-                s.policy.take_t
-                == f.t  # v26.5.9: its blocker's phrase was just consumed: this phrase is its replacement, now
+                (
+                    s.policy.take_t == f.t and _free_wait_first(s) is None
+                )  # v26.5.9: its blocker's phrase was just consumed: this phrase is its replacement, now
                 or (
-                    (
-                        f.blk.get("free") or f.t - s.blk_start_t >= float(s.blk_cfg.get("freeWaitS", 0.0)) - 1e-9
-                    )  # v26.5.8: the free direction is the most useful part: wait a moment for it (mobile)
+                    _free_ready(s, f, f.t - s.blk_start_t)
+                    # v26.5.8: the free direction is the most useful part: wait a moment for it (mobile)
                     and s.blk_run >= int(s.blk_cfg.get("confirmFrames", 2))
                     and f.t - s.blk_last_t >= float(s.blk_cfg.get("cooldownS", 5.0))
                     and s.policy._gap_ok(f.t, priority=True)
@@ -2146,7 +2163,8 @@ def speech(s: RunState, f: FrameState) -> None:
             if s.blk_pos is None or math.hypot(f.bx - s.blk_pos[0], f.by - s.blk_pos[1]) > float(
                 s.blk_cfg.get("sameSpotM", 3.0)
             ):
-                f.txt = s.policy.blocked_text(f.blk, steps_to(f.blk["cfwd"], s.step_len), s.blk_cfg)
+                steps_, pred_ = s.policy.blocked_steps(f.blk, s.step_len, s.blk_cfg)
+                f.txt = s.policy.blocked_text(f.blk, steps_, s.blk_cfg)
                 f.speech = s.policy._event(f.t, "feature", f.txt, None)
                 f.speech["blocked"] = {
                     k: f.blk[k]
@@ -2165,6 +2183,10 @@ def speech(s: RunState, f: FrameState) -> None:
                     )
                     if k in f.blk
                 }
+                # v26.5.10: the near edge the number is based on (a phone's event only: a GoPro's events stay as they were)
+                if pred_ is not None:
+                    f.speech["predicted"] = pred_
+                    f.speech["blocked"]["nearM"] = f.blk.get("nearM")
                 s.blk_last_t, s.blk_pos, s.blk_open = f.t, (f.bx, f.by), True
                 s.policy.blocked_spot = (f.bx, f.by)
     elif f.speech is not None:  # noqa: SIM114

@@ -707,6 +707,11 @@ On a **mobile rig** (the sensors carry `imu.host`, a pinhole lens: `s.mobile`) t
 - **Composition (phone):** `blockedTake`: the obstacle that is the blocker is said as the blockage phrase at its first moment; `blocked.mobile.freeChoice` "group": free direction = middle of the widest run of free rays; `noCut`: a danger phrase waits for the phrase being spoken (≤ `maxHoldS` 1.5 s; collision-final and beeps don't wait) or merges into it; `sameWall`: an item within `worldM` 2.5 m of a wall already said (`holdS` 30 s) is not said again under another label; `sideBeep`: a building / barrier beside the path within `steps` 2 and `lateralM` 2.5 is a soft beep, not speech.
 - **Features keep the fixed lane (all rigs):** `roles.featuresFixedLane` with `featuresFixedLaneClasses` ["crosswalk"]: those features are judged on `laneHalfWidthM`, not the danger cone (= `dangerConeFromM` 0 for them).
 
+### 7.3l The user's answers A-L  (v26.5.10; `blocked.mobile`, `speech.noCut`, `speech.away.neverWarned` false)
+- **Blockage number (phone):** the near edge of the blockage evidence, advanced by `speech.predictive` to the moment the number is spoken (as every other phrase).
+- **Blockage at first sight (phone):** when its phrase takes the blocker, it is said 1.0 s after first sight with that moment's free direction ("…, continues <clock>"), else without.
+- **Merged phrase (phone):** a danger due while a feature phrase is spoken is appended to that phrase ("crosswalk at … in N, pole at 12 in 6"); the Lab event keeps the feature's time. The device must append to the utterance being spoken (the danger part is never spoken before it was due).
+
 ### 7.17 Device sensors  (`src/engine/egosignals/`, `lab/store/recordings.py` `sensors_for`, `collision.json` `ego.*` / `horizon`; v26.2.11)
 
 GPMF gyro / accel / GPS, heading, cadence, gravity (egosignals); the one-pose rule (memory). Moved to [`src/engine/egosignals/README.md`](../src/engine/egosignals/README.md); Moved to [`src/engine/memory/README.md`](../src/engine/memory/README.md).

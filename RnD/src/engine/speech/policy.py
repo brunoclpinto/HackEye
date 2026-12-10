@@ -152,6 +152,15 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         self.nocut_on = False  # ``speech.noCut.enabled``: a danger phrase waits for the end of the phrase being spoken
         self.nocut_margin = float(nc.get("marginS", 0.3))
         self.nocut_max_s = float(nc.get("maxHoldS", 1.5))  # the longest a danger phrase is put off
+        self.nocut_merge_s = float(
+            nc.get("mergeS", 0.0)
+        )  # v26.5.10: a danger joins a feature phrase spoken this recently (0 = off)
+        self.nocut_stretch = float(
+            nc.get("stretchSteps", 4.0)
+        )  # ... when it stands within this many steps (along the walk) of the feature
+        self.open_feature: dict[str, Any] | None = (
+            None  # the last feature phrase said (event, time, place along our walk): a danger that comes up meanwhile joins it
+        )
         self.queued: dict[str, Any] | None = (
             None  # the phrase put off by ``noCut`` while it has not been spoken yet (later phrases join it)
         )
@@ -317,6 +326,64 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         return math.hypot(it.wx - self.blocked_pending[0], it.wy - self.blocked_pending[1]) <= float(
             self.blocked_cfg.get("sameSpotM", 3.0)
         )
+
+    def blocked_steps(
+        self, blk: dict[str, Any], step_len: float, bcfg: dict[str, Any]
+    ) -> tuple[float, dict[str, Any] | None]:
+        """v26.5.10 (``blocked.mobile.predictive`` / ``distanceFrom``, the user's answer D: "re-check your math and go with what you calculate"): the
+        steps the blockage phrase says. Every other phrase says the place its item has when its number is SPOKEN (``_compose``); the blockage said
+        its evidence as it was when the phrase was composed (~2.3 s earlier, i.e. 2.7 m at our pace). The reference is the near edge of the
+        evidence (``distanceFrom`` "near"; "centroid" = the old ``cfwd``), advanced like ``_view`` does it (our speed, the measured-speed floor,
+        ``maxAdvanceM``, at least ``minSteps``) by ``startLatencyS`` + the words up to and including the number / (``wordsPerSecond`` x speech rate).
+        Returns (steps, the ``predicted`` info or None when the prediction is off or our speed unknown)."""
+        ref = float(blk["cfwd"])
+        if str(bcfg.get("distanceFrom", "centroid")) == "near" and blk.get("nearM") is not None:
+            ref = float(blk["nearM"])
+        now = ref / step_len
+        if not (bcfg.get("predictive", False) and self.pred_on and self.ego_u is not None):
+            return now, None
+        head = self.blocked_text(blk, now, bcfg).split(", continues")[0]
+        rate = max(self.pred_wps * self.speech_rate, 1e-6)
+        dt = self.pred_latency + self._words(head) / rate
+        u = self.ego_u
+        if self.pred_meas_floor > 0 and self.ego_meas is not None:
+            u = min(u, max(self.ego_meas, self.pred_meas_floor * u))
+        adv = u * dt
+        if self.pred_max_adv > 0:
+            adv = min(adv, self.pred_max_adv)
+        steps = max((ref - adv) / step_len, self.pred_min_steps)
+        info = {
+            "dt": round(dt, 2),
+            "phraseS": round(self.pred_latency + self._words(self.blocked_text(blk, steps, bcfg)) / rate, 2),
+            "steps": self._n(steps),
+            "stepsNow": self._n(now),
+            "fwd": round(max(ref - adv, 0.0), 2),
+            "advanceM": round(adv, 2),
+        }
+        return steps, info
+
+    def _merge_into_feature(self, t: float, pend_d: list[Item]) -> dict[str, Any] | None:
+        """v26.5.10 (``speech.noCut.mergeS`` / ``stretchSteps``, the user's answer I, 66.84 s "add it to the crosswalk phrase"): the feature phrase
+        still being spoken (or said less than ``mergeS`` s ago, and it was the last phrase said) that a pending danger phrase joins: every pending
+        danger stands within ``stretchSteps`` of the feature along our walk, none is a collision final, a near pass or a fast mover (those are
+        never put off). None = no merge."""
+        of = self.open_feature
+        if (
+            of is None
+            or not self.nocut_on
+            or not pend_d
+            or self.last_say_t is None
+            or abs(self.last_say_t - of["t"]) > 1e-9
+            or t - of["t"] > max(self.nocut_merge_s, of["end"] - of["t"])
+            or t < of["t"]
+        ):
+            return None
+        for i in pend_d:
+            if i.near_pass or i.fast or (i.collision and i.steps <= self.final_steps):
+                return None
+            if abs(self.travel_steps + i.steps - of["along"]) > self.nocut_stretch:
+                return None
+        return of
 
     def _same_wall(self, t: float, it: Item) -> bool:
         """v26.5.9 (``speech.sameWall``, review 4, 52.67 s: "still the same building wall as before, no need to notify"): a wall-family item (``beeps.follow.classes``) beside us
@@ -692,6 +759,9 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             for i in note:  # covered by the earlier notice: not named, but not new either
                 self._register(t, i, tracks, named=False)
             note = []  # said already; a noticed thin object keeps it quiet
+        retro = self._merge_into_feature(t, pend_d)
+        if retro is not None:
+            pend_f, note = [], []  # (what else comes due is said after it, as before)
         if pend_d or pend_f or note:
             wait_s = 0.0
             if (
@@ -705,7 +775,13 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                 wait_s = min(self.speaking_until - t, self.nocut_max_s)
             q = self.queued
             merge = self.nocut_on and q is not None and t <= q["t"] + 0.1
-            if merge and q is not None:
+            if retro is not None:
+                # v26.5.10 (review 4 + the user's answer I, 66.84 s: "must be ONE merged phrase"): a danger that comes up while the feature phrase
+                # is being spoken becomes part of it: the same event, its text continued, the danger's numbers for the moment its words are spoken
+                wait_s = (retro["t"] - t) + self._words(retro["ev"]["text"]) / max(
+                    self.pred_wps * self.speech_rate, 1e-6
+                )
+            elif merge and q is not None:
                 # a phrase that is put off and has not been spoken yet takes what comes due meanwhile (review 4, 66.84 s: "should be added
                 # to the notification"): its items are viewed at the end of the merged phrase
                 wait_s = (q["t"] - t) + self._words(q["text"]) / max(self.pred_wps * self.speech_rate, 1e-6)
@@ -796,6 +872,19 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             if text is None:  # everything in it is passed by the end of the phrase: the beeps said it (slot consumed)
                 self._event(t, "feature", "", None)
                 return None
+            if retro is not None:
+                ev0 = retro["ev"]
+                ev0["text"] = f"{ev0['text']}, {text}"
+                rate = max(self.pred_wps * self.speech_rate, 1e-6)
+                self.speaking_until = (
+                    retro["t"] + self.pred_latency + self._words(ev0["text"]) / rate + self.nocut_margin
+                )
+                retro["end"] = self.speaking_until
+                if isinstance(ev0.get("predicted"), dict):
+                    ev0["predicted"]["phraseS"] = round(self.pred_latency + self._words(ev0["text"]) / rate, 2)
+                    ev0["predicted"]["merged"] = text
+                ev0["merged"] = True
+                return None
             if merge and q is not None:
                 q["text"] = f"{q['text']}, {text}"
                 words = self._words(q["text"])
@@ -807,7 +896,15 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                 ev = self._with_prediction(self._event(t + wait_s, "danger", text, lead, "danger"), info, lead)
                 self.queued = ev if wait_s > 0 else None
                 return ev
-            return self._with_prediction(self._event(t, "feature", text, lead), info, lead)
+            ev = self._with_prediction(self._event(t, "feature", text, lead), info, lead)
+            if self.nocut_merge_s > 0 and any(kind == "feature" for kind, _ in voiced):
+                self.open_feature = {
+                    "ev": ev,
+                    "t": t,
+                    "along": self.travel_steps + lead.steps,
+                    "end": self.speaking_until,
+                }
+            return ev
         if danger:  # context and surface wait while a danger is active
             self.pending_since.clear()
             return None

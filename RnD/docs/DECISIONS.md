@@ -2470,3 +2470,22 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 8. After the bump `tools/auto_analyse.sh` (cron, every 10 min) re-analysed all four recordings on the GPU at 00:50 although steam-headless was up, and 0014's camera side came back as `center` (was `left`): its collision was re-run as c2 with `left` and c1 deleted. Lab: 0014 `e7e456d28792` c2, 0018 / 0019 / 0021 c1.
 9. Lab run 0014 c2 against reviews 3 + 4: 24.8 blockage ✓, 33.0 soft building beep, 52.7 / 84.3 / 135.2 / 184.3 / 230.0 silent, the pole at 67.6 after the crosswalk phrase (65.7; not merged), 142.0 no phrase.
 
+## v26.5.10 — the user's answers A-L (plan [`plans/v26.5.10.md`](plans/v26.5.10.md); results [`…-W1-results.md`](plans/v26.5.10-W1-results.md); 2026-12-10)
+
+**Answers (user, 2026-12-10).** A: map memory behind walls looks cleaner, O47 closed. B: keep the specific blocker names (fence / guard rail / divider / barrier / obstacle blocking). C: blockage clock from the centre is OK. D: "when I type a hard value distance it might be wrong due to typo, my perception or similar… re-check your math and go with what you calculate". E: no retraining on iPhone frames yet. F: wait for the free direction. G: drop "moved away only after a warning" ("I will review and if needed it will pop up again"). H: dropped (comes back in a review if needed). I: one merged phrase. J: the no-cut wait is OK. K: thin items beside the path stay silent (O25 closed). L: GoPro-era O31 / O33 / O34 / O36 closed.
+
+**What** (phone only, `blocked.mobile`, `speech.noCut`):
+- D: the blockage number = the near edge of its evidence, advanced to the moment the number is spoken with the same predictive arithmetic as every other phrase (0014 78.7 s wall: "in 8" → "in 5"; LiDAR at that moment ~4 steps; the shared 1.5 m advance cap costs about one step).
+- F: a blockage whose phrase takes its blocker is said 1.0 s after first sight with that moment's free direction (0014: one phrase at 25.83 "sidewalk blocked at 12 in 4, continues 1:15"; the first free ray at 25.5 s was the lone wrong-side one).
+- G: `speech.away.neverWarned` false.
+- I: a danger due while a feature phrase is spoken joins that phrase (0014 65.67 "crosswalk at 11:45 and 12:30 in 10, pole at 12 in 6"). **Device port:** the pole's words come after the moment it was due, so the app must append to the utterance being spoken (the Lab writes the merged text at the feature's time).
+
+**Gate.** Review 4: 17 / 17 ✓; review 3: 26.0 back; GoPro fixtures 0 changed events; `speech_audit` 0014: no new wrong / phantom / beside, 4 speech "lost" = merged.
+
+**Known / possible issues**
+1. G has no audible effect on 0014: the v26.5.9 trust / re-link rules silence the passing cyclist before the away gate (136.34 / 170.18 stay silent) — left for the next review as the user asked.
+2. The 28.5 s "building at 1 in 4" ✓ (reviews 2 / 3) is lost: F's 1 s wait shifts the 2.5 s global gap onto a danger beep.
+3. F says "continues 1:15" where the user said 1 (one quarter).
+4. Walls first seen at 1-2 m now say "in 1 step" in places (predicted advance).
+5. Review 2's 67.5 pole phrase is now inside the crosswalk phrase (the user's answer I).
+

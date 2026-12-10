@@ -4,6 +4,7 @@ a danger phrase does not cut the phrase being spoken, a wall already said is not
 from __future__ import annotations
 
 import copy
+import re
 
 import pytest
 
@@ -128,10 +129,11 @@ def w1():
     return replay("iphone0014_review4", "w1")[2]
 
 
-def test_24_83_the_blockage_is_said_at_its_first_moment_and_its_blocker_is_not_said_separately(w0):
+def test_24_83_the_blocker_is_not_said_separately_and_the_blockage_waits_for_its_free_direction(w0):
+    """v26.5.10 (F): its blocker's phrase is taken at 24.83, the blockage is said ``freeWaitFirstS`` (1 s) after first sight with the free direction."""
     sp = _speech(w0, 24.0, 27.0)
-    assert [t for t, _ in sp] == [24.83], sp
-    assert sp[0][1].startswith("sidewalk blocked at 12") and "obstacle" not in sp[0][1], sp
+    assert [t for t, _ in sp] == [25.83], sp
+    assert re.fullmatch(r"sidewalk blocked at 12(:15)? in \d+, continues 1(:15)?", sp[0][1]) and "obstacle" not in sp[0][1], sp
 
 
 def test_84_34_the_crosswalk_ends_outside_the_fixed_lane_and_is_silent(w1):
@@ -140,15 +142,83 @@ def test_84_34_the_crosswalk_ends_outside_the_fixed_lane_and_is_silent(w1):
     assert any(abs(t - 86.01) < 0.5 and x.startswith("crosswalk at 12") for t, x in _speech(w1, 85.5, 87.0))   # review 2's confirmed phrase
 
 
-def test_66_84_the_pole_does_not_cut_the_crosswalk_phrase(w1):
+def test_66_84_the_pole_is_part_of_the_crosswalk_phrase(w1):
+    """v26.5.10 (I): ONE phrase at the crosswalk's time, the pole's steps predicted to the moment its words are spoken."""
     sp = _speech(w1, 65.0, 70.0)
-    assert sp[0][1].startswith("crosswalk at 11:45 and 12:30"), sp
-    cross_end = sp[0][0] + 2.2
-    assert all(t >= cross_end for t, _ in sp[1:]), sp
-    assert any("pole at 12" in x for _, x in sp[1:]), sp
+    assert re.fullmatch(r"crosswalk at 11:45 and 12:30 in \d+, pole at 12 in \d+", sp[0][1]), sp
+    assert abs(sp[0][0] - 65.67) < 0.01 and not any("pole" in x for _, x in sp[1:]), sp
 
 
 def test_the_free_direction_is_the_middle_of_the_widest_free_run(w0):
     from engine.worldmap.blocked import BlockedMixin                  # noqa: F401  (the key lives in the blocked config)
     assert CONFIG["blocked"]["mobile"]["freeChoice"] == "group" and CONFIG["blocked"]["freeChoice"] == "min"
 
+
+
+# -- v26.5.10 -------------------------------------------------------------------------------------------------------------------------------
+
+def _blk(near=5.6, cfwd=6.08, **kw):
+    return {"kind": "obstacle", "label": "sidewalk", "walkway": "sidewalk", "blocker": "sidewalk-obstacle", "blockClock": "12:15",
+            "cfwd": cfwd, "nearM": near, "free": None, **kw}
+
+
+def test_the_blockage_steps_are_the_ones_at_the_moment_the_number_is_spoken():
+    """D: near edge 5.6 m, 0.67 m steps; "sidewalk blocked at 12:15 in N" is 6 words: 0.2 + 6 / 2.8 s at 1.19 m/s is 2.6 m, capped at 1.5."""
+    b = CONFIG["blocked"]
+    cfg = {**b, **b["mobile"]}
+    p = _policy(ego_u=1.19)
+    n, info = p.blocked_steps(_blk(), 0.67, cfg)
+    assert abs(n - (5.6 - 1.5) / 0.67) < 1e-6 and info["stepsNow"] == 8 and info["steps"] == 6 and abs(info["dt"] - 2.34) < 0.01, (n, info)
+    n0, info0 = p.blocked_steps(_blk(), 0.67, {**cfg, "predictive": False})          # not predicted: the near edge as it is now
+    assert info0 is None and abs(n0 - 5.6 / 0.67) < 1e-6
+    n1, info1 = p.blocked_steps(_blk(), 0.67, {k: v for k, v in b.items() if k != "mobile"})
+    assert info1 is None and abs(n1 - 6.08 / 0.67) < 1e-6                              # a GoPro: centroid, now
+    n2, _ = _policy(ego_u=None).blocked_steps(_blk(), 0.67, cfg)
+    assert abs(n2 - 5.6 / 0.67) < 1e-6                                                 # our speed unknown: no prediction
+
+
+def test_the_blockage_steps_never_drop_below_one_step():
+    b = CONFIG["blocked"]
+    n, info = _policy(ego_u=2.0).blocked_steps(_blk(near=0.5, cfwd=1.2), 0.67, {**b, **b["mobile"]})
+    assert n == 1.0 and info["steps"] == 1
+
+
+def _feature_then(p, t_danger, steps=10):
+    """a crosswalk phrase at t = 10, then a pole that comes due at ``t_danger``"""
+    cw = _item(1, "feature", 11, "crosswalk", group="feature", clock=12)
+    cw.role = "feature"
+    ev = p.step(10.0, [cw], _tracks(1))
+    assert ev is not None and ev["role"] == "feature"
+    pole = _item(2, "danger", steps, "pole", clock=12)
+    pole.collision, pole.wx, pole.wy = False, 3.0, 4.0
+    return ev, p.step(t_danger, [pole], {**_tracks(1), **_tracks(2)})
+
+
+def test_a_danger_that_comes_up_in_the_feature_phrase_is_one_phrase():
+    p = _policy(nocut_on=True)
+    p.nocut_merge_s, p.nocut_stretch = 2.0, 4.0
+    ev, again = _feature_then(p, 11.0)
+    assert again is None and ev["t"] == 10.0 and ev["text"].startswith("crosswalk at 12 in") and ", pole at 12 in" in ev["text"], ev
+
+
+def test_the_merge_needs_the_same_stretch_and_the_time():
+    for t_danger, steps in ((11.0, 20), (14.0, 10)):                   # too far along the walk; too late
+        p = _policy(nocut_on=True)
+        p.nocut_merge_s, p.nocut_stretch = 2.0, 4.0
+        ev, again = _feature_then(p, t_danger, steps)
+        assert "pole" not in ev["text"] and again is not None, (t_danger, steps, ev, again)
+
+
+def test_a_collision_final_is_never_merged():
+    p = _policy(nocut_on=True)
+    p.nocut_merge_s, p.nocut_stretch = 2.0, 4.0
+    cw = _item(1, "feature", 4, "crosswalk", group="feature", clock=12)
+    cw.role = "feature"
+    ev = p.step(10.0, [cw], _tracks(1))
+    pole = _item(2, "danger", 2, "pole", clock=12)
+    pole.collision = True
+    assert p._merge_into_feature(10.5, [pole]) is None and ev is not None
+
+
+def test_review4_the_never_warned_rule_is_off_by_the_users_answer_G():
+    assert CONFIG["speech"]["away"]["neverWarned"] is False and CONFIG["speech"]["away"]["minGapS"] == 3.0 and CONFIG["speech"]["away"]["passedMps"] == 1.0
