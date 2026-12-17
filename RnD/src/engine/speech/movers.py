@@ -23,6 +23,7 @@ class MoversMixin:
     away_state: dict[int, dict[str, Any]]
     motion_on: bool
     cut_cfg: dict[str, Any]
+    robust_cfg: dict[str, Any]
     ahead_cfg: dict[str, Any]
     mover_state: dict[int, dict[str, Any]]
     lane_half: float
@@ -159,7 +160,40 @@ class MoversMixin:
         return None
 
     # -- "cutting in front" / "moving away" ahead (v26.2.14) -------------------------
-    def motion_speech(self, t: float, items: list[Item]) -> dict[str, Any] | None:
+    def _robust_again(self, t: float, it: Item, tr: Track) -> bool:
+        """v26.5.11 (``motion.robust.againS``, review 5, 239 s: in a crowd the memory object / re-linked track of a person had a phrase 10 s
+        earlier for ANOTHER person: the one now measured approaching was never said): a mover with an established robust approach whose last
+        phrase (track or remembered object) is older than ``againS`` s is said again, once (the phrase restarts that age)."""
+        if it.robust != "approach" or not it.speak or not self.motion_on:
+            return False
+        a = float((self.__dict__.get("robust_cfg") or {}).get("againS", -1.0))
+        if a < 0:
+            return False
+        last = -math.inf
+        if tr.said is not None:
+            last = float(tr.said[3])
+        if getattr(self, "_mem", False) and it.mem_id is not None:
+            ref = self.world.entries.get(it.mem_id, {}).get("said")  # type: ignore[attr-defined]
+            if ref is not None:
+                last = max(last, float(ref[1]))
+        return last > -math.inf and t - last >= a - 1e-9
+
+    def _cut_warned(self, t: float, tid: int, tracks: dict[int, Track]) -> bool:
+        """v26.5.11 (review 5, 239.5 s: "if the previous notification was given I would already know the person was too close"): this object
+        (re-linked fragments share the track's ``said`` state) had a danger phrase or collision beeps within ``motion.cut.warnedS`` s: no
+        "cutting in front" ("mobile": with ``speech.away.warnedGate``; negative = off)."""
+        w = float(self.cut_cfg.get("warnedS", -1.0))
+        if w < 0 or not getattr(self, "away_warned_on", False):
+            return False
+        last = self.__dict__.get("away_warned_t", {}).get(tid, -math.inf)
+        tr = tracks.get(tid)
+        if tr is not None and tr.said is not None:
+            last = max(last, float(tr.said[3]))
+        return bool(t - last <= w + 1e-9)
+
+    def motion_speech(
+        self, t: float, items: list[Item], tracks: dict[int, Track] | None = None
+    ) -> dict[str, Any] | None:
         """v26.2.14 (``motion.cut`` / ``motion.ahead``, review 11, 141.0 / 149.37 s), from a person's own velocity (``_OwnMotion``).
 
         * "person cutting in front" (final, once per track per ``cooldownS``): a person within ``maxSteps`` steps whose own lateral motion
@@ -211,6 +245,7 @@ class MoversMixin:
                 and abs(lat) <= lane + float(cut.get("edgeM", 0.5))
                 and t - st["out_t"] <= float(cut.get("recentOutS", 2.5))
                 and it.steps <= float(cut.get("maxSteps", 4.0))
+                and not self._cut_warned(t, tid, tracks or {})
             )
             st["cut_run"] = st["cut_run"] + 1 if into else 0
             away = (it.distance_m * vf + lat * vr) / rng

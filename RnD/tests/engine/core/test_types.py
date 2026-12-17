@@ -108,6 +108,9 @@ ITEM_FIELDS: list[str] = [
     "own_closing",
     "near_pass",
     "from_side",
+    "robust",
+    "robust_m",
+    "robust_lat",
 ]
 
 TRACK_FIELDS: list[str] = [
@@ -252,6 +255,9 @@ ITEM_DEFAULTS: dict[str, Any] = {
     "own_closing": None,
     "near_pass": False,
     "from_side": "",
+    "robust": "",
+    "robust_m": None,
+    "robust_lat": None,
 }
 
 TRACK_POSITIONAL: dict[str, Any] = {
@@ -347,7 +353,7 @@ def test_class_names() -> None:
 def test_item_field_order() -> None:
     types = _types()
     names = [f.name for f in dataclasses.fields(types.Item)]
-    assert len(names) == 93
+    assert len(names) == 96
     assert names == ITEM_FIELDS
 
 

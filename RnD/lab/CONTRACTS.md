@@ -712,6 +712,12 @@ On a **mobile rig** (the sensors carry `imu.host`, a pinhole lens: `s.mobile`) t
 - **Blockage at first sight (phone):** when its phrase takes the blocker, it is said 1.0 s after first sight with that moment's free direction ("…, continues <clock>"), else without.
 - **Merged phrase (phone):** a danger due while a feature phrase is spoken is appended to that phrase ("crosswalk at … in N, pole at 12 in 6"); the Lab event keeps the feature's time. The device must append to the utterance being spoken (the danger part is never spoken before it was due).
 
+### 7.3m Review 5: movers  (v26.5.11; `motion.robust`, `roles.approach*`, `motion.cut.warnedS`, `tracking.relink` person; phone only)
+- **Robust approach (phone):** a person's closing is a Theil-Sen fit over 1.5 s of its track's samples (re-linked fragments inherit them; distance jumps are outliers, not resets) with a looming cross-check; `Item.robust` "approach" / "recede", `robust_m` (fitted distance), `robust_lat`.
+- **Approaching people from 20 steps (phone):** danger up to `roles.approachDangerSteps` 20 when the predicted lateral at the meeting is within `roles.approachLateralM` 1.8 m; others keep `movingDangerSteps` 10. The step test and the spoken number use `robust_m`, predicted to the moment the number is spoken. Beeps unchanged.
+- **Receding movers are silent (phone):** a person / rider measured receding gets no phrase and no beeps until its closing turns positive (turned back / stopped in the path).
+- **Warned cuts (phone):** no "cutting in front" for an object (incl. re-linked fragments) that had a danger phrase or collision beeps within `motion.cut.warnedS` 6 s.
+
 ### 7.17 Device sensors  (`src/engine/egosignals/`, `lab/store/recordings.py` `sensors_for`, `collision.json` `ego.*` / `horizon`; v26.2.11)
 
 GPMF gyro / accel / GPS, heading, cadence, gravity (egosignals); the one-pose rule (memory). Moved to [`src/engine/egosignals/README.md`](../src/engine/egosignals/README.md); Moved to [`src/engine/memory/README.md`](../src/engine/memory/README.md).

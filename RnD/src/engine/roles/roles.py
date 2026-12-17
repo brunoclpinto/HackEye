@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from engine.core.types import Item
 
 __all__ = [
+    "approach_in_zone",
     "assign_role",
     "course",
     "fast_warning",
@@ -138,6 +139,23 @@ def on_collision_course(it: Item, roles: dict[str, Any]) -> bool:
     return m is not None and m[0] <= roles.get("courseMaxSeconds", 8.0) and abs(m[1]) <= roles.get("beepLateralM", 0.9)
 
 
+def approach_in_zone(it: Item, roles: dict[str, Any], lane_half_m: float) -> bool:
+    """v26.5.11 (``motion.robust``): a mover with an established robust approach that meets us within
+    ``approachMeetMaxS`` s at a lateral within ``approachLateralM``: a danger up to ``approachDangerSteps``, and never
+    "beside the path" (``_people_beside``)."""
+    if it.robust != "approach":
+        return False
+    c = it.closing
+    if c is None or c < roles.get("courseMinClosingMps", 0.2):
+        return False
+    # the steady fitted distance and the median lateral of the window, not the contact row / one frame that jump
+    t_meet = (it.robust_m if it.robust_m is not None else it.distance_m) / c
+    lat = it.robust_lat if it.robust_lat is not None else it.lateral_m
+    return t_meet <= float(roles.get("approachMeetMaxS", 12.0)) and abs(
+        lat + sideways_mps(it, roles) * t_meet
+    ) <= roles.get("approachLateralM", roles.get("peopleSpeakLateralM", lane_half_m))
+
+
 def fast_warning(it: Item, roles: dict[str, Any]) -> bool:
     """A rider / vehicle measured approaching on or near our path is announced as early as possible (v26.1.13, review
     6, 191.5 and
@@ -218,7 +236,13 @@ def assign_role(
         # (as before: only what is near the path NOW; a car crossing in the distance has cleared it by the time we get
         # there)
         now_reach = roles.get("movingLaneHalfWidthM", lane_half_m + 1.0) if it.people else lane_half_m + 1.0
-        if it.fast and it.moving is True and in_span and big_enough and lat <= now_reach and fast_warning(it, roles):
+        if it.robust == "recede":
+            # v26.5.11 (review 5, 137.2 s cyclist "moving away, came from behind, nothing to notify about"): a mover the
+            # robust fit (``motion.robust``) measures moving away from us is no danger, whatever its lateral or where it
+            # came from: no phrase, no beeps (it comes back as soon as the verdict ends: it turned back, or stopped in
+            # the path)
+            pass
+        elif it.fast and it.moving is True and in_span and big_enough and lat <= now_reach and fast_warning(it, roles):
             # v26.1.13 (review 6, 191.5 / 445.3 s): a rider / vehicle approaching on or near the path is announced as
             # early as
             # possible, with no step limit; it beeps only on a real collision course
@@ -239,8 +263,24 @@ def assign_role(
             else:
                 course = lat <= roles.get("beepLateralM", lane_half_m)
             near_steps = it.steps < roles.get("peopleSpeakMinSteps", 0.0)
-            if big_enough and in_span and it.steps <= roles.get("movingDangerSteps", danger_steps):
-                if not near_steps and lat <= roles.get("peopleSpeakLateralM", lane_half_m):
+            limit = movingd = float(roles.get("movingDangerSteps", danger_steps))
+            # v26.5.11 (review 5, 239 s / 142 s person: "20 steps isn't that far when both are moving towards each
+            # other"): a mover with an established approach (``motion.robust``) whose predicted lateral at the meeting
+            # is within ``approachLateralM`` is a danger up to ``approachDangerSteps``; the phrase (predictive number)
+            # is said and finished before 10 steps. Others keep ``movingDangerSteps``.
+            if (
+                it.robust == "approach"
+                and float(roles.get("approachDangerSteps", 0.0)) > limit
+                and approach_in_zone(it, roles, lane_half_m)
+            ):
+                limit = float(roles["approachDangerSteps"])
+            steps_lim = it.steps
+            if it.robust == "approach" and it.robust_m is not None:
+                # (the steady fitted distance: the contact-row distance jumps)
+                steps_lim = min(steps_lim, it.robust_m / max(step_length_m, 1e-6))
+            if big_enough and in_span and steps_lim <= limit:
+                extended = limit > movingd and it.robust == "approach"  # (lateral judged by ``approach_in_zone``)
+                if not near_steps and (lat <= roles.get("peopleSpeakLateralM", lane_half_m) or extended):
                     it.role, it.collision = "danger", course
                 elif near_steps and course:
                     it.role, it.collision, it.speak = (

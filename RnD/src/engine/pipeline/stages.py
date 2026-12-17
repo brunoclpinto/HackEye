@@ -181,6 +181,9 @@ from engine.pipeline.state import FrameState, RunState
 from engine.position import fuse as pos_fuse
 from engine.position import steps as pos_steps
 from engine.roles.roles import (
+    approach_in_zone,
+)
+from engine.roles.roles import (
     assign_role as _assign_role,
 )
 from engine.roles.roles import (
@@ -1196,6 +1199,7 @@ def tracking(s: RunState, f: FrameState) -> None:
                 f.tr.mstate, f.tr.moving, f.tr.along_s, f.tr.along_t = par.mstate, par.moving, par.along_s, par.along_t
                 f.tr.closing, f.tr.still_t0, f.tr.context_seen = par.closing, par.still_t0, par.context_seen
                 s.mover.trust.parents[f.tid] = relinked[ii][0]
+                s.mover.robust.parents[f.tid] = relinked[ii][0]  # v26.5.11
         f.tr = s.tracks[f.tid]
         f.tr.box, f.tr.last_t, f.tr.last_distance, f.tr.last_lateral = (
             Box(*it.bbox),
@@ -1622,6 +1626,8 @@ def _people_beside(s: RunState, f: FrameState, it: Item) -> None:
     it, and a person we catch up on (the same lane, the gap closing although they walk away) gets the beep, not a phrase.
     Lateral offsets are measured from the WALKING axis (psi_w)."""
     c = s.pb_cfg
+    if approach_in_zone(it, s.roles, s.lane_half):
+        return  # v26.5.11: a mover with an established approach that meets us within the people zone is no person "beside the path"
     lat = it.lateral_m
     if f.walk_yaw:
         a = math.radians(f.walk_yaw)
@@ -1782,6 +1788,9 @@ def motion_roles(s: RunState, f: FrameState) -> None:
         ):  # v26.2.14: the motion words from the mover's own positions (once our speed has settled)
             s.mover.classify(it, f.t, f.ego_motion if f.ego_motion is not None else f.ego_speed, it.ego_settled)
             s.mover.vet(it, f.t, f.tr.first_t, f.ego_motion if f.ego_motion is not None else f.ego_speed)  # v26.5.9
+            s.mover.robust_apply(
+                it, f.t, f.ego_motion if f.ego_motion is not None else f.ego_speed
+            )  # v26.5.11: approach / receding over the whole object history
         f.tr.moving = it.moving
         if s.smap is not None:
             s.smap.snap_solid(
@@ -2115,7 +2124,7 @@ def speech(s: RunState, f: FrameState) -> None:
         f.speech = s.policy.away_speech(f.t, f.items)  # v26.2.13: a danger that left the lane by its own motion
     if f.speech is None:
         f.speech = s.policy.motion_speech(
-            f.t, f.items
+            f.t, f.items, s.tracks
         )  # v26.2.14: "cutting in front" / "moving away" ahead, from the person's own velocity
     if f.speech is None and s.policy.quiet_t == f.t:
         s.blk_run = 0

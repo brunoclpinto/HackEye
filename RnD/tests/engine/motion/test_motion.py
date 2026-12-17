@@ -59,6 +59,7 @@ OWN_ATTRS: list[str] = [
     "known",
     "cache",
     "trust",  # v26.5.9
+    "robust",  # v26.5.11
 ]
 U = 1.3
 

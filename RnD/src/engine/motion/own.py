@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import numpy.typing as npt
 
+from engine.motion.approach import RobustMover
 from engine.motion.trust import MoverTrust
 
 if TYPE_CHECKING:
@@ -48,10 +49,14 @@ class OwnMotion:
         self.trust = MoverTrust(
             cfg.get("trust") or {}, mobile=False
         )  # v26.5.9: closing speed you can trust (see ``vet``)
+        self.robust = RobustMover(
+            cfg.get("robust") or {}, mobile=False
+        )  # v26.5.11: approach / receding that survives track churn (see ``robust_apply``)
 
     def set_rig(self, mobile: bool) -> None:
         """v26.5.9: the trust rules are on for a mobile rig only when ``motion.trust.enabled`` is "mobile"."""
         self.trust = MoverTrust(self.cfg.get("trust") or {}, mobile=mobile)
+        self.robust = RobustMover(self.cfg.get("robust") or {}, mobile=mobile)  # v26.5.11: ``motion.robust`` ("mobile")
 
     def advance(self, t: float, dt: float, speed: float | None, heading: float | None) -> None:
         """Our pose of this frame; ``known`` False when the speed or the heading is not known (nothing is observed
@@ -76,6 +81,7 @@ class OwnMotion:
 
     def observe(self, it: Item, t: float) -> None:
         self.trust.observe(it, t)
+        self.robust.observe(it, t)
         if not self.known or (it.clipped and not it.from_depth) or it.jumped:
             return
         tid = it.track_id
@@ -206,11 +212,32 @@ class OwnMotion:
         it.closing = None  # a person stays a mover (no course from an unmeasured closing speed, but no "unknown in the lane" beep either)
         return why
 
+    def robust_apply(self, it: Item, t: float, u: float | None) -> str:
+        """v26.5.11 (``motion.robust``, review 5: 239 s person, 137.2 s cyclist): the robust verdict of ``RobustMover`` on a mover ("approach" |
+        "recede" | ""), over the whole history of the object (re-linked fragments included, distance jumps are outliers). An established verdict
+        replaces the motion claim of the frame, also one that ``vet`` withdrew after a jump: "approach" -> moving, approaching, ``closing`` =
+        the robust closing speed (so the course and the meeting time use it); "recede" -> moving, receding, ``closing`` negative, no near pass.
+        ``Item.robust`` carries the verdict to the roles (``roles.approachDangerSteps``) and the speech (a receding mover is silent)."""
+        if not self.robust.on or it.group != "moving" or it.coasting or it.ghost or it.held:
+            return ""
+        kind, c, d_now, lat = self.robust.verdict(it.track_id, t, u, it.class_name)
+        if not it.people or (kind == "approach" and it.fast):
+            kind = ""  # persons approach (a rider / vehicle has its own rules: ``fast_warning``); people and riders recede; a vehicle is left as it was
+        it.robust, it.robust_m, it.robust_lat = kind, d_now if kind else None, lat if kind else None
+        if kind == "approach":
+            it.moving, it.approaching, it.receding, it.closing = True, True, False, c
+        elif kind == "recede":
+            it.moving, it.approaching, it.receding, it.near_pass, it.closing = True, False, True, False, c
+        return kind
+
     def quiet(self, it: Item, t: float, first_t: float) -> str:
         """v26.5.9 (``motion.trust``, review 4, 135.17 s: "already passed and moving away"): a rider / vehicle is not spoken while it is new
         and its motion unknown (``holdFastS``, unless it is within ``holdMinSteps``), nor once it is measured moving away from us faster than
         ``passedMps`` (it has passed). The slot is the near-pass one: ``speak`` False. Returns the reason ("" = speak)."""
         tr = self.trust
+        if it.robust == "recede" and it.role == "danger":
+            it.speak = False  # v26.5.11 (review 5, 137.2 s): measured moving away over >= ``confirmMovingS`` by the robust fit: nothing to notify about
+            return "robust"
         if not tr.on or it.group != "moving" or not it.fast or it.role != "danger" or it.coasting or it.ghost:
             return ""
         c = tr.cfg

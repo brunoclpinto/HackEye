@@ -34,7 +34,7 @@ would shadow the submodule `engine.tracking.match`), nor are `coast` / `velocity
 
 ## Config keys read
 
-- `tracking.relink.{enabled ("mobile"), relinkS, relinkM, relinkBearingDeg, farM, aliveClasses}` -- `relink` (passed in as `cfg`).
+- `tracking.relink.{enabled ("mobile"), relinkS, relinkM, relinkBearingDeg, farM, aliveClasses, aliveM}` -- `relink` (passed in as `cfg`). v26.5.11: `person` is in `aliveClasses` (a person split into fragments inherits history); `aliveM` {person: 0.6 m}: another person of a crowd is no fragment, a still-alive person parent counts only within 0.6 m and never by bearing.
 - `tracking.iouMatch`, `tracking.groundGateLateralM`, `tracking.groundGateDistanceFrac` (required), `tracking.panMatchMinShift`
   (optional, 0.0) -- `match` (passed in as `trk`).
 - `coast.enabled`, `seconds`, `vehicleSeconds`, `histSeconds`, `minPoints`, `minSpanSeconds`, `maxSpeedMps`, `maxRangeM`,

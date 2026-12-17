@@ -205,6 +205,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         )  # a near-pass mover is said again when its steps dropped by this much ...
         self.mo_again_gap = float(mo.get("againGapS", 1.5))  # ... since its last phrase, at least this long ago
         self.cut_cfg = mo.get("cut") or {}
+        self.robust_cfg = mo.get("robust") or {}  # v26.5.11: ``motion.robust.againS`` (``_robust_again``)
         self.ahead_cfg = mo.get("ahead") or {}
         self.mover_state: dict[
             int, dict[str, Any]
@@ -216,17 +217,33 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
 
     # -- predictive speech (v26.2.11) --------------------------------------
 
+    def _spoken(self, it: Item) -> Item:
+        """v26.5.11: the item as it is SPOKEN now: a mover with an established robust approach is said at its fitted distance (``Item.robust_m``,
+        the one its role was judged on), not at the contact-row distance that jumps by +-4 m. Beeps / finals keep their inputs."""
+        if it.robust != "approach" or it.robust_m is None or it.steps is None or it.steps <= 0 or it.distance_m <= 1e-6:
+            return it
+        return replace(it, distance_m=it.robust_m, steps=it.robust_m * it.steps / it.distance_m)
+
     def _view(self, it: Item, dt: float) -> Item | None:
         """The item as it is ``dt`` seconds from now: we walk ``ego_u`` m/s straight ahead, a static-like item stays, a mover with a trusted
         world track keeps its velocity (``pred_v``). None = passed (forward < ``passedM``)."""
+        rob = it.robust == "approach" and it.robust_m is not None and it.closing is not None
+        if rob:
+            # v26.5.11 (review 5, "in 10" for a person 18 steps away): the fitted distance advanced by the robust closing speed (ours
+            # included), through the same cap, passed test and clock rules as every phrase
+            it = self._spoken(it)
         u = self.ego_u or 0.0
-        if (
+        if rob:
+            u = max(float(it.closing or 0.0), 0.0)
+        elif (
             self.pred_meas_floor > 0 and self.ego_meas is not None
         ):  # v26.2.12 (review 9, 23.51 s): the speed the items really close at
             u = min(u, max(self.ego_meas, self.pred_meas_floor * u))
-        vf, vr = it.pred_v if it.pred_v is not None else (0.0, 0.0)
+        vf, vr = it.pred_v if (it.pred_v is not None and not rob) else (0.0, 0.0)
         f0 = it.distance_m
         f, r = f0 + (vf - u) * dt, it.lateral_m + vr * dt
+        if rob and self.pred_max_adv > 0:
+            f = max(f, f0 - self.pred_max_adv)  # (a noisy robust closing is judged on the capped advance)
         if f < self.pred_passed:
             return None  # passed by the end of the phrase (judged on the uncapped advance)
         if self.pred_max_adv > 0 and f0 - f > self.pred_max_adv:
@@ -437,6 +454,8 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         if not self.silent_on:
             return False
         if it.group == "moving":
+            if it.robust == "recede":
+                return True  # v26.5.11 (review 5, 137.2 s): measured moving away (``motion.robust``): silent whatever its lateral or origin
             if not sl.get("movers", True) or it.collision or it.near_pass:
                 return False
             if abs(it.lateral_m) <= self.lane_half + float(sl.get("moverLateralMarginM", 0.7)):
@@ -460,7 +479,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         position at ``t + dt_i`` (an item passed by then is dropped). ``wrap(text)`` adds the phrase template. Without prediction (off, our
         speed unknown) the first text."""
         wrap = wrap or (lambda t: t)
-        parts = build(lambda it: self._voice(it))
+        parts = build(lambda it: self._voice(None if it is None else self._spoken(it)))
         text = wrap(", ".join(t for _, t in parts)) if parts else None
         if not self.pred_on or self.ego_u is None or text is None:
             return text, None
@@ -647,6 +666,9 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         reann |= {
             i.track_id for i in danger if self._closing_again(t, i, tracks[i.track_id])
         }  # v26.2.14: a mover passing close, said again as it closes
+        reann |= {
+            i.track_id for i in danger if self._robust_again(t, i, tracks[i.track_id])
+        }  # v26.5.11: an approach measured after an old phrase for the same remembered object
         pend_d = [
             i
             for i in danger

@@ -130,6 +130,9 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.own_closing": ("motion",),
     "Item.near_pass": ("motion",),
     "Item.from_side": ("motion",),
+    "Item.robust": ("motion",),
+    "Item.robust_m": ("motion",),
+    "Item.robust_lat": ("motion",),
     "Track.id": ("tracking",),
     "Track.group": ("tracking",),
     "Track.class_name": ("tracking",),
@@ -333,6 +336,14 @@ class Item:
     near_pass: bool = False
     # ... "right" / "left": it comes across our path from that side (own lateral speed >= ``motion.sideMps``)
     from_side: str = ""
+    # (v26.5.11) the robust verdict of ``motion.robust`` over the whole history of the object:
+    # "approach" | "recede" | "" (none / off)
+    robust: str = ""
+    # ... and the distance (m) of the robust fit now: steady against the jumps of ``distance_m`` (None without a
+    # verdict)
+    robust_m: float | None = None
+    # ... and the median lateral (m) of its window: steady against the lateral noise of single frames
+    robust_lat: float | None = None
 
     def __post_init__(self) -> None:
         if self.clock_q is None:

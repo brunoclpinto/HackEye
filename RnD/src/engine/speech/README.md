@@ -140,3 +140,9 @@ All four are phone-only in the shipped config (forced on for GoPro they change t
 - **`blocked.mobile.freeWaitFirstS`** (answer F; negative = off): a blockage whose blocker's phrase was taken (`blockedTake`) is said that long after first sight with the free direction of that moment (the first free ray can be the lone one on the wrong side), no longer at the take frame (`_free_ready` in `pipeline/stages.py`).
 - **`speech.noCut.mergeS` / `stretchSteps`** (answer I): `open_feature` = the last feature phrase said; `_merge_into_feature` lets a pending danger (not a final, near pass or fast mover) that stands within `stretchSteps` of it along our walk and comes due while it is being spoken (or within `mergeS`) join it: the SAME event, its text continued (`ev["merged"]`), the danger's numbers viewed at the moment its words are spoken. Features / thin notices due in the same frame are said after, as their own phrase. Not causal: the event time is the feature's, the text was completed later (offline analysis; a live port must append to the utterance).
 - **`speech.away.neverWarned`** false (answer G): the never-warned "moved away" phrases are allowed again; `minGapS` and `passedMps` stay.
+
+## v26.5.11 (review 5, W1)
+
+- `_silent` (policy): an `Item.robust == "recede"` mover is silent whatever its lateral or course (the people-branch role is already none).
+- `motion.cut.warnedS` (6 s, with `speech.away.warnedGate`, phone only): `motion_speech` skips "person cutting in front" for an object (`away_warned_t`, `Track.said`, so re-linked fragments too) that had a danger phrase or collision beeps within `warnedS` (`MoversMixin._cut_warned`).
+- `MoversMixin._robust_again` (`motion.robust.againS`, 8 s): a person with an established robust approach whose last phrase (track or remembered object) is older than `againS` is said again, once (in a crowd the memory object of a re-linked person carries an old phrase for another person).

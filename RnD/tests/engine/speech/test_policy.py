@@ -179,6 +179,7 @@ ATTRS = [
     "reann_on",
     "reann_quarters",
     "reann_steps",
+    "robust_cfg",
     "samewall_m",
     "samewall_on",
     "samewall_quarters",

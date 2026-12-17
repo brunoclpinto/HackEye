@@ -13,6 +13,7 @@ One entry per version: what prompted it (usually the user's review in the Lab), 
 - **Branches:** one branch per milestone; after it is squash-merged into `main`, the branch is deleted locally and remotely.
 - **Project prefixes** (user rule, 2026-12-08): branches and new model files carry the project's prefix: **HKA** HackEye Apple (iOS app, `Apple/`), **HKD** HackEye Android, **HKL** HackEye Lab (`RnD/`), **HKM** HackEye-Models (training), **HKML** the Models Lab (HackEye-Models `lab/`). Branch = `<prefix><YY>.<major>` (this milestone: `HKL26.5`, renamed from `v26.5`). Model file = `<Model>-<prefix><version>[-<classes>][-<train res>]`, the prefix and version of the project that trained it (`Student-HKM26.6.0-48-736.pt`). Earlier branches (`v26.x`, `HK26.1`, `lab26.1`) and released files (`*-HackEye26.x*`) keep their names; version strings (`RnD/VERSION`) are unchanged.
 - **Closed on merge** (user rule, 2026-12-08): once a milestone is merged into `main`, its versions are **closed**. Nothing is changed on them any more: no commits on that branch, no edits to their plans or DECISIONS entries except a pointer forward. Follow-ups, fixes and reopened issues go into a new version on the current milestone branch.
+- **GPU alongside gaming** (user rule, 2026-12-17: "the gpu should have enough space and power to handle both at the same time"): Lab analysis / collision runs, E2E and GPU tests run on the GPU even while steam-headless is up or the user is gaming; check `nvidia-smi` VRAM first; ask before training-scale jobs. Replaces the 2026-11-30 hold-while-gaming practice.
 - **Clean up when done** (user rule, 2026-12-08): before a task or a worker is reported done, everything it started is stopped and removed: background shells and wait loops, one-off containers, the staging Lab (`tools/staging.sh down`), the Playwright image, scratch processes. **`tools/leftovers.sh` must exit 0** (`--kill` stops leftover shells and one-off containers; the Lab, the Models Lab and the auto-analysis cron are expected). Workers run it before their report, and Opus runs it on each worker's return and at the end of a delivery. Never wait with `until ! pgrep -f "<cmd>"`: the loop matches its own command line and never ends (three such loops ran for 15 h on 2026-12-08); wait for the background task's own notification instead.
 - **Less is more:** context first, then only potential dangers. Every addition to speech must earn its place.
 - **Planning first:** features and changes are planned and approved before being built. Plans are kept in [`plans/`](plans/) (from v26.1.7 on).
@@ -2489,3 +2490,26 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 4. Walls first seen at 1-2 m now say "in 1 step" in places (predicted advance).
 5. Review 2's 67.5 pole phrase is now inside the crosswalk phrase (the user's answer I).
 
+## v26.5.11 — review 5: approaching movers from 20 steps, receding silence, warned cuts; Refined checkbox moved (plan [`plans/v26.5.11.md`](plans/v26.5.11.md); results [`…-W1-results.md`](plans/v26.5.11-W1-results.md); 2026-12-17)
+
+**Input.** Review 5 on 0014 (Lab v26.5.10, run e7e456d28792 c1; 44 annotations to 239.5 s: 41 ✓ incl. auto, 2 ✗, 1 remove; fixture `iphone0014_review5`, windows 0-32 / 50-97 / 130-146 / 225-241 s) + the Notes of 2026-12-17 (items 1-4). Items 3 (calibration) and 4 (surfaces from traffic) are v26.5.12 / v26.5.13.
+
+**Answers (user, 2026-12-17).** 20 steps for approaching movers only (standing / crossing far / receding keep 10); silence any mover moving away, wherever it came from; gender Male / Female / Not set (v26.5.12); traffic-inferred surfaces override unsure segmentation only (v26.5.13). GPU work runs alongside gaming ("How we work").
+
+**Analysis.** 137.2 cyclist: receding from first sight at 3 m, spoken through the people branch ("whatever their direction"). 239 person: the same person seen from ~234.5 s at ~18 m through image tracks that churn every 0.5-1 s in a crowd, contact-row distance jumping ±4 m, closing unmeasured until 238.35 s; first phrase 238.51 "in 6", beeps 4→2, then "cutting in front" with no check of the earlier warning.
+
+**What** (phone only: `motion.robust`, `tracking.relink`, `speech.away.warnedGate` "mobile"):
+- Robust approach (`motion/approach.py` `RobustMover`): Theil-Sen closing over 1.5 s of a track's samples (fragments inherit them; jumps are outliers, not resets), looming cross-check, 3 keyframes. `person` re-links (`aliveM` 0.6 m).
+- Approaching persons are a danger up to `roles.approachDangerSteps` 20 when the predicted lateral at the meeting is within `roles.approachLateralM` 1.8 m (2.75 brought back review 3's 180.18 ✗); the step test and the spoken number use the fitted distance (`robust_m`), predicted to the moment it is spoken. 239 person: one phrase at 235.68 "person at 12:30 in 16" (was 238.51 "in 6").
+- Receding (person / rider, closing ≤ −max(0.3, σ) for 0.8 s): no phrase, no beeps; re-armed when the closing turns positive (turned back / stopped in the path). 137.2 silent; O54 closed.
+- `motion.cut.warnedS` 6: no "cutting in front" for an object (incl. re-linked fragments) warned within 6 s. 239.51 gone.
+- Lab: the "Refined" checkbox sits in its own bar below the world-map info / status lines, out of text selection (Notes item 1).
+- `tools/check.sh` diffs against the upstream branch (the v26.2 base is gone and main is a squash).
+
+**Gate.** Equivalence corpus: 0 drift in 199 pipeline cases (GoPro unchanged), re-captured for the new keys. Review 5: 30 / 31 replayable ✓ (238.51 replaced by the earlier phrase); review 4 17 / 17; reviews 1-3 unchanged. `speech_audit` 0014: speech 113 → 124 (real 63 → 70, beside 2 → 7, wrong 2 → 2 with one new), beeps 259 → 261; mover phrases in 222-239 s: 1 → 1.
+
+**Known / possible issues**
+1. 142 s: the person the user pointed at (2853, 13.9 m) is never measured approaching (distance 14 ↔ 27 m); 142.01 "person approaching at 12:15 in 10" is for the persons just behind him (O59).
+2. Early approach phrases the audit calls "beside" (5) and one wrong (161.2) (O56).
+3. A false "recede" on a noisy far person silences it while it lasts (140.01 s, O57).
+4. The 144.0 soft obstacle beep (review 5 ✓) is lost inside the 142.01 phrase (O58).
