@@ -53,6 +53,8 @@ DISTANCE_SOURCES = ("ground", "depth")
 OBJECT_DISTANCES = ("depth", "ground-contact", "ground+depth")
 CAMERA_SIDES = ("left", "center", "right")
 ORIENTATIONS = ("landscape", "portrait")
+SEXES = ("male", "female", "unset")  # v26.5.12 (null = not chosen: the header / default shows through)
+STEP_SIZES = ("short", "medium", "long")
 
 
 def _location(body: dict[str, Any], config: dict[str, Any]) -> Any:
@@ -73,6 +75,16 @@ def _choice(body: dict[str, Any], key: str, options: tuple[str, ...], default: s
     if v not in options:
         raise HTTPException(422, f"{key} must be one of {list(options)}")
     return v  # type: ignore[no-any-return]  # lab flat modules are untyped (Any)
+
+
+def _opt_choice(body: dict[str, Any], key: str, options: tuple[str, ...]) -> Any:
+    """null / "" = not chosen (None); otherwise one of ``options``."""
+    v = body.get(key)
+    if v is None or v == "":
+        return None
+    if v not in options:
+        raise HTTPException(422, f"{key} must be null or one of {list(options)}")
+    return v
 
 
 def _bool(body: dict[str, Any], key: str, default: bool) -> bool:
@@ -97,6 +109,8 @@ def _validated_settings(body: dict[str, Any], config: dict[str, Any]) -> dict[st
         "projection": _choice(body, "projection", PROJECTIONS, "auto"),
         "distanceSource": _choice(body, "distanceSource", DISTANCE_SOURCES, "depth"),
         "userHeightM": _opt_number(body, "userHeightM", 1.0, 2.3),
+        "sex": _opt_choice(body, "sex", SEXES),
+        "stepSize": _opt_choice(body, "stepSize", STEP_SIZES),
         "cameraLocation": _location(body, config),
         "cameraSide": _choice(body, "cameraSide", CAMERA_SIDES, "center"),
         "orientation": _choice(body, "orientation", ORIENTATIONS, "landscape"),
@@ -124,6 +138,8 @@ def _settings_response(rec_id: str) -> dict[str, Any]:
         camera_side=stored["cameraSide"],
         object_distance=stored["objectDistance"],
         use_horizon=stored["useHorizon"],
+        sex=stored.get("sex"),
+        step_size=stored.get("stepSize"),
     )
     resolved = {
         "hfovDeg": rs.hfov_deg,
@@ -132,6 +148,9 @@ def _settings_response(rec_id: str) -> dict[str, Any]:
         "stepLengthM": rs.step_length_m,  # null = auto
         "horizon": rs.horizon_default,
         "userHeightM": rs.user_height_m,
+        "sex": rs.sex,  # v26.5.12: "unset" when not chosen
+        "stepSize": rs.step_size,
+        "stepRatio": rs.step_ratio,
         "cameraLocation": rs.camera_location,
         "cameraSide": rs.camera_side,
         "lateralOffsetM": rs.lateral_offset_m,

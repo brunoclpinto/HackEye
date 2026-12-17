@@ -21,5 +21,5 @@
   "bands": [0, 5, 10, 15, 20],
   "segmentS": 10,
   "stepS": 5,
-  "gait": {"segmentS": 20, "bandHz": [1.2, 2.6], "peakRatio": 3.0, "stepPerHeight": 0.46, "okRatio": [0.75, 1.25]}
+  "gait": {"segmentS": 20, "bandHz": [1.2, 2.6], "peakRatio": 3.0, "okRatio": [0.75, 1.25]}
 }

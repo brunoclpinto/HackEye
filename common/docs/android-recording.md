@@ -67,7 +67,7 @@ UTF-8, **one JSON object per line**, appended while recording (so a crash keeps 
             "os": "Android 15", "sdk": 35, "app": "HackEye 1.0 (1)"},
  "start": {"hostT": 123456.789, "utc": "2026-12-07T10:15:00.123Z"},
  "clocks": {"videoPts": "host", "sensors": "host", "depth": "host", "cameraIs": "realtime", "checkedOnDevice": true},
- "mount": {"location": "chest", "side": "center", "userHeightM": 1.78, "notes": ""},
+ "mount": {"location": "chest", "side": "center", "userHeightM": 1.78, "sex": null, "stepSize": null, "notes": ""},
  "display": {"naturalOrientation": "portrait", "startRotation": 0},
  "camera": {"id": "0", "physicalId": "2", "facing": "back", "lens": "wide",
             "timestampSource": "realtime", "formatW": 1920, "formatH": 1080, "fieldOfViewDeg": 77.0,
@@ -101,6 +101,8 @@ UTF-8, **one JSON object per line**, appended while recording (so a crash keeps 
 - `camera.distortion.corrected` is true when the output is already distortion-corrected (`DISTORTION_CORRECTION_MODE` FAST or HIGH_QUALITY, which most main cameras do for the preview and video streams): then `coeffs` are informational. If it is false, the Lab will need the coefficients: write `LENS_DISTORTION` as it is (`[kappa_1 .. kappa_5]`, Brown-Conrady: `kappa_1..3` radial, `kappa_4, kappa_5` tangential, in normalised coordinates).
 - **`segment`** (only when you split a session at orientation changes, like the iOS app): `"segment": {"session": "<first part's name>", "part": 2, "previous": "<previous part's name>"}`. Parts are complete recordings sharing the host clock.
 - `mount.userHeightM` is the user's height in metres (the Lab derives the camera height from it).
+- `mount.sex` (v26.5.12) is `"male"`, `"female"` or `null` (not set: averaged body ratios) and `mount.stepSize` is `"short"`, `"medium"`, `"long"` or `null` (= medium). They are the only calibration answers beyond the height (the user does not measure anything): gender picks the body proportions, step size scales the step-length prior (about x0.90 / 1.00 / 1.11). A step length measured from GPS still overrides the prior. Any other value is read as `null`.
+- `mount.location` is one of `waist`, `chest`, `eye`, `head`, `hand` (v26.5.12; `hand` = phone held in the hand).
 - **v1 iPhone-only keys you do not need:** `camera.deviceType`, `motion`, `lidar`, `clocks.motion`.
 
 ### 4.2 `frame`: one line per video frame written to the file
@@ -234,7 +236,7 @@ The Lab turns the device frame into its camera channels (up, right, back) with t
 | `gps` | Path-length scale check of the reference; walk map. |
 | `frame` exposure / ISO | Motion-blur and low-light flags. |
 | `depth` | Measured metric depth for 0-5 m: scores the models' near range, checks the reference's scale on the ground, becomes near-range training labels. |
-| `mount.userHeightM`, `location`, `side` | Body-based calibration (camera height from user height and mount). |
+| `mount.userHeightM`, `sex`, `stepSize`, `location`, `side` | Body-based calibration (camera height and step length from the user's height, gender and step size, and the mount). |
 
 ## 8. Android app implementation notes
 

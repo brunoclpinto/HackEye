@@ -122,6 +122,8 @@ def collision_pass(
         camera_side=side,
         object_distance=stored["objectDistance"],
         use_horizon=stored["useHorizon"],
+        sex=stored.get("sex"),
+        step_size=stored.get("stepSize"),
     )
     window = None
     gwin = doc.get("gridWindow")

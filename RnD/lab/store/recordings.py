@@ -271,9 +271,9 @@ def _hfov_from_header(header: dict[str, Any], width: int, height: int) -> float 
 
 
 def header_defaults(header: dict[str, Any] | None, width: int, height: int, source: str) -> dict[str, Any]:
-    """The settings a recording's header fixes (rule 3 and the mount): cameraLocation / cameraSide / userHeightM
-    from ``mount``, hfovDeg + projection from the lens (an iPhone is rectilinear), orientation portrait for a
-    native portrait file. Only keys the header really gives; {} without a header."""
+    """The settings a recording's header fixes (rule 3 and the mount): cameraLocation / cameraSide / userHeightM /
+    sex / stepSize from ``mount``, hfovDeg + projection from the lens (an iPhone is rectilinear), orientation portrait
+    for a native portrait file. Only keys the header really gives; {} without a header."""
     out: dict[str, Any] = {}
     if height > width:
         out["orientation"] = "portrait"
@@ -289,6 +289,13 @@ def header_defaults(header: dict[str, Any] | None, width: int, height: int, sour
     uh = mount.get("userHeightM")
     if isinstance(uh, (int, float)) and not isinstance(uh, bool) and 1.0 <= uh <= 2.3:
         out["userHeightM"] = float(uh)
+    # v26.5.12: the two plain-language answers of the user (null / unknown = not given: the averaged ratios)
+    sex = str(mount.get("sex") or "").lower()
+    if sex in ("male", "female"):
+        out["sex"] = sex
+    size = str(mount.get("stepSize") or "").lower()
+    if size in ("short", "medium", "long"):
+        out["stepSize"] = size
     hfov = _hfov_from_header(header, width, height)
     if hfov is not None and 10 < hfov < 180:
         out["hfovDeg"] = hfov
@@ -598,7 +605,14 @@ def _legacy_header_hfov(rec_id: str) -> float | None:
 
 
 # a stored value that means "not chosen": the header default shows through (v26.5.0)
-_UNSET = {"hfovDeg": None, "userHeightM": None, "cameraLocation": None, "projection": "auto"}
+_UNSET = {
+    "hfovDeg": None,
+    "userHeightM": None,
+    "cameraLocation": None,
+    "projection": "auto",
+    "sex": None,
+    "stepSize": None,
+}
 
 
 def get_settings(rec_id: str, default_mount: str) -> dict[str, Any]:
@@ -619,6 +633,8 @@ def get_settings(rec_id: str, default_mount: str) -> dict[str, Any]:
         "projection": "auto",
         "distanceSource": "depth",
         "userHeightM": None,
+        "sex": None,  # v26.5.12: "male" | "female" | None (= not set: averaged ratios)
+        "stepSize": None,  # v26.5.12: "short" | "medium" | "long" | None (= medium)
         "cameraLocation": location,
         "cameraSide": hints.get("cameraSide", "center"),
         "orientation": "landscape",

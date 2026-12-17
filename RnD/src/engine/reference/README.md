@@ -51,4 +51,4 @@ direction, y to its left, heading counter-clockwise from +x.
 Passed in by the caller from `reference.json` (see the file; `pointStride` is the one key beyond the plan: the pixel stride of the
 points used for the plane fit and the hindsight map, on the half-resolution working grid).
 
-`gait` (v26.4.1): `segmentS` 20, `bandHz` [1.2, 2.6], `peakRatio` 3.0, `stepPerHeight` 0.46 (good-GPS corpus 0.44–0.47), `okRatio` [0.75, 1.25] (0.8–1.2 flagged the slow walks Chest-0004/0005).
+`gait` (v26.4.1): `segmentS` 20, `bandHz` [1.2, 2.6], `peakRatio` 3.0, no `stepPerHeight` since v26.5.12 (the expected step per metre is the body model's `stepRatio` x step-size factor of the run, `resolved.stepRatio`; 0.415 without it; the good-GPS corpus of the one user was 0.44–0.47), `okRatio` [0.75, 1.25] (0.8–1.2 flagged the slow walks Chest-0004/0005).

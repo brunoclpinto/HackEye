@@ -233,6 +233,7 @@ from engine.core.settings import (  # noqa: F401
     CollisionSettings,
     resolve_projection,
     resolve_settings,
+    step_ratio,
 )
 from engine.core.groundgeom import (  # noqa: F401
     FrameGeo as _FrameGeo,

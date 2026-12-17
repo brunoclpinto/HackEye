@@ -457,7 +457,15 @@ def build_reference(
         "refVsGyro": None,
     }
     pose_doc["gait"] = gait_metrics(
-        req["recording"], start, end, path_m, float(t_rel[-1]), resolved.get("userHeightM"), cam_h, cfg
+        req["recording"],
+        start,
+        end,
+        path_m,
+        float(t_rel[-1]),
+        resolved.get("userHeightM"),
+        cam_h,
+        cfg,
+        resolved.get("stepRatio"),
     )
     seg, step = float(cfg["segmentS"]), float(cfg["stepS"])
     frames_hz = (hazards or {}).get("frames") or []
@@ -580,6 +588,7 @@ def gait_metrics(
     user_height_m: float | None,
     camera_height_m: float,
     cfg: dict[str, Any],
+    step_per_height: float | None = None,
 ) -> dict[str, Any]:
     """``metrics.pose.gait`` of a reference path (v26.4.1): the accelerometer cadence of the recording over
     ``[start, end]`` against the step the path implies. ``{"ok": None, "reason": ...}`` without telemetry / walking."""
@@ -587,7 +596,9 @@ def gait_metrics(
         sensors = recordings.sensors_for(rec_id)
     except Exception as exc:  # a recording without readable telemetry only loses the check
         return {"ok": None, "reason": f"telemetry unreadable: {exc!r}"}
-    return gait_from_sensors(sensors, start, end, path_m, duration_s, user_height_m, camera_height_m, cfg)
+    return gait_from_sensors(
+        sensors, start, end, path_m, duration_s, user_height_m, camera_height_m, cfg, step_per_height
+    )
 
 
 def gait_from_sensors(
@@ -599,6 +610,7 @@ def gait_from_sensors(
     user_height_m: float | None,
     camera_height_m: float,
     cfg: dict[str, Any],
+    step_per_height: float | None = None,
 ) -> dict[str, Any]:
     """`gait_metrics` on telemetry already in hand (``accl`` / ``accl_t`` on the recording's time line)."""
     g = cfg["gait"]
@@ -608,12 +620,16 @@ def gait_from_sensors(
     sel = (t >= start) & (t <= end)
     accl = np.asarray(sensors["accl"], dtype=np.float64)[sel]
     hz, share = ref.cadence(accl, t[sel], float(g["segmentS"]), g["bandHz"], float(g["peakRatio"]))
-    if user_height_m is None:
+    if user_height_m is None or step_per_height is None:
         import collision  # flat module, imported lazily like the stage's other flat modules
 
-        user_height_m = float(collision.load_config()["body"]["defaultUserHeightM"])
+        body_cfg = collision.load_config()
+        if user_height_m is None:
+            user_height_m = float(body_cfg["body"]["defaultUserHeightM"])
+        if step_per_height is None:  # v26.5.12: the body model's step ratio (not set + medium), not a second constant
+            step_per_height = collision.step_ratio(body_cfg)
     return ref.gait_check(
-        path_m, duration_s, hz, share, float(user_height_m), float(g["stepPerHeight"]), g["okRatio"], camera_height_m
+        path_m, duration_s, hz, share, float(user_height_m), float(step_per_height), g["okRatio"], camera_height_m
     )
 
 

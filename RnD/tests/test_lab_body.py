@@ -84,3 +84,48 @@ def test_collision_pass_receives_body_settings(fake, monkeypatch):
     monkeypatch.setattr(collision, "run_collision", lambda *a, **k: ({"settings": {}}, {"events": []}))
     analysis.collision_pass("0123456789ab")
     assert (seen["user_height_m"], seen["camera_location"], seen["camera_side"]) == (1.7, "eye", "left")
+
+
+# --- v26.5.12: gender + step size ---------------------------------------------------------------------------------
+
+
+def test_sex_and_step_size_round_trip_and_resolve(fake):
+    c = TestClient(server.app)
+    got = c.get(URL).json()
+    assert (got["sex"], got["stepSize"]) == (None, None)
+    base = {"userHeightM": 1.78, "cameraLocation": "chest"}
+    r0 = c.put(URL, json=base).json()["resolved"]
+    assert (r0["sex"], r0["stepSize"]) == ("unset", "medium")
+    assert r0["stepRatio"] == pytest.approx(0.415) and r0["stepLengthM"] == pytest.approx(0.7387, abs=1e-3)
+    put = c.put(URL, json={**base, "sex": "female", "stepSize": "long"}).json()
+    assert (put["sex"], put["stepSize"]) == ("female", "long")
+    r = put["resolved"]
+    assert (r["sex"], r["stepSize"]) == ("female", "long")
+    assert r["stepRatio"] == pytest.approx(0.413 * 1.11, abs=1e-3)
+    assert r["stepLengthM"] == pytest.approx(0.413 * 1.11 * 1.78, abs=1e-3)
+    assert r["cameraHeightM"] == pytest.approx(0.712 * 1.78, abs=1e-3)
+    # explicit "unset" / "medium" are kept (a header value must not show through again); null is "not chosen"
+    again = c.put(URL, json={**base, "sex": "unset", "stepSize": "medium"}).json()
+    assert (again["sex"], again["stepSize"]) == ("unset", "medium")
+    assert c.put(URL, json={}).json()["sex"] is None
+
+
+@pytest.mark.parametrize("body", [{"sex": "other"}, {"sex": 1}, {"stepSize": "huge"}, {"stepSize": "Medium"}])
+def test_sex_and_step_size_validation(fake, body):
+    assert TestClient(server.app).put(URL, json=body).status_code == 422
+
+
+def test_hand_location_is_accepted(fake):
+    r = TestClient(server.app).put(URL, json={"userHeightM": 1.78, "cameraLocation": "hand"}).json()["resolved"]
+    assert r["cameraHeightM"] == pytest.approx(0.65 * 1.78, abs=1e-3) and r["horizon"] == pytest.approx(0.5)
+
+
+def test_header_defaults_read_mount_sex_and_step_size():
+    from lab.store import recordings as store
+
+    hd = store.header_defaults({"mount": {"location": "hand", "side": "center", "userHeightM": 1.7,
+                                          "sex": "Female", "stepSize": "short"}}, 1920, 1080, "iphone")
+    assert (hd["sex"], hd["stepSize"], hd["cameraLocation"], hd["userHeightM"]) == ("female", "short", "hand", 1.7)
+    for mount in ({}, {"sex": None, "stepSize": None}, {"sex": "other", "stepSize": "x"}, {"sex": "unset"}):
+        hd = store.header_defaults({"mount": mount}, 1920, 1080, "iphone")
+        assert "sex" not in hd and "stepSize" not in hd

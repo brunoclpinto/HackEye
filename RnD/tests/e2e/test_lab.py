@@ -1064,7 +1064,7 @@ def test_body_settings_controls_persist_and_hint(page):
         page.fill("#userHeightInput", "1.78")
         page.select_option("#locSel", "chest")
         page.select_option("#sideSel", "center")
-        page.wait_for_function("() => document.querySelector('#camHeightInput').placeholder.startsWith('auto 1.28')")
+        page.wait_for_function("() => document.querySelector('#bodyHint').textContent.startsWith('Camera 1.28')")
         assert not page.is_visible("#mountSel")
         saved = api(f"/api/recordings/{SHORT_REC}/settings")
         assert (saved["userHeightM"], saved["cameraLocation"], saved["cameraSide"]) == (1.78, "chest", "center")
@@ -1072,7 +1072,7 @@ def test_body_settings_controls_persist_and_hint(page):
         page.reload()
         page.wait_for_function("() => document.querySelector('#locSel').value === 'chest'")
         assert page.input_value("#userHeightInput") == "1.78"
-        assert "1.28" in page.get_attribute("#camHeightInput", "placeholder")
+        assert "1.28" in page.text_content("#bodyHint")
     finally:
         api(f"/api/recordings/{SHORT_REC}/settings", "PUT",
             {k: before[k] for k in ("mount", "hfovDeg", "cameraHeightM", "stepLengthM", "projection", "distanceSource",

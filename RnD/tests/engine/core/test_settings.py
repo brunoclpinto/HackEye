@@ -28,7 +28,12 @@ _BASE: dict[str, Any] = {
     "step_length_user": False,
     "lens": None,
     "camera_height_mobile_m": None,
+    "sex": None,
+    "step_size": None,
+    "step_ratio": None,
 }
+
+_BODY: dict[str, Any] = {"sex": "unset", "step_size": "medium", "step_ratio": 0.415}  # body mode, v26.5.12
 
 _FIELDS = [
     "mount",
@@ -48,6 +53,9 @@ _FIELDS = [
     "step_length_user",
     "lens",
     "camera_height_mobile_m",
+    "sex",
+    "step_size",
+    "step_ratio",
 ]
 
 
@@ -198,6 +206,7 @@ def test_resolve_settings_body_mode_default_height() -> None:
         user_height_m=1.7,
         camera_location="chest",
         camera_side="center",
+        **_BODY,
         camera_height_mobile_m=0.79 * 1.7,
     )
 
@@ -225,6 +234,7 @@ def test_resolve_settings_body_mode_all_overrides() -> None:
         camera_location="eye",
         camera_side="left",
         lateral_offset_m=-0.07,
+        **_BODY,
         object_distance="ground-contact",
         use_horizon=False,
         step_length_user=True,
@@ -241,6 +251,7 @@ def test_resolve_settings_body_waist_right() -> None:
         user_height_m=1.6,
         camera_location="waist",
         camera_side="right",
+        **_BODY,
         lateral_offset_m=0.15,
     )
 
@@ -256,6 +267,7 @@ def test_resolve_settings_body_head_default_height() -> None:
         user_height_m=1.78,
         camera_location="head",
         camera_side="center",
+        **_BODY,
     )
 
 
@@ -287,6 +299,7 @@ def test_resolve_settings_unknown_location_and_side_edge() -> None:
         user_height_m=1.78,
         camera_location="chest",
         camera_side="center",
+        **_BODY,
         camera_height_mobile_m=0.79 * 1.78,
     )
 
@@ -363,8 +376,7 @@ def test_mobile_height_prior_only_for_a_mobile_rig_without_lidar() -> None:
     from engine.core.settings import mobile_height_prior, resolve_settings
 
     cfg = _real_config()
-    chest = cfg["body"]["cameraLocations"]["chest"]
-    assert "heightRatioMobile" in chest
+    chest = {"heightRatioMobile": cfg["body"]["sex"]["unset"]["heightRatioMobile"]["chest"]}
     s = resolve_settings(cfg, camera_location="chest", user_height_m=1.78)
     assert s.camera_height_m == pytest.approx(0.72 * 1.78)
     assert s.camera_height_mobile_m == pytest.approx(chest["heightRatioMobile"] * 1.78)
@@ -376,3 +388,58 @@ def test_mobile_height_prior_only_for_a_mobile_rig_without_lidar() -> None:
     assert typed.camera_height_mobile_m is None and mobile_height_prior(typed, True, False) is typed
     legacy = resolve_settings(cfg)  # no body mode
     assert legacy.camera_height_mobile_m is None and mobile_height_prior(legacy, True, False) is legacy
+
+
+# --- v26.5.12: gender + step size ---------------------------------------------------------------------------------
+
+
+def test_not_set_and_medium_reproduce_the_old_priors() -> None:
+    """v26.5.12: the averaged ratios with a medium step are exactly the v26.5.11 constants (0.72 / 0.415 / 0.79 x height)."""
+    from engine.core.settings import resolve_settings
+
+    cfg = _real_config()
+    for loc, ratio in (("waist", 0.58), ("chest", 0.72), ("eye", 0.94)):
+        s = resolve_settings(cfg, camera_location=loc, user_height_m=1.78)
+        assert s.camera_height_m == pytest.approx(ratio * 1.78)
+        assert s.step_length_m == pytest.approx(0.415 * 1.78) and s.step_ratio == pytest.approx(0.415)
+        assert (s.sex, s.step_size) == ("unset", "medium")
+    assert resolve_settings(cfg, camera_location="head", user_height_m=1.78).camera_height_m == pytest.approx(1.78 + 0.05)
+    assert resolve_settings(cfg, camera_location="chest", user_height_m=1.78).camera_height_mobile_m == pytest.approx(0.79 * 1.78)
+
+
+def test_step_size_scales_the_step_prior_and_sex_the_ratios() -> None:
+    from engine.core.settings import resolve_settings, step_ratio
+
+    cfg = _real_config()
+    kw = {"camera_location": "chest", "user_height_m": 1.78}
+    short = resolve_settings(cfg, step_size="short", **kw)
+    long_ = resolve_settings(cfg, step_size="long", **kw)
+    assert short.step_length_m == pytest.approx(0.415 * 0.90 * 1.78) and short.step_length_m < 0.67
+    assert long_.step_length_m == pytest.approx(0.415 * 1.11 * 1.78) and 0.81 < long_.step_length_m < 0.83
+    f = resolve_settings(cfg, sex="female", **kw)
+    m = resolve_settings(cfg, sex="male", **kw)
+    assert f.step_ratio == pytest.approx(0.413) and m.step_ratio == pytest.approx(0.415)
+    assert f.camera_height_m < 0.72 * 1.78 < m.camera_height_m  # chest: women's chest is lower relative to height
+    assert abs(f.camera_height_m - m.camera_height_m) < 0.06  # a few centimetres, not a different geometry
+    assert f.camera_height_mobile_m < m.camera_height_mobile_m
+    assert step_ratio(cfg, "female", "long") == pytest.approx(0.413 * 1.11)
+    assert (f.sex, short.step_size) == ("female", "short")
+
+
+def test_unknown_sex_or_step_size_falls_back_and_typed_values_still_win() -> None:
+    from engine.core.settings import resolve_settings
+
+    cfg = _real_config()
+    s = resolve_settings(cfg, camera_location="chest", user_height_m=1.78, sex="other", step_size="huge")
+    assert (s.sex, s.step_size) == ("unset", "medium")
+    t = resolve_settings(cfg, camera_location="chest", user_height_m=1.78, sex="male", step_size="long",
+                         camera_height_m=1.1, step_length_m=0.6)
+    assert t.camera_height_m == 1.1 and t.step_length_m == 0.6 and t.step_length_user
+    legacy = resolve_settings(cfg, sex="male")  # no body mode: sex / step size are not used
+    assert legacy.sex is None and legacy.step_ratio is None and legacy.step_length_m is None
+
+
+def test_every_body_location_has_a_ratio_for_every_sex() -> None:
+    cfg = _real_config()["body"]
+    for sex in cfg["sex"].values():
+        assert set(sex["heightRatio"]) == set(cfg["cameraLocations"])
