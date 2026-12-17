@@ -2513,3 +2513,5 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 2. Early approach phrases the audit calls "beside" (5) and one wrong (161.2) (O56).
 3. A false "recede" on a noisy far person silences it while it lasts (140.01 s, O57).
 4. The 144.0 soft obstacle beep (review 5 ✓) is lost inside the 142.01 phrase (O58).
+
+**Process lesson (bump).** The VERSION wipe does not reload the engine (imported once at Lab start, see the v26.4.8 "Lab gotcha"): the cron re-analysis right after this bump produced c1 with the v26.5.10 pipeline. Fixed by a Lab restart, collision re-runs (c2, label "v26.5.11") and deleting the stale c1. From now on the gate restarts `rnd-lab-1` right after the bump, before the cron re-analyses.

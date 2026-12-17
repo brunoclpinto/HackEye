@@ -136,13 +136,18 @@ def test_click_on_an_item_marker_reads_that_item(page):
     pick = None
     for a in range(int(rq["start"]), int(rq["end"]), 30):
         doc = api(f"/api/runs/{run}/hazards?from={a}&to={a + 30}")
-        for f in doc["frames"]:
-            if f["t"] < rq["start"] + 1.0:
+        frames = doc["frames"]
+        for k, f in enumerate(frames):
+            if f["t"] < rq["start"] + 1.0 or k + 1 >= len(frames):
                 continue                                           # v26.5.9: a seek onto the first frame draws no new frame (no status)
             hs = [h for h in f.get("hazards", []) if h.get("distanceM") is not None and h.get("lateralM") is not None]
+            nxt = {o.get("trackId"): o for o in frames[k + 1].get("hazards", []) if o.get("distanceM") is not None and o.get("lateralM") is not None}
             for h in hs:
                 if massive.search(h.get("className") or "") or not (3 < h["distanceM"] < 15 and abs(h["lateralM"]) < 6):
                     continue
+                o2 = nxt.get(h.get("trackId"))
+                if o2 is None or abs(o2["distanceM"] - h["distanceM"]) > 0.3 or abs(o2["lateralM"] - h["lateralM"]) > 0.3:
+                    continue                                       # v26.5.11: a flickering item (a curb seen on one frame only) may not be the drawn one
                 if any(o is not h and not massive.search(o.get("className") or "") and abs(o["distanceM"] - h["distanceM"]) < 1.5
                        and abs(o["lateralM"] - h["lateralM"]) < 1.5 for o in hs):
                     continue                                       # keep the nearest-marker rule out of the test
