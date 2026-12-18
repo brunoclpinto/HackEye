@@ -879,12 +879,11 @@ def setup(
     return s
 
 
-def _traffic_region(s: RunState, f: FrameState) -> Any:
+def _traffic_region(s: RunState, f: FrameState, sm: Any, lane_half: float) -> Any:
     """v26.5.13 (phone, ``worldmap.traffic``): the image's seed-box vote is unsure (the leading surface group holds less than
     ``surfaces.mapSurface.maxShare`` of the box's surface pixels, or the box has none) and the map (previous frame) holds
     traffic-inferred cells under the user's lane: the region takes that group (same mask / bounds, new label). Unchanged
     (the very same object) in every other case, and without an image region, so a GoPro run is untouched."""
-    sm = s.smap
     mcfg = s.config["surfaces"].get("mapSurface")
     if not mcfg or sm is None or sm.wm.fusion.tr is None or sm.classes is None or sm.wm.last_traffic is None:
         return f.region
@@ -896,7 +895,7 @@ def _traffic_region(s: RunState, f: FrameState) -> Any:
         sm.ob.fwd,
         sm.ob.right,
         s.ids,
-        float(s.lane_half),
+        float(lane_half),
         mcfg,
     )
     if grp is None or f.region.group == grp:
@@ -910,7 +909,8 @@ def surface_region(s: RunState, f: FrameState) -> None:
         return
     # 1. walking region (+ debounced surface)
     f.region = walking_region(f.grid, s.ids, s.config)
-    f.region = _traffic_region(s, f)  # v26.5.13: the traffic-inferred surface where the image seed vote is unsure
+    # v26.5.13: the traffic-inferred surface where the image seed vote is unsure
+    f.region = _traffic_region(s, f, s.smap, s.lane_half)
     f.group = None if f.region is None else f.region.group
     f.adopted = s.surface.update(f.t, f.group)
     if f.adopted is not None:

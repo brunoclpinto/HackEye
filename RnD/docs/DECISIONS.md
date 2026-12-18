@@ -2536,3 +2536,19 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 3. The Android spec describes the fields; Android code is not in this repo.
 
 **Process lesson (E2E settings).** A full E2E run left 0014's stored side on `center` (a test restored a value read after another test changed it): an offline pass then differed from the Lab's c2. The E2E session now snapshots both test recordings' settings and puts them back at the end (`tests/e2e/conftest.py`).
+
+## v26.5.13 — surfaces from observed traffic (plan [`plans/v26.5.13.md`](plans/v26.5.13.md); results [`…-W1-results.md`](plans/v26.5.13-W1-results.md); 2026-12-18)
+
+**Input.** Notes item 4 (2026-12-17): a continuous lane used only by people (+ bikes) is a sidewalk, even if detection is unsure; mostly bikes = bike lane; mostly cars = road; "be smart". Answer: the inferred surface overrides unsure segmentation only.
+
+**What.** A traffic layer in the world map (phone only) deposits moving world tracks; continuous, well-observed strips imply sidewalk / bike lane / road and replace unsure surface cells (rules in CONTRACTS §7.3n). Track places come from the map pose (the world-memory frame drifts tens of metres offline); no `trusted` requirement (crowded-street tracks rarely are). Lab "Traffic" layer + cell readout.
+
+**Safety guard (Opus gate).** W1 turned ~22k road-led cells on 0014 into sidewalk (people crossing). For a blind user calling a road a sidewalk is the dangerous error, so a road-group cell is never turned walkable (`keepGroup` "road"); an inferred road may still settle it.
+
+**Gate.** Equivalence 0 drift in 199 pipeline cases (re-captured for the new config key). W1: traffic off vs on gave identical event lists on 0019 (67) and 0014 (913): the change is on the map (0014: 467 / 5444 frames, mostly void / unknown → sidewalk), not in speech yet.
+
+**Known / possible issues**
+1. O50 (0014 60-66 s plaza = void) is not fixed: almost no traffic is observed in the first minute.
+2. The road strips on 0014 (433-714 s) are unverified against the video.
+3. The spoken-surface path never fired on these runs (no unit test).
+4. Offline map pass of 0014 135 s → ~195 s; online inference ~75 ms per second of video.

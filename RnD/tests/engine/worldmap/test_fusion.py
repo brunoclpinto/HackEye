@@ -33,6 +33,8 @@ SETTINGS: dict[str, Any] = {
 
 ATTRS_AFTER_INIT = sorted(
     [
+        "tr",  # v26.5.13: the traffic layer (None = off)
+        "last_traffic",  # v26.5.13
         "cfg",
         "cell",
         "n",

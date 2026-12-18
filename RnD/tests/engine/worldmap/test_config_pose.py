@@ -155,6 +155,7 @@ EXPECTED_CFG_KEYS = [
     "snapshot",
     "surfaceHiddenFactor",
     "tilt",
+    "traffic",
     "version",
     "voteCap",
     "weightFloor",
@@ -197,7 +198,7 @@ EXPECTED_FRAMES = [
     (0.421, 1.0, 0.29, None, -3.8, 1.25),
     (0.424, 1.0, 0.291, None, -6.5, 1.25),
 ]
-EXPECTED_FRAME_KEYS = ["dcorr", "depthScale", "ego", "horizon", "scale"]
+EXPECTED_FRAME_KEYS = ["dcorr", "depthScale", "ego", "horizon", "scale", "worldTracks"]
 EXPECTED_FDS = 0.292
 EXPECTED_SETTINGS = {
     "hfovDeg": 118.0,

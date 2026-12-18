@@ -720,6 +720,14 @@ On a **mobile rig** (the sensors carry `imu.host`, a pinhole lens: `s.mobile`) t
 - **Receding movers are silent (phone):** a person / rider measured receding gets no phrase and no beeps until its closing turns positive (turned back / stopped in the path).
 - **Warned cuts (phone):** no "cutting in front" for an object (incl. re-linked fragments) that had a danger phrase or collision beeps within `motion.cut.warnedS` 6 s.
 
+### 7.3n Surfaces from observed traffic  (`src/engine/worldmap/traffic.py`, `fusion.py`; `worldmap.json traffic`, `collision.json body.surfaces.mapSurface`; v26.5.13)
+
+- Phone only (`traffic.mode` "mobile"; GoPro maps get no traffic arrays, 0 drift). Seen, moving (>= 0.3 m/s) person / cyclist / vehicle world tracks with sigma <= 2 m are deposited at the map pose + their (fwd, right) metres, weight 1 if trusted else (0.5 / sigma)^2 (crowded-street tracks are rarely trusted).
+- Strips (>= 4 m long, continuous, >= 3 aligned travellers, >= 6 s) imply: sidewalk (people / cyclists, no vehicles majority), bike lane (>= 60 % cyclists), road (>= 60 % vehicles).
+- **Authority (user answer 2026-12-17):** the inferred surface replaces a cell's surface only where segmentation is unsure: top-class share < `maxShare` 0.6 (`strongMaxShare` 0.8 in a strip with >= 8 tracks), below the vote floor, `void ground`, or a split between walkable groups. Never an object / wall. **Safety (`keepGroup` "road"):** a road-group cell (road, crosswalk, rail, parking ...) is never turned walkable; only an inferred road may replace it. The pose alignment never reads inferred surfaces.
+- Output: `worldmap.npz` `traffic` (uint8: dominant family bits 0-1, strip << 2, replaced << 6) + `trafficTable` (15 x 5: people, bikes, vehicles, class id, seconds); `surface_at(..., inferred=True)` for walkway labels. Spoken region: the map surface under the lane replaces the image seed vote only when that vote is < 0.6 and >= 40 inferred cells ahead (0.5-3 m) agree (`mapSurface`).
+- Lab: world-map "Traffic" toggle (in the `wm-toggles` bar), `GET /api/runs/{id}/worldmap/traffic/{index}.png`, cell line "inferred: sidewalk (people 14, bikes 2)".
+
 ### 7.17 Device sensors  (`src/engine/egosignals/`, `lab/store/recordings.py` `sensors_for`, `collision.json` `ego.*` / `horizon`; v26.2.11)
 
 GPMF gyro / accel / GPS, heading, cadence, gravity (egosignals); the one-pose rule (memory). Moved to [`src/engine/egosignals/README.md`](../src/engine/egosignals/README.md); Moved to [`src/engine/memory/README.md`](../src/engine/memory/README.md).
