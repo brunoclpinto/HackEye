@@ -191,8 +191,10 @@ Chapters play back-to-back as one continuous timeline. Unreadable files are skip
   "stepLengthM": null,         // null = the prior step length (collision.json ego.priorStepLengthM, 0.70 m)
   "projection": "auto",        // lens model for bearings/clocks and the depth focal: auto | rectilinear | fisheye (auto = fisheye when HFOV >= 100°)
   "distanceSource": "depth",   // ground | depth (§7.3a); without depth.npz depth behaves as ground
-  "userHeightM": null,         // the user's full height; null = collision.json body.defaultUserHeightM (1.70)
-  "cameraLocation": null,      // waist | chest | eye | head (body.cameraLocations); null = the legacy `mount` preset
+  "userHeightM": null,         // the user's full height; null = collision.json body.defaultUserHeightM (1.78)
+  "sex": null,                 // v26.5.12: male | female | null (= not set: averaged ratios, body.defaultSex "unset")
+  "stepSize": null,            // v26.5.12: short | medium | long | null (= body.defaultStepSize "medium")
+  "cameraLocation": null,      // waist | chest | eye | head | hand (body.cameraLocations); null = the legacy `mount` preset
   "cameraSide": "center",      // left | center | right
   "orientation": "landscape",  // landscape | portrait (§5 Orientation)
   "objectDistance": "depth",    // v26.2.3: depth | ground-contact | ground+depth (§7.3b); default = collision.json distance.objectDistance
@@ -206,11 +208,11 @@ Chapters play back-to-back as one continuous timeline. Unreadable files are skip
   - `hfovDeg` null or a number in [10, 180)
   - `cameraHeightM` null or a number in [0.5, 2.5]
   - `stepLengthM` null or a number in [0.3, 2.0]
-  - `userHeightM` null or a number in [1.0, 2.3]; `cameraLocation` null or a key of `body.cameraLocations`; `cameraSide` one of `left | center | right` (missing = `center`); `orientation` one of `landscape | portrait` (missing = `landscape`)
+  - `userHeightM` null or a number in [1.0, 2.3]; `cameraLocation` null or a key of `body.cameraLocations`; `sex` null or `male | female | unset`; `stepSize` null or `short | medium | long` (v26.5.12); `cameraSide` one of `left | center | right` (missing = `center`); `orientation` one of `landscape | portrait` (missing = `landscape`)
   - `projection` one of `auto | rectilinear | fisheye` (missing = `auto`); `distanceSource` one of `ground | depth` (missing = `depth`); `objectDistance` one of `depth | ground-contact | ground+depth` (missing = the config default `depth`); `useHorizon` a JSON boolean (missing = the config default `true`; 422 otherwise)
 - **Body settings** (production asks the user once; camera, mounting height and angle are unknown): with a `cameraLocation`, camera height = `heightRatio × userHeightM + heightOffsetM` (waist 0.58, chest 0.72, eye 0.94, head 1.0 + 0.05 m), step length = `stepLengthRatio` (0.415) `× userHeightM`, horizon default from the location, and the side gives a lateral offset (`sideOffsetM`: 0.15 m waist/chest, 0.07 m eye/head; left −, right +). `cameraHeightM` / `stepLengthM` stay as explicit overrides. **v26.5.5 mobile prior:** `cameraLocations.chest.heightRatioMobile` 0.79 (LiDAR 1.41 m / 1.78 m) replaces `heightRatio` for a mobile rig (host IMU) WITHOUT LiDAR (`mobile_height_prior`; a LiDAR run keeps its measured height, GoPro and a typed `cameraHeightM` keep the legacy value; presets are priors only). Without a location the legacy `mount` preset applies (offset 0). The Lab saves these on change.
-- Step length is **never estimated from the footage**: steps are `distance / stepLength`, where the length is the stored
-  value or the prior (§7.7).
+- **v26.5.12 simple calibration:** the user answers only height, gender (Male / Female / Not set) and step size (Short / Medium / Long); the form has no camera-height or step-length fields (`cameraHeightM` / `stepLengthM` stay hidden API overrides, cleared with `PUT null`). Ratios per `body.sex[s]` (ANSUR II, `docs/research/body-ratios.md`): camera height = `sex[s].heightRatio[loc] × userHeightM + heightOffsetM` (unset = the averaged values above; chest male 0.728 / female 0.712; mobile chest prior 0.79 / 0.799 / 0.781; `hand` 0.65 = a phone held out to walk with, just above elbow height ≈ 0.63·H); step prior = `sex[s].stepRatio` (0.415 unset / male, 0.413 female) `× body.stepSize[z]` (×0.90 / 1.00 / 1.11) `× userHeightM`. Unset + medium = the v26.5.11 values (0 drift). Recording header `mount.sex` / `mount.stepSize` (iOS / Android spec) give the defaults. `resolved` gains `sex`, `stepSize`, `stepRatio`.
+- Step length: a step measured from GPS (>= 60 s of good moving GPS, `ego.stepLength`) replaces the prior; a typed `stepLengthM` still wins. Steps are `distance / stepLength` (§7.7).
 - The Lab saves the settings before starting an analysis and before every collision re-run, so the post-inference collision pass always uses the stored settings.
 
 ## 5. Analysis runs  (`lab/stages/`, `lab/jobs/`; flat `lab/analysis.py` is a forwarding facade)
@@ -821,7 +823,7 @@ Endpoints are plain `def` (threadpool). JSON responses are gzip-compressed (`min
 | `GET /api/recordings` | | `[Recording]` (§3) |
 | `POST /api/recordings/{id}/proxy` | | proxy status; starts a build if missing/error |
 | `GET` / `HEAD /media/{id}.mp4` | | the proxy file (Range requests); 404 if not ready |
-| `GET /api/recordings/{id}/settings` | | Settings (§4) + `"resolved": {"hfovDeg", "projection", "lens" (v26.5.1, only with a telemetry K, §7.3c), "cameraHeightM", "stepLengthM" (null = prior), "horizon", "userHeightM", "cameraLocation", "cameraSide", "lateralOffsetM", "objectDistance", "useHorizon"}` (from `collision.resolve_settings`) |
+| `GET /api/recordings/{id}/settings` | | Settings (§4) + `"resolved": {"hfovDeg", "projection", "lens" (v26.5.1, only with a telemetry K, §7.3c), "cameraHeightM", "stepLengthM" (null = prior), "horizon", "userHeightM", "sex", "stepSize", "stepRatio" (v26.5.12), "cameraLocation", "cameraSide", "lateralOffsetM", "objectDistance", "useHorizon"}` (from `collision.resolve_settings`) |
 | `PUT /api/recordings/{id}/settings` | Settings | same as GET; 422 on invalid |
 | `GET /api/config/collision` | | the contents of collision.json |
 | `GET /api/models` | | `{"models": [{"path","name","default"}], "profiles": ["544p", ..., "736p"], "depthModels": ["none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s", "student", "student-plane"]}` (the resolutions the UI offers; legacy names are accepted by `POST /api/runs` but not listed) |

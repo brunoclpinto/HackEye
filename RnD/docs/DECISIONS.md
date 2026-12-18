@@ -2515,3 +2515,24 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 4. The 144.0 soft obstacle beep (review 5 ✓) is lost inside the 142.01 phrase (O58).
 
 **Process lesson (bump).** The VERSION wipe does not reload the engine (imported once at Lab start, see the v26.4.8 "Lab gotcha"): the cron re-analysis right after this bump produced c1 with the v26.5.10 pipeline. Fixed by a Lab restart, collision re-runs (c2, label "v26.5.11") and deleting the stale c1. From now on the gate restarts `rnd-lab-1` right after the bump, before the cron re-analyses.
+
+## v26.5.12 — simple calibration: height, gender, step size (plan [`plans/v26.5.12.md`](plans/v26.5.12.md); results [`…-W1-results.md`](plans/v26.5.12-W1-results.md); research [`research/body-ratios.md`](research/body-ratios.md); 2026-12-18)
+
+**Input.** Notes item 3 (2026-12-17): only easy calibration inputs (height, step length short / medium / long, gender), ratios from averaged anthropometry. Answer: gender Male / Female / Not set.
+
+**What.**
+- The user answers height, gender and step size; camera height and the step prior derive from ratios per `body.sex` (ANSUR II): chest male 0.728 / female 0.712 / unset 0.72 (mobile prior 0.79 / 0.799 / 0.781); step ratio 0.415 / 0.413 / 0.415 (Hoeger 2008; sex not significant once height is known, so the step answer does the work). `body.stepSize` ×0.90 / 1.00 / 1.11 (this user's GPS steps were 0.91× (0014, phone) and 1.11-1.16× (GoPro) the prior; O18).
+- Not set + medium = the v26.5.11 constants: 0 drift (0014 offline pass = Lab c2: 913 events, same phrases, GPS step 0.67 m).
+- A GPS-measured step still replaces the prior; typed camera height / step length leave the form (hidden API overrides).
+- `hand` is a camera location (0.65·H: a phone held out to walk with sits just above elbow height, ≈ 0.63·H). Judgement, no measurement.
+- `reference.json gait.stepPerHeight` removed: the gait check uses the run's own step prior.
+- Recording header `mount.sex` / `mount.stepSize` (iOS + Android spec); Lab default height 1.78 m (iOS still 1.70: the Xcode prompt asks the user).
+
+**Gate.** Equivalence re-captured for the new keys (worker: 0 value drift, 416 key-only violations). Unit suite + E2E after the bump.
+
+**Known / possible issues**
+1. `hand` 0.65 is not measured; first hand-held recording should check it against LiDAR.
+2. A stored typed `cameraHeightM` / `stepLengthM` can only be cleared through the API (`PUT null`).
+3. The Android spec describes the fields; Android code is not in this repo.
+
+**Process lesson (E2E settings).** A full E2E run left 0014's stored side on `center` (a test restored a value read after another test changed it): an offline pass then differed from the Lab's c2. The E2E session now snapshots both test recordings' settings and puts them back at the end (`tests/e2e/conftest.py`).

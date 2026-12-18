@@ -101,7 +101,7 @@ def clock(sec, decimals=0):
 
 @pytest.fixture(scope="session", autouse=True)
 def _recordings():
-    """Both test recordings must exist (clear message otherwise) and have a proxy; returns {id: duration}."""
+    """Both test recordings must exist (clear message otherwise) and have a proxy; yields {id: duration} and puts both recordings' settings back afterwards."""
     import time
     known = {r["id"]: r for r in api("/api/recordings")}
     for rec, env in ((LONG_REC, "HACKEYE_E2E_RECORDING"), (SHORT_REC, "HACKEYE_E2E_SHORT_RECORDING")):
@@ -123,7 +123,15 @@ def _recordings():
         raise AssertionError(f"proxies not ready after 10 min: {status}")
     durations = {rec: known[rec]["duration"] for rec in (LONG_REC, SHORT_REC)}
     assert durations[LONG_REC] >= 125, f"{LONG_REC} is {durations[LONG_REC]:.0f} s; the tests analyse its first 120 s"
-    return durations
+    # v26.5.11: the user's per-recording settings are put back after the session (a full run left 0014 on side "center")
+    saved = {rec: api(f"/api/recordings/{rec}/settings") for rec in {LONG_REC, SHORT_REC}}
+    yield durations
+    for rec, st in saved.items():
+        api(f"/api/recordings/{rec}/settings", "PUT", {k: st[k] for k in _SETTINGS_KEYS if k in st})
+
+
+_SETTINGS_KEYS = ("mount", "hfovDeg", "cameraHeightM", "stepLengthM", "projection", "distanceSource", "userHeightM", "sex",
+                  "stepSize", "cameraLocation", "cameraSide", "orientation", "objectDistance", "useHorizon")
 
 
 @pytest.fixture(scope="session")
