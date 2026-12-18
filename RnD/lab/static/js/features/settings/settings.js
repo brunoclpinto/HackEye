@@ -15,20 +15,10 @@ export function fillMountSelect() {
   const loc = $("#locSel");
   loc.replaceChildren(new Option("Legacy mount", ""));
   for (const [k, v] of Object.entries(S.config?.body?.cameraLocations ?? {})) loc.add(new Option(v.label ?? k, k));
-  fillSelect("#sexSel", S.config?.body?.sex, "unset");
-  fillSelect("#stepSizeSel", S.config?.body?.stepSize, "medium");
   const dh = S.config?.body?.defaultUserHeightM;
   $("#userHeightInput").placeholder = dh != null ? `${dh} (default)` : "default";
   if (S.config?.defaultHfovDeg) $("#hfovInput").placeholder = `${S.config.defaultHfovDeg} (default)`;
   updateSettingPlaceholders();
-}
-
-/** v26.5.12: a select of the config's labelled options (body.sex, body.stepSize); ``dflt`` is the "not chosen" key. */
-function fillSelect(id, table, dflt) {
-  const sel = $(id);
-  sel.replaceChildren();
-  for (const [k, v] of Object.entries(table ?? {})) sel.add(new Option(v.label ?? k, k));
-  if ([...sel.options].some((o) => o.value === dflt)) sel.value = dflt;
 }
 
 /** Placeholders show what an empty field resolves to. With a camera location set, the body-derived values
@@ -62,8 +52,6 @@ function applySettingsToForm() {
   if (!s) return;
   $("#mountSel").value = s.mount;
   $("#userHeightInput").value = s.userHeightM ?? "";
-  $("#sexSel").value = s.sex ?? "unset";
-  $("#stepSizeSel").value = s.stepSize ?? "medium";
   $("#locSel").value = s.cameraLocation ?? "";
   $("#sideSel").value = s.cameraSide ?? "center";
   $("#orientSel").value = s.orientation ?? "landscape";
@@ -79,7 +67,7 @@ function applySettingsToForm() {
 }
 
 /** v26.5.0: "from recording" next to the fields whose value is the one the recording's header gives. */
-const FROM_REC_FIELDS = { userHeightM: "#userHeightInput", sex: "#sexSel", stepSize: "#stepSizeSel", cameraSide: "#sideSel", cameraLocation: "#locSel", hfovDeg: "#hfovInput", projection: "#projSel", orientation: "#orientSel" };
+const FROM_REC_FIELDS = { userHeightM: "#userHeightInput", cameraSide: "#sideSel", cameraLocation: "#locSel", hfovDeg: "#hfovInput", projection: "#projSel", orientation: "#orientSel" };
 function markFromRecording(s) {
   const keys = fromRecordingKeys(s);
   for (const [key, sel] of Object.entries(FROM_REC_FIELDS)) {
@@ -131,8 +119,6 @@ function settingsFromForm() {
     // v26.5.12: the typed camera height / step length left the form; stored expert overrides (fixtures) are kept as they are
     cameraHeightM: S.settings?.cameraHeightM ?? null,
     stepLengthM: S.settings?.stepLengthM ?? null,
-    sex: $("#sexSel").value, // explicit "unset" / "medium" so a header value (mount.sex) does not show through again
-    stepSize: $("#stepSizeSel").value,
     projection: $("#projSel").value,
     distanceSource: $("#distSel").value,
     objectDistance: $("#objDistSel").value,
@@ -179,6 +165,6 @@ export function wire() {
     $("#rerunBtn").classList.add("primary");
     $("#rerunInfo").textContent = "Body settings changed: click Re-run collision to compare.";
   };
-  for (const id of ["#locSel", "#sideSel", "#sexSel", "#stepSizeSel"]) $(id).addEventListener("change", geometryChanged);
+  for (const id of ["#locSel", "#sideSel"]) $(id).addEventListener("change", geometryChanged);
   $("#userHeightInput").addEventListener("change", geometryChanged);
 }

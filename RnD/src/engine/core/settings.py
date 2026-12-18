@@ -60,10 +60,8 @@ class CollisionSettings:
     # v26.5.5: the camera height prior of a MOBILE rig (phone harness) without LiDAR: ``heightRatioMobile`` x height of
     # the location, None when the location has none or the height was typed. ``mobile_height_prior`` applies it.
     camera_height_mobile_m: float | None = None
-    # v26.5.12: the two plain-language answers behind the body priors ("male" | "female" | "unset", "short" | "medium" |
-    # "long"); None outside body mode. ``step_ratio`` = the step length per metre of height they give.
-    sex: str | None = None
-    step_size: str | None = None
+    # v26.5.14: the step length per metre of height (body.stepRatio); None outside body mode. (The gender and step
+    # size answers of v26.5.12 were dropped.)
     step_ratio: float | None = None
 
 
@@ -82,32 +80,9 @@ def resolve_projection(projection: str | None, hfov_deg: float) -> str:
 SIDE_SIGN = {"left": -1.0, "center": 0.0, "right": 1.0}
 
 
-def _sex_key(body: dict[str, Any], sex: str | None) -> str:
-    """The body.sex key for ``sex`` (None / unknown -> body.defaultSex, "unset" = the averaged ratios)."""
-    default = body.get("defaultSex", "unset")
-    if sex is None:
-        return str(default)
-    if sex not in body["sex"]:
-        warn_once(f"unknown sex '{sex}', using '{default}'")
-        return str(default)
-    return sex
-
-
-def _step_size_key(body: dict[str, Any], step_size: str | None) -> str:
-    default = body.get("defaultStepSize", "medium")
-    if step_size is None:
-        return str(default)
-    if step_size not in body["stepSize"]:
-        warn_once(f"unknown step size '{step_size}', using '{default}'")
-        return str(default)
-    return step_size
-
-
-def step_ratio(config: dict[str, Any], sex: str | None = None, step_size: str | None = None) -> float:
-    """v26.5.12: step length per metre of body height = body.sex[sex].stepRatio x body.stepSize[step_size].factor."""
-    body = config["body"]
-    sk, zk = _sex_key(body, sex), _step_size_key(body, step_size)
-    return float(body["sex"][sk]["stepRatio"]) * float(body["stepSize"][zk]["factor"])
+def step_ratio(config: dict[str, Any]) -> float:
+    """Step length per metre of body height = body.stepRatio (v26.5.14: simply calculated from the height)."""
+    return float(config["body"]["stepRatio"])
 
 
 def resolve_settings(
@@ -123,16 +98,14 @@ def resolve_settings(
     camera_side: str | None = None,
     object_distance: str | None = None,
     use_horizon: bool | None = None,
-    sex: str | None = None,
-    step_size: str | None = None,
 ) -> CollisionSettings:
     """Explicit values win over the mount preset / body geometry; None falls back to defaults.
 
     Body mode (``camera_location`` or ``user_height_m`` given, ``config["body"]``): camera height =
-    body.sex[sex].heightRatio[location] x height + heightOffsetM, step length = body.sex[sex].stepRatio x
-    body.stepSize[step_size].factor x height (v26.5.12; sex None / "unset" = the averaged ratios, step size None =
-    "medium"), horizon from the location, lateral offset = side sign x sideOffsetM. Otherwise the legacy mount preset
-    (lateral offset 0). ``camera_height_m`` / ``step_length_m`` are hidden expert overrides (fixtures, tests)."""
+    body.cameraLocations[location].heightRatio x height + heightOffsetM, step length = body.stepRatio x
+    height, horizon from the location,
+    lateral offset = side sign x sideOffsetM. Otherwise the legacy mount preset (lateral offset 0).
+    ``camera_height_m`` / ``step_length_m`` are hidden expert overrides (fixtures, tests)."""
     mount = mount or config["defaultMount"]
     if mount not in config["mountPresets"]:
         warn_once(f"unknown mount '{mount}', using '{config['defaultMount']}'")
@@ -149,7 +122,7 @@ def resolve_settings(
     horizon = float(preset["horizon"])
     step = None
     mobile_h = None
-    sex_k = size_k = ratio = None
+    ratio = None
     if body and (camera_location is not None or user_height_m is not None):
         locs = body["cameraLocations"]
         loc = camera_location or body.get("defaultCameraLocation", "chest")
@@ -162,14 +135,11 @@ def resolve_settings(
         if side not in SIDE_SIGN:
             warn_once(f"unknown camera side '{side}', using 'center'")
             side = "center"
-        sex_k, size_k = _sex_key(body, sex), _step_size_key(body, step_size)
-        table = body["sex"][sex_k]
-        cam_h = float(table["heightRatio"][loc]) * body_h + float(spec.get("heightOffsetM", 0.0))
-        ratio = step_ratio(config, sex_k, size_k)
+        cam_h = float(spec["heightRatio"]) * body_h + float(spec.get("heightOffsetM", 0.0))
+        ratio = step_ratio(config)
         step = ratio * body_h
-        mob = table.get("heightRatioMobile", {})
-        if loc in mob:  # v26.5.5: measured on a phone-on-chest harness with LiDAR (a prior only)
-            mobile_h = float(mob[loc]) * body_h + float(spec.get("heightOffsetM", 0.0))
+        if "heightRatioMobile" in spec:  # v26.5.5: measured on a phone-on-chest harness with LiDAR (a prior only)
+            mobile_h = float(spec["heightRatioMobile"]) * body_h + float(spec.get("heightOffsetM", 0.0))
         horizon = float(spec["horizon"])
         lat_off = SIDE_SIGN[side] * float(spec.get("sideOffsetM", 0.0))
     dcfg = config.get("distance", {})
@@ -201,8 +171,6 @@ def resolve_settings(
         use_horizon=use_h,
         step_length_user=step_length_m is not None,
         camera_height_mobile_m=mobile_h,
-        sex=sex_k,
-        step_size=size_k,
         step_ratio=ratio,
     )
 

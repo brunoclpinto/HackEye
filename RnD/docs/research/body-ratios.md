@@ -1,6 +1,6 @@
-# Body ratios for the simple calibration (v26.5.12)
+# Body ratios for the simple calibration (v26.5.12, gender dropped v26.5.14)
 
-The user gives three plain answers: **height**, **gender** (Male / Female / Not set) and **step size** (Short / Medium / Long). Everything else (camera height, step length prior) is derived from averaged body ratios. This note records where the numbers come from. Config: `common/config/collision.json` `body.sex`, `body.stepSize`.
+The user gives one plain answer: **height** (default from the device region, see the last section); the camera location and side complete the body model. Two further answers were dropped in v26.5.14: gender, because an A/B against the LiDAR run showed no improvement (see [plans/v26.5.14.md](../plans/v26.5.14.md)); the gender discussion below is kept as the reasoning behind that test; and the step size (Short / Medium / Long), because the user wants the step prior simply calculated from the height (`body.stepRatio` 0.415 x height). Everything else (camera height, step length prior) is derived from averaged body ratios. This note records where the numbers come from. Config: `common/config/collision.json` `body.cameraLocations[loc].heightRatio` / `heightRatioMobile`, `body.stepRatio`.
 
 ## 1. Camera height per body location (ANSUR II)
 
@@ -23,12 +23,12 @@ ANSUR II has no standing eye height column; the head-top-to-eye distance is post
 Findings:
 
 * **Gender barely moves the camera height.** Eye, shoulder and waist ratios are the same within 0.3 percent for men and women. Only the chest differs: men 0.735, women 0.719 (a 2 percent spread, 2.8 cm on a 1.78 m person). The chest band is also where body shape (breast, belly) changes how a harness camera sits, so a larger real spread is expected than the standing landmark shows.
-* **Shipped values keep the old calibrated constants for "Not set".** Waist 0.58, chest 0.72, eye 0.94, head 1.0 (+0.05 m) were chosen from the Lab recordings and are within 1 percent of ANSUR (chest 0.72 vs 0.727, waist 0.58 vs 0.601: a camera clipped on the belt sits a little below the navel; eye 0.94). Keeping them makes "Not set" + "Medium" reproduce v26.5.11 exactly. Male and female chest are the old 0.72 scaled by the ANSUR sex ratio (0.735 / 0.727 = 1.011 and 0.719 / 0.727 = 0.989): male **0.728**, female **0.712**. The phone-harness prior `heightRatioMobile` (0.79, measured with LiDAR on one 1.78 m man) is scaled the same way: 0.799 / 0.781. All other locations are equal for the three entries.
+* **Shipped values keep the old calibrated constants (no gender split).** Waist 0.58, chest 0.72, eye 0.94, head 1.0 (+0.05 m) were chosen from the Lab recordings and are within 1 percent of ANSUR (chest 0.72 vs 0.727, waist 0.58 vs 0.601: a camera clipped on the belt sits a little below the navel; eye 0.94). Keeping them reproduces v26.5.11 exactly. The v26.5.12 gender-specific chest ratios (male 0.728, female 0.712; mobile 0.799 / 0.781) were removed in v26.5.14 after the A/B; the phone-harness prior `heightRatioMobile` stays 0.79 (measured with LiDAR on one 1.78 m man).
 * **Hand** (iOS `MountLocation.hand`, a phone held in the hand): no survey landmark; the legacy Lab preset `handheld` is 1.10 m for the 1.78 m user (0.62), elbow height is about 0.63 and the nipple line 0.72. **0.65** was chosen (about 1.16 m for 1.78 m) with horizon 0.50 like the old handheld preset. It is a prior only; LiDAR runs measure their own height.
 
 ## 2. Step length
 
-The step prior is `stepRatio x stepSize factor x height`; a step measured from the recording's GPS (`ego.stepLength`, 60 s of good moving GPS) replaces it.
+The step prior is `stepRatio x height` (v26.5.14; the v26.5.12 step size factor was dropped); a step measured from the recording's GPS (`ego.stepLength`, 60 s of good moving GPS) replaces it.
 
 Sources and what they say:
 
@@ -36,24 +36,40 @@ Sources and what they say:
 * **Between-person spread at fixed height is large.** Sensors 2025, 25(2):581, [PMC11768510](https://pmc.ncbi.nlm.nih.gov/articles/PMC11768510/), 313 healthy adults, 50 m preferred-speed walks with one chest IMU, step length in metres by height band (Table 6, all sexes, mean +- SD): 161-170 cm 0.67 +- 0.15; 171-180 cm 0.77 +- 0.12; 181-190 cm 0.79 +- 0.17. For men 171-180 cm (Table 8) 0.77 +- 0.13, for women 171-180 cm (Table 7) 0.80 +- 0.10. The SD is 13 to 17 percent of the mean, but that includes IMU estimation noise; a laboratory-grade spread is smaller (assumed about 8 to 10 percent; no source found, so this is a judgement, not a measured number). The same table also shows the sex effect inside a height band is smaller than the SD (and the female 171-180 row is based on few people).
 * **Measured on the one user the Lab has**: GPS step of the 1.78 m man is 0.67 m on the iPhone walk 0014 (0.376 x H) and 0.81-0.85 m on the GoPro walks (0.46-0.48 x H); the prior 0.415 x 1.78 = 0.739 m sits between. The two measured values are 0.91x and 1.11-1.16x the prior, on the same person, on different days and devices.
 
-Decision for the three choices (multipliers on the ratio, from a spread of about +-10 percent around the median):
+Step size (dropped in v26.5.14): v26.5.12 offered Short / Medium / Long as multipliers 0.90 / 1.00 / 1.11 on the ratio (about +-10 percent around the median, tertile means of a 10 percent SD). The user chose a plain calculation from the height instead; the measured notes above stay as the evidence for the single 0.415 and for why a GPS-measured step overrides the prior.
 
-| size | factor | 1.78 m, Not set | meaning |
-|---|---|---|---|
-| Short | **0.90** | 0.665 m | 0014 measured 0.67 m |
-| Medium | **1.00** | 0.739 m | the previous prior (0.415) |
-| Long | **1.11** | 0.820 m | GoPro walks 0.81-0.85 m |
-
-Short / long are not "one SD": they are the typical step of a person who says "my steps are short / long", which must be about a tertile mean. For an assumed 10 percent SD, tertile means sit at +-1.09 x 10 percent, about +-11 percent: x0.90 and x1.11 (1/0.90). Because a GPS-measured step overrides the prior after 60 s of good GPS, a wrong choice costs only the start of a walk.
-
-Gender sets the step ratio only by the small published difference: male 0.415, female 0.413, Not set 0.415 (the value in use since v26.2; the mean of 0.413 and 0.415 would be 0.414, a 0.2 percent change that is not worth a drift on every old recording).
+The step ratio is one value, 0.415 (the value in use since v26.2). The published male / female difference (0.415 / 0.413) is 0.5 percent and is not used (gender dropped, v26.5.14).
 
 ## 3. What is not modelled
 
 * Age, weight, leg length and walking speed (the 2025 and 2026 papers agree speed and height dominate; the app does not ask for them).
 * Women's chest-mounted camera height is not corrected for the breast line; the gap to men (2 percent of height) is the survey value.
-* "Not set" is not a third body type: it is the old calibrated constants, within 1 percent of the male / female mean.
+* Gender (v26.5.14): the ratios are the old calibrated constants, within 1 percent of the male / female mean.
 
 ## 4. Gait check in the reference stage
 
-`reference.json` `gait.stepPerHeight` (0.46, "good-GPS corpus 0.44-0.47", the one user) is gone. The check now expects the user's own step prior (`stepRatio` of the run's `resolved` block = ratio x size factor; Not set + Medium = 0.415 when a run predates the block), so a user who said "long" is judged against 0.46. `okRatio` [0.75, 1.25] is unchanged.
+`reference.json` `gait.stepPerHeight` (0.46, "good-GPS corpus 0.44-0.47", the one user) is gone. The check now expects the user's own step prior (`stepRatio` of the run's `resolved` block = 0.415 when a run predates the block). `okRatio` [0.75, 1.25] is unchanged.
+
+## Default height by country (v26.5.14)
+
+The iPhone app's default user height is the average adult height of the device region (ISO 3166-1 alpha-2); unknown regions use the world row. Gender is not asked (the A/B of [plans/v26.5.14.md](../plans/v26.5.14.md) showed that gender-specific ratios do not improve the distances), so the value is the mean of the NCD-RisC male and female means. The user can still change the height.
+
+- Source: NCD Risk Factor Collaboration (NCD-RisC), "A century of trends in adult human height", eLife 2016;5:e13410. Data: https://www.ncdrisc.org/downloads/height/NCD_RisC_eLife_2016_height_age18_countries.csv (linked from https://www.ncdrisc.org/archives.html).
+- Cohort: mean height at age 18, people born in 1996 (the most recent cohort). 200 countries and territories, all mapped to ISO alpha-2 via the dataset's alpha-3 column. Kosovo is not in the dataset, so it falls back to world.
+- World: the dataset has no global row, so world is the unweighted mean of the 200 country values (not population weighted): 1.654 m.
+- Table: `common/config/stature.json`, `{name, heightM}` per country (metres, rounded to 0.001).
+
+| Region | heightM |
+|---|---|
+| PT | 1.680 |
+| US | 1.703 |
+| NL | 1.756 |
+| GB | 1.710 |
+| ES | 1.700 |
+| BR | 1.673 |
+| IN | 1.588 |
+| CN | 1.658 |
+| JP | 1.646 |
+| world | 1.654 |
+
+The Lab's own default stays 1.78 m (the one user); this table only affects the phone apps.

@@ -28,12 +28,10 @@ _BASE: dict[str, Any] = {
     "step_length_user": False,
     "lens": None,
     "camera_height_mobile_m": None,
-    "sex": None,
-    "step_size": None,
     "step_ratio": None,
 }
 
-_BODY: dict[str, Any] = {"sex": "unset", "step_size": "medium", "step_ratio": 0.415}  # body mode, v26.5.12
+_BODY: dict[str, Any] = {"step_ratio": 0.415}  # body mode (v26.5.14: no sex, no step size)
 
 _FIELDS = [
     "mount",
@@ -53,8 +51,6 @@ _FIELDS = [
     "step_length_user",
     "lens",
     "camera_height_mobile_m",
-    "sex",
-    "step_size",
     "step_ratio",
 ]
 
@@ -376,7 +372,7 @@ def test_mobile_height_prior_only_for_a_mobile_rig_without_lidar() -> None:
     from engine.core.settings import mobile_height_prior, resolve_settings
 
     cfg = _real_config()
-    chest = {"heightRatioMobile": cfg["body"]["sex"]["unset"]["heightRatioMobile"]["chest"]}
+    chest = {"heightRatioMobile": cfg["body"]["cameraLocations"]["chest"]["heightRatioMobile"]}
     s = resolve_settings(cfg, camera_location="chest", user_height_m=1.78)
     assert s.camera_height_m == pytest.approx(0.72 * 1.78)
     assert s.camera_height_mobile_m == pytest.approx(chest["heightRatioMobile"] * 1.78)
@@ -390,10 +386,10 @@ def test_mobile_height_prior_only_for_a_mobile_rig_without_lidar() -> None:
     assert legacy.camera_height_mobile_m is None and mobile_height_prior(legacy, True, False) is legacy
 
 
-# --- v26.5.12: gender + step size ---------------------------------------------------------------------------------
+# --- v26.5.14: step prior = stepRatio x height (gender and step size dropped) ----------------------------------
 
 
-def test_not_set_and_medium_reproduce_the_old_priors() -> None:
+def test_medium_reproduces_the_old_priors() -> None:
     """v26.5.12: the averaged ratios with a medium step are exactly the v26.5.11 constants
     (0.72 / 0.415 / 0.79 x height)."""
     from engine.core.settings import resolve_settings
@@ -403,53 +399,47 @@ def test_not_set_and_medium_reproduce_the_old_priors() -> None:
         s = resolve_settings(cfg, camera_location=loc, user_height_m=1.78)
         assert s.camera_height_m == pytest.approx(ratio * 1.78)
         assert s.step_length_m == pytest.approx(0.415 * 1.78) and s.step_ratio == pytest.approx(0.415)
-        assert (s.sex, s.step_size) == ("unset", "medium")
     head = resolve_settings(cfg, camera_location="head", user_height_m=1.78)
     assert head.camera_height_m == pytest.approx(1.78 + 0.05)
     chest = resolve_settings(cfg, camera_location="chest", user_height_m=1.78)
     assert chest.camera_height_mobile_m == pytest.approx(0.79 * 1.78)
 
 
-def test_step_size_scales_the_step_prior_and_sex_the_ratios() -> None:
+def test_step_prior_is_the_ratio_times_the_height() -> None:
     from engine.core.settings import resolve_settings, step_ratio
 
     cfg = _real_config()
-
-    def rs(sex: str | None = None, step_size: str | None = None) -> Any:
-        return resolve_settings(cfg, camera_location="chest", user_height_m=1.78, sex=sex, step_size=step_size)
-
-    short, long_, f, m = rs(step_size="short"), rs(step_size="long"), rs(sex="female"), rs(sex="male")
-    assert short.step_length_m == pytest.approx(0.415 * 0.90 * 1.78) and short.step_length_m < 0.67
-    assert long_.step_length_m == pytest.approx(0.415 * 1.11 * 1.78) and 0.81 < long_.step_length_m < 0.83
-    assert f.step_ratio == pytest.approx(0.413) and m.step_ratio == pytest.approx(0.415)
-    assert f.camera_height_m < 0.72 * 1.78 < m.camera_height_m  # chest: women's chest is lower relative to height
-    assert abs(f.camera_height_m - m.camera_height_m) < 0.06  # a few centimetres, not a different geometry
-    assert f.camera_height_mobile_m < m.camera_height_mobile_m
-    assert step_ratio(cfg, "female", "long") == pytest.approx(0.413 * 1.11)
-    assert (f.sex, short.step_size) == ("female", "short")
+    s = resolve_settings(cfg, camera_location="chest", user_height_m=1.78)
+    assert s.step_length_m == pytest.approx(0.415 * 1.78) and s.step_ratio == pytest.approx(0.415)
+    assert step_ratio(cfg) == pytest.approx(0.415)
+    assert not hasattr(s, "sex") and not hasattr(s, "step_size")
+    assert not {"sex", "defaultSex", "stepSize", "defaultStepSize"} & set(cfg["body"])
 
 
-def test_unknown_sex_or_step_size_falls_back_and_typed_values_still_win() -> None:
+def test_typed_values_win_and_legacy_mode_has_no_step_ratio() -> None:
     from engine.core.settings import resolve_settings
 
     cfg = _real_config()
-    s = resolve_settings(cfg, camera_location="chest", user_height_m=1.78, sex="other", step_size="huge")
-    assert (s.sex, s.step_size) == ("unset", "medium")
-    t = resolve_settings(
-        cfg,
-        camera_location="chest",
-        user_height_m=1.78,
-        sex="male",
-        step_size="long",
-        camera_height_m=1.1,
-        step_length_m=0.6,
-    )
+    t = resolve_settings(cfg, camera_location="chest", user_height_m=1.78, camera_height_m=1.1, step_length_m=0.6)
     assert t.camera_height_m == 1.1 and t.step_length_m == 0.6 and t.step_length_user
-    legacy = resolve_settings(cfg, sex="male")  # no body mode: sex / step size are not used
-    assert legacy.sex is None and legacy.step_ratio is None and legacy.step_length_m is None
+    legacy = resolve_settings(cfg)  # no body mode
+    assert legacy.step_ratio is None and legacy.step_length_m is None
 
 
-def test_every_body_location_has_a_ratio_for_every_sex() -> None:
+def test_every_body_location_has_a_height_ratio() -> None:
     cfg = _real_config()["body"]
-    for sex in cfg["sex"].values():
-        assert set(sex["heightRatio"]) == set(cfg["cameraLocations"])
+    assert all(isinstance(v["heightRatio"], float) for v in cfg["cameraLocations"].values())
+
+
+def test_stature_table_has_world_and_the_countries() -> None:
+    """v26.5.14: common/config/stature.json = {name, heightM} per country (mean of the NCD-RisC sexes)."""
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[4] / "common" / "config" / "stature.json"
+    d = json.loads(path.read_text())
+    assert 1.4 < d["world"]["heightM"] < 1.95 and set(d["world"]) == {"name", "heightM"}
+    assert len(d["countries"]) >= 190
+    for code, v in d["countries"].items():
+        assert len(code) == 2 and code.isupper() and set(v) == {"name", "heightM"}, code
+        assert 1.4 < v["heightM"] < 1.95, code

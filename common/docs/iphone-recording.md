@@ -62,7 +62,7 @@ UTF-8, **one JSON object per line**, appended while recording (so a crash keeps 
  "device": {"model": "iPhone13,4", "marketing": "iPhone 12 Pro Max", "os": "iOS 27.2.1", "app": "HackEye 1.4 (123)"},
  "start": {"hostT": 123456.789, "utc": "2026-11-30T10:15:00.123Z"},
  "clocks": {"videoPts": "host", "motion": "host", "depth": "host", "checkedOnDevice": true},
- "mount": {"location": "chest", "side": "center", "userHeightM": 1.78, "sex": null, "stepSize": null, "notes": ""},
+ "mount": {"location": "chest", "side": "center", "userHeightM": 1.69, "notes": ""},
  "camera": {"deviceType": "builtInWideAngleCamera", "position": "back", "uniqueID": "...",
             "formatW": 1920, "formatH": 1080, "fieldOfViewDeg": 69.4, "geometricDistortionCorrection": true,
             "stabilization": "off", "zoom": 1.0, "hdr": false, "colorSpace": "sRGB",
@@ -74,7 +74,7 @@ UTF-8, **one JSON object per line**, appended while recording (so a crash keeps 
  "location": {"desiredAccuracy": "bestForNavigation", "activityType": "fitness"},
  "lidar": {"enabled": true, "file": "Chest-center-iphone-0001.lidar.bin"}}
 ```
-- `mount` (v26.5.12, the user answers only things they know): `location` is one of `waist`, `chest`, `eye`, `head`, `hand`; `userHeightM` is the user's height in metres (default 1.78); `sex` is `"male"`, `"female"` or `null` (not set: averaged body ratios); `stepSize` is `"short"`, `"medium"`, `"long"` or `null` (= medium). The Lab reads these as defaults; a step length measured from GPS still overrides the step prior.
+- `mount` (v26.5.12, the user answers only things they know): `location` is one of `waist`, `chest`, `eye`, `head`, `hand`; `userHeightM` is the user's height in metres (v26.5.14: the default user height is the `stature.json` value (`common/config/stature.json`, `heightM`) of the device region (ISO 3166-1 alpha-2, e.g. `Locale.current.region`), the `world` value (1.654 m) when the region is unknown; the user can still change it. Gender and step size are not asked (v26.5.14); the step length prior is 0.415 x height; a `mount.sex` / `mount.stepSize` key from an older app is ignored). The Lab reads these as defaults; a step length measured from GPS still overrides the step prior.
 - `video.w` / `video.h` are the pixel size **as written** (upright). `orientation` is `portrait` / `landscapeLeft` / `landscapeRight`.
 - `camera.fieldOfViewDeg` is `activeFormat.videoFieldOfView` (horizontal, sensor landscape).
 - `lensCalibration`: if `AVCameraCalibrationData` is available (it is with the LiDAR depth camera), write `intrinsicMatrix`, `intrinsicMatrixReferenceDimensions`, `lensDistortionCenter` and `lensDistortionLookupTable` (as a list) once here. It is the most useful single item for the Lab, which otherwise has to guess the lens.
@@ -186,7 +186,7 @@ then one record per depth frame:
 | `gps` | Path-length scale check of the reference; walk map. |
 | `frame` exposure / ISO | Motion-blur and low-light flags. |
 | `lidar` | Measured metric depth for 0–5 m: scores the student's and the reference's near range, checks the reference's scale on the ground, and can become near-range training labels. |
-| `mount.userHeightM`, `sex`, `stepSize`, `location`, `side` | Body-based calibration (camera height and step length from the user's height, gender and step size, and the mount). |
+| `mount.userHeightM`, `location`, `side` | Body-based calibration (camera height and step length from the user's height (step length = 0.415 x height), and the mount). |
 
 ## 7. Before the first street walk: a 30 s test
 

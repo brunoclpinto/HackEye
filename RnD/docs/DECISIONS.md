@@ -2554,3 +2554,15 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 4. Offline map pass of 0014 135 s → ~195 s; online inference ~75 ms per second of video.
 
 **Process lesson (E2E vs the cron, 2026-12-18).** E2E started right after the bump ran against the cron's re-analysis: 11 tests timed out waiting behind the queue (all pass on an idle Lab: 114 / 114), and one timed-out test left its 576p 0014 run, so the cron skipped 0014. Run E2E after the cron re-analysis finishes; the resolution test now removes every new run in its `finally`.
+
+## v26.5.14 — calibration = height only: gender dropped by A/B, step size dropped; phone default height from the user's country (plan [`plans/v26.5.14.md`](plans/v26.5.14.md); results [`…-W1-results.md`](plans/v26.5.14-W1-results.md); 2026-12-18)
+
+**Input (user).** A/B: A = gender "not set", B = "male", both WITHOUT LiDAR, scored by deviation from the truth = our default collision run (LiDAR on: anchor + near fusion + LiDAR camera height); drop the selector if B doesn't improve or the difference is statistically zero. The iPhone defaults the height to the average of the user's location.
+
+**A/B** (`tools/ab/gender_ab.py`, 4 phone recordings, 3465 paired objects): mean deviation B − A +0.12 / +0.13 / +0.17 / −0.02 m (0014 / 0018 / 0019 / 0021), every bootstrap 95 % CI contains 0; camera-height prior further from LiDAR on all 4 (B 1.422 vs A 1.406 vs LiDAR 1.31-1.41 m); phrases matching the truth never more with B (0018: 9 vs 5). **Verdict: no improvement → gender dropped** (config, engine, Lab form, header field). Ratios = the former "not set" values: 0 drift.
+
+**Step size dropped (user, 2026-12-18).** "Drop the step size 3 options, simple calculated from height": step prior = 0.415 x height (the former Medium, 0 drift); a GPS-measured step still replaces it.
+
+**Default height.** `common/config/stature.json`: NCD-RisC (eLife 2016) mean height at 18 of the 1996 cohort, 200 countries, one value per country = mean of men and women (gender is not asked); `world` 1.654 m (unweighted country mean) when the device has no region. The Lab default stays 1.78 m (the one user).
+
+**Side finding.** Without LiDAR the phone's object distances deviate 2.9-5.5 m mean (median 0.7-3.6 m) from the LiDAR run: the no-LiDAR path, not the calibration, dominates the error (O62).

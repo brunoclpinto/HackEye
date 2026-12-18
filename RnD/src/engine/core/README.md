@@ -174,10 +174,10 @@ Only the functions below read config. Paths are relative to the config dict pass
 - `classes.py` (`resolve_class_ids`): `surfaces.groups.<g>.classes`, `surfaces.inside` (required);
   `classes.<static|moving|feature>`, `classes.people|fast|thin|landmark` (optional).
 - `settings.py` (`resolve_settings`): `defaultMount`, `mountPresets.<m>.{cameraHeightM, horizon, depthLevelPrior?}`,
-  `defaultHfovDeg`, `body.{defaultCameraLocation?, defaultUserHeightM, defaultSex?, defaultStepSize?,
-  sex.<male|female|unset>.{stepRatio, heightRatio.<loc>, heightRatioMobile.<loc>? (v26.5.5)}, stepSize.<short|medium|long>.factor,
-  cameraLocations.<loc>.{heightOffsetM?, horizon, sideOffsetM?}}` (v26.5.12: camera height = `sex[s].heightRatio[loc]` x height + offset,
-  step prior = `sex[s].stepRatio` x `stepSize[z].factor` x height, `step_ratio(config, sex, step_size)`; sources in `docs/research/body-ratios.md`), `distance.objectDistance`,
+  `defaultHfovDeg`, `body.{defaultCameraLocation?, defaultUserHeightM,
+  stepRatio,
+  cameraLocations.<loc>.{heightRatio, heightRatioMobile? (v26.5.5), heightOffsetM?, horizon, sideOffsetM?}}` (v26.5.14, gender dropped: camera height = `cameraLocations[loc].heightRatio` x height + offset,
+  step prior = `stepRatio` x height, `step_ratio(config)`; gender and step size dropped; sources in `docs/research/body-ratios.md`), `distance.objectDistance`,
   `distance.useHorizon`.
 - `distfuse.py`: `settings(dist_cfg)` reads `groundDepth` (defaults in the function); `prior_interp`, `rho_at`,
   `correct_depth`, `resolve` read `priorCurve`, `extrapolate`, `rhoMin`, `maxCorrectedM`, `minRowsBelowHorizon`,

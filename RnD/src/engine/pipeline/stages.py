@@ -2366,16 +2366,8 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
             "gpsStepWindowsS": s.step_windows_s,
             **({"gpsStep": s.step_info} if s.step_info else {}),
             "userHeightM": s.settings.user_height_m,
-            # v26.5.12: the two answers behind the body priors and the step ratio they give (body mode only)
-            **(
-                {
-                    "sex": s.settings.sex,
-                    "stepSize": s.settings.step_size,
-                    "stepRatio": round(float(s.settings.step_ratio), 4),
-                }
-                if getattr(s.settings, "sex", None) is not None and s.settings.step_ratio is not None
-                else {}
-            ),
+            # the step length per metre of height behind the prior (body mode only)
+            **({"stepRatio": round(float(s.settings.step_ratio), 4)} if s.settings.step_ratio is not None else {}),
             "cameraLocation": s.settings.camera_location,
             "cameraSide": s.settings.camera_side,
             "lateralOffsetM": s.lat_off,

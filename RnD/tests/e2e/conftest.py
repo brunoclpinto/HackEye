@@ -130,8 +130,8 @@ def _recordings():
         api(f"/api/recordings/{rec}/settings", "PUT", {k: st[k] for k in _SETTINGS_KEYS if k in st})
 
 
-_SETTINGS_KEYS = ("mount", "hfovDeg", "cameraHeightM", "stepLengthM", "projection", "distanceSource", "userHeightM", "sex",
-                  "stepSize", "cameraLocation", "cameraSide", "orientation", "objectDistance", "useHorizon")
+_SETTINGS_KEYS = ("mount", "hfovDeg", "cameraHeightM", "stepLengthM", "projection", "distanceSource", "userHeightM",
+                  "cameraLocation", "cameraSide", "orientation", "objectDistance", "useHorizon")
 
 
 @pytest.fixture(scope="session")

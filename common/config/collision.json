@@ -8,26 +8,14 @@
     "handheld": {"label": "Handheld",      "horizon": 0.50, "cameraHeightM": 1.10}
   },
   "body": {
-    "defaultUserHeightM": 1.78, "defaultCameraLocation": "chest", "defaultSex": "unset", "defaultStepSize": "medium",
-    "sex": {
-      "unset":  {"label": "Not set", "stepRatio": 0.415,
-                 "heightRatio": {"waist": 0.58, "chest": 0.72,  "eye": 0.94, "head": 1.0, "hand": 0.65}, "heightRatioMobile": {"chest": 0.79}},
-      "male":   {"label": "Male",    "stepRatio": 0.415,
-                 "heightRatio": {"waist": 0.58, "chest": 0.728, "eye": 0.94, "head": 1.0, "hand": 0.65}, "heightRatioMobile": {"chest": 0.799}},
-      "female": {"label": "Female",  "stepRatio": 0.413,
-                 "heightRatio": {"waist": 0.58, "chest": 0.712, "eye": 0.94, "head": 1.0, "hand": 0.65}, "heightRatioMobile": {"chest": 0.781}}
-    },
-    "stepSize": {
-      "short":  {"label": "Short",  "factor": 0.90},
-      "medium": {"label": "Medium", "factor": 1.00},
-      "long":   {"label": "Long",   "factor": 1.11}
-    },
+    "defaultUserHeightM": 1.78, "defaultCameraLocation": "chest",
+    "stepRatio": 0.415,
     "cameraLocations": {
-      "waist": {"label": "Waist",         "heightOffsetM": 0.0,  "horizon": 0.45, "sideOffsetM": 0.15},
-      "chest": {"label": "Chest",         "heightOffsetM": 0.0,  "horizon": 0.45, "sideOffsetM": 0.15},
-      "eye":   {"label": "Eye (glasses)", "heightOffsetM": 0.0,  "horizon": 0.50, "sideOffsetM": 0.07},
-      "head":  {"label": "Head",          "heightOffsetM": 0.05, "horizon": 0.48, "sideOffsetM": 0.07},
-      "hand":  {"label": "Hand",          "heightOffsetM": 0.0,  "horizon": 0.50, "sideOffsetM": 0.15}
+      "waist": {"label": "Waist",         "heightRatio": 0.58, "heightOffsetM": 0.0,  "horizon": 0.45, "sideOffsetM": 0.15},
+      "chest": {"label": "Chest",         "heightRatio": 0.72, "heightRatioMobile": 0.79, "heightOffsetM": 0.0,  "horizon": 0.45, "sideOffsetM": 0.15},
+      "eye":   {"label": "Eye (glasses)", "heightRatio": 0.94, "heightOffsetM": 0.0,  "horizon": 0.50, "sideOffsetM": 0.07},
+      "head":  {"label": "Head",          "heightRatio": 1.0, "heightOffsetM": 0.05, "horizon": 0.48, "sideOffsetM": 0.07},
+      "hand":  {"label": "Hand",          "heightRatio": 0.65, "heightOffsetM": 0.0,  "horizon": 0.50, "sideOffsetM": 0.15}
     }
   },
   "source": {"mode": "map", "imageNetSteps": 3.0, "imageNetFrames": 2, "regionPadM": 2.0, "regionMinCells": 2, "maxTrackJumpM": 3.0,
