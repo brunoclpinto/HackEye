@@ -951,7 +951,7 @@ def test_resolution_select_and_run_badge(page):
         assert page.input_value("#profileSel") == "576p"
     finally:
         # v26.5.13: every new run goes, also after a timeout (a leftover 0014 run stopped the cron re-analysing it)
-        for rid in {r["id"] for r in api("/api/runs")} - known:
+        for rid in {r["id"] for r in api("/api/runs") if r["request"].get("profile") == "576p"} - known:
             path = os.path.join(LAB_DIR_MOUNT, "runs", rid) if LAB_DIR_MOUNT else ""
             if path and os.path.isdir(path):
                 shutil.rmtree(path)
