@@ -16,6 +16,7 @@ from engine.worldmap.fusion import Fusion
 from engine.worldmap.helpers import first_depth_scale, frames_from_hazards, settings_from_hazards
 from engine.worldmap.observer import Observer
 from engine.worldmap.pose import PoseTracker
+from engine.worldmap.traffic import enabled as traffic_enabled
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -79,7 +80,16 @@ class WorldMap:
             n, np.nan
         )  # share of seen surface cells the map (before this frame) already had right
         present = np.flatnonzero(np.bincount(np.asarray(grids).ravel(), minlength=256))
-        self.fusion = Fusion(self.cfg, self.kind, present, (0.0, 0.0))
+        # v26.5.13: surfaces from observed traffic: a phone rig only (``worldmap.traffic.mode``), GoPro runs unchanged
+        self.fusion = Fusion(
+            self.cfg,
+            self.kind,
+            present,
+            (0.0, 0.0),
+            names=list(class_names),
+            traffic=traffic_enabled(self.cfg.get("traffic"), phone),
+        )
+        self.last_traffic: tuple[npt.NDArray[Any], npt.NDArray[Any]] | None = None
         self.last_ds: float | None = None
         self.first_ds = first_depth_scale(frames)
         self.depth_t: npt.NDArray[Any] | None = None
@@ -218,6 +228,7 @@ class WorldMap:
             self.last_layers = (surf, objs)
         else:
             classes, conf = self.fusion.snapshot(t, pose, self.observer)
+        self.last_traffic = self.fusion.last_traffic
         return classes, conf
 
     def step(
@@ -246,6 +257,7 @@ class WorldMap:
             self.last_layers = (surf, objs)
         else:
             classes, conf = self.fusion.snapshot(t, pose, self.observer)
+        self.last_traffic = self.fusion.last_traffic
         seen = self.observer.seen
         if seen.any():
             self.agree[i] = float((classes[seen] == obs[seen]).mean())
@@ -282,6 +294,9 @@ def build(
     )  # v26.2.4: the surface and the object layer on their own
     objects = np.full((len(grids), size, size), UNKNOWN, dtype=np.uint8)
     ms = np.zeros(len(grids))
+    traffic_on = wm.fusion.tr is not None
+    traffic = np.full((len(grids), size, size), 15 << 2, dtype=np.uint8) if traffic_on else None
+    traffic_tab = np.zeros((len(grids), 15, 5), dtype=np.uint8) if traffic_on else None
     obs = None
     for i in range(len(grids)):
         if keyframes is not None and not keyframes[i]:
@@ -290,9 +305,16 @@ def build(
             dm = None if dmap_fn is None else dmap_fn(i, wm.depth_map(i))
             obs, classes[i], conf[i], ms[i] = wm.step(i, dmap=dm, layers=True)
         surface[i], objects[i] = wm.last_layers
+        if traffic_on:
+            if wm.last_traffic is not None and traffic is not None and traffic_tab is not None:
+                traffic[i], traffic_tab[i] = wm.last_traffic
+            # the frame's world tracks (the stage stores them in hazards.json) feed the NEXT frame's map, as online
+            wm.fusion.traffic_update(float(wm.times[i]), frames[i].get("worldTracks"), wm.last_pose)
         if hook is not None:
             hook(i, wm, obs, classes[i])
+    extra_out: dict[str, Any] = {"traffic": traffic, "trafficTable": traffic_tab} if traffic_on else {}
     return {
+        **extra_out,
         "classes": classes,
         "conf": conf,
         "surface": surface,

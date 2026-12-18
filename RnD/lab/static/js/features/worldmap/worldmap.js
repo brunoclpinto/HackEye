@@ -130,6 +130,43 @@ export function wallEdgeSegments(grid, faceIds, surfIds, size = SIZE) {
   return segs;
 }
 
+/** v26.5.13: the traffic layer's packed cell (bits 0-1 dominant family, 2-5 strip index (15 none), 6 surface replaced by the inferred one). */
+const TRAFFIC_RGB = { 1: [40, 200, 190], 2: [255, 170, 30], 3: [235, 70, 190] };   // person teal, cyclist amber, vehicle magenta
+export const TRAFFIC_NAMES = { 1: "people", 2: "bikes", 3: "vehicles" };
+
+/** RGBA of one packed traffic cell, or null (nothing seen): a strip cell is drawn stronger than a lone trace of traffic. */
+export function trafficColor(v) {
+  const rgb = TRAFFIC_RGB[v & 3];
+  if (!rgb) return null;
+  return [rgb[0], rgb[1], rgb[2], ((v >> 2) & 15) === 15 ? 90 : 170];
+}
+
+/** Cell-edge segments [x1, y1, x2, y2] around the cells whose surface the map replaced by the inferred one (the outline of the inferred area). */
+export function trafficEdgeSegments(packed, size = SIZE) {
+  const segs = [], on = (r, c) => r >= 0 && r < size && c >= 0 && c < size && ((packed[r * size + c] >> 6) & 1) === 1;
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (!on(r, c)) continue;
+      if (!on(r, c + 1)) segs.push([c + 1, r, c + 1, r + 1]);
+      if (!on(r, c - 1)) segs.push([c, r, c, r + 1]);
+      if (!on(r + 1, c)) segs.push([c, r + 1, c + 1, r + 1]);
+      if (!on(r - 1, c)) segs.push([c, r, c + 1, r]);
+    }
+  }
+  return segs;
+}
+
+/** The cell readout line of the traffic layer (GET /worldmap/cell `traffic`), e.g. "inferred: sidewalk (people 14, bikes 2)"; null when it has nothing to say.
+ *  `name(classId)` gives a class name ("flat sidewalk" is shown as "sidewalk"). */
+export function trafficLine(t, name) {
+  if (!t) return null;
+  const st = t.strip;
+  if (!st) return t.family ? `traffic: ${TRAFFIC_NAMES[t.family]} seen here (no strip)` : null;
+  const parts = [["people", st.people], ["bikes", st.bikes], ["vehicles", st.vehicles]].filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`);
+  const cls = st.classId === null ? "none" : String(name(st.classId)).replace(/^flat /, "");
+  return `${t.replaced ? "inferred" : "strip (segmentation kept)"}: ${cls} (${parts.join(", ") || "none"})`;
+}
+
 export class WorldMapPanel {
   /** `getStyle` = () => MaskStyle | null; `getFrames` = () => windowed hazards frames; `isPlaying` = () => bool. */
   constructor({ getStyle, getFrames, isPlaying, getLens }) {
@@ -145,6 +182,7 @@ export class WorldMapPanel {
     new ResizeObserver(() => { this.sig = ""; this.paintIfNeeded(); }).observe(this.canvas);
     this.canvas.addEventListener("click", (e) => this.select(e));
     $("#wmRefined")?.addEventListener("change", (e) => this.setRefined(e.target.checked));
+    $("#wmTraffic")?.addEventListener("change", (e) => this.setTraffic(e.target.checked));
     this.canvas.addEventListener("mousemove", (e) => this.hover(e));
     this.canvas.addEventListener("mouseleave", () => showTip(null));
     this.paint();
@@ -330,6 +368,8 @@ export class WorldMapPanel {
     const lines = [where,
       `Region: ${surface === null ? "none observed" : name(surface) + level(surface)}`,
       `Object: ${hit ? itemLine(hit) + (obj === null ? "" : ` · map: ${name(obj)}${level(obj)}`) : obj === null ? "none" : name(obj) + level(obj)}`];
+    const tline = trafficLine(d.traffic, name);          // v26.5.13: "inferred: sidewalk (people 14, bikes 2)"
+    if (tline) lines.push(tline);
     for (const it of items) lines.push(`Item: ${it}`);
     if (!items.length) lines.push("Item: none");
     for (const w of frame?.worldTracks ?? []) {        // v26.2.9: a world track whose ring (or 8 CSS px) covers the click
@@ -368,6 +408,50 @@ export class WorldMapPanel {
     const box = $("#wmRefined");
     if (box) box.checked = false;
     this.canvas.dataset.refined = "";
+    this.traffic = false;      // v26.5.13: show the traffic layer (per-family strips + the inferred-surface outline) over the map
+    this.tcache = new Map();   // snapshot index -> Uint8Array(200*200) of packed traffic cells
+    this.tpending = new Map();
+    const tbox = $("#wmTraffic");
+    if (tbox) tbox.checked = false;
+    const tlab = $("#wmTrafficLabel");
+    if (tlab) tlab.hidden = true;
+    this.canvas.dataset.traffic = "";
+  }
+
+  /** v26.5.13: the "Traffic" toggle (phone runs): who was seen moving where (teal people, amber bikes, magenta vehicles) and, outlined, the cells
+   *  whose surface the map took from that traffic where the segmentation was unsure. */
+  setTraffic(on) {
+    this.traffic = !!on && !!this.meta?.traffic;
+    this.canvas.dataset.traffic = this.traffic ? "1" : "";
+    this.sig = "";
+    this.update(this.lastT);
+  }
+
+  requestTraffic(k) {
+    if (this.tpending.has(k)) return;
+    const id = this.run.id, token = this.token;
+    const p = new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas"); c.width = SIZE; c.height = SIZE;
+        const cx = c.getContext("2d", { willReadFrequently: true });
+        cx.drawImage(img, 0, 0);
+        const px = cx.getImageData(0, 0, SIZE, SIZE).data, grid = new Uint8Array(SIZE * SIZE);
+        for (let i = 0; i < grid.length; i++) grid[i] = px[i * 4];
+        resolve(grid);
+      };
+      img.onerror = () => reject(new Error(`worldmap/traffic/${k}.png`));
+      img.src = `/api/runs/${id}/worldmap/traffic/${k}.png${this.vq('?')}`;
+    }).then((grid) => {
+      if (token !== this.token) return;
+      this.tcache.set(k, grid);
+      while (this.tcache.size > CACHE) this.tcache.delete(this.tcache.keys().next().value);
+    }).catch(() => { /* quiet */ }).finally(() => {
+      if (token !== this.token) return;
+      this.tpending.delete(k);
+      this.update(this.lastT);
+    });
+    this.tpending.set(k, p);
   }
 
   /** v26.4.5: the "Refined" toggle: the refiner's surface / object layer of the snapshot at the playhead instead of the class map. */
@@ -412,6 +496,8 @@ export class WorldMapPanel {
         this.refinedMeta = rm;
         const lab = $("#wmRefinedLabel");
         if (lab) lab.hidden = !rm?.exists;
+        const tlab = $("#wmTrafficLabel");
+        if (tlab) tlab.hidden = !meta.traffic;
       }
     } catch { if (token === this.token) this.meta = { exists: false, error: true }; }
     if (token !== this.token) return;
@@ -437,6 +523,7 @@ export class WorldMapPanel {
     const inRange = k >= 0 && this.lastT - this.poseT[k] <= STALE_S + (this.poseT[k + 1] - this.poseT[k] || 0);
     this.k = inRange ? k : -1;
     if (this.k >= 0 && !this.cache.has(this.k)) this.request(this.k);
+    if (this.traffic && this.k >= 0 && !this.tcache.has(this.k)) this.requestTraffic(this.k);
     this.refreshCell();
     this.paintIfNeeded();
   }
@@ -492,7 +579,7 @@ export class WorldMapPanel {
     const f = this.currentHazardFrame();
     const grid = this.k >= 0 ? this.cache.get(this.k) : null;
     const sr = this.selection?.region, si = this.selection?.item;
-    const sig = `${this.run?.id}|${this.refined ? "R" : ""}|${this.k}|${grid ? 1 : 0}|${f?.index}|${this.getStyle()?.version}|${si ? `${si.trackId}/${si.className}` : ""}|${sr ? `${sr.col},${sr.row}` : ""}`;
+    const sig = `${this.run?.id}|${this.refined ? "R" : ""}${this.traffic ? (this.tcache.has(this.k) ? "T" : "t") : ""}|${this.k}|${grid ? 1 : 0}|${f?.index}|${this.getStyle()?.version}|${si ? `${si.trackId}/${si.className}` : ""}|${sr ? `${sr.col},${sr.row}` : ""}`;
     if (sig === this.sig) return;
     this.sig = sig;
     this.updateRegion(this.refined ? null : grid);      // regions and wall lines read class ids; the refined layer holds kinds
@@ -527,6 +614,23 @@ export class WorldMapPanel {
       }
       octx.putImageData(img, 0, 0);
       ctx.drawImage(this.off, 0, 0, W, W);
+      const tg = this.traffic && !this.refined ? this.tcache.get(this.k) : null;
+      if (tg) {                                              // v26.5.13: the traffic layer: family colours, then the inferred-surface outline
+        const timg = octx.createImageData(SIZE, SIZE), tout = timg.data;
+        for (let i = 0, j = 0; i < tg.length; i++, j += 4) {
+          const c = trafficColor(tg[i]);
+          if (c) { tout[j] = c[0]; tout[j + 1] = c[1]; tout[j + 2] = c[2]; tout[j + 3] = c[3]; }
+        }
+        octx.putImageData(timg, 0, 0);
+        ctx.drawImage(this.off, 0, 0, W, W);
+        const tsegs = trafficEdgeSegments(tg);
+        this.canvas.dataset.trafficEdges = String(tsegs.length);
+        if (tsegs.length) {
+          ctx.strokeStyle = "rgba(255,255,255,0.95)"; ctx.lineWidth = Math.max(1.5, W / 300); ctx.beginPath();
+          for (const [x1, y1, x2, y2] of tsegs) { ctx.moveTo(x1 * s, y1 * s); ctx.lineTo(x2 * s, y2 * s); }
+          ctx.stroke();
+        }
+      }
     } else {
       ctx.fillStyle = "#6b7280"; ctx.font = `${Math.round(W / 28)}px sans-serif`; ctx.textAlign = "center";
       ctx.fillText(this.run && this.meta?.exists ? "no snapshot at this time" : "", W / 2, W / 2);

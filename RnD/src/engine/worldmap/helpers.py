@@ -32,6 +32,7 @@ def frames_from_hazards(hazards: dict[str, Any]) -> list[dict[str, Any]]:
                 "depthScale": e.get("depthScale"),
                 "ego": e,
                 "dcorr": fr.get("depthCorrection"),
+                "worldTracks": fr.get("worldTracks"),  # v26.5.13: the traffic layer reads them (a phone rig only)
             }
         )
     return out

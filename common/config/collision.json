@@ -66,7 +66,8 @@
     "passUnderGoneSeconds": 1.5,
     "passUnderMinWidth": 0.15,
     "evidenceLookbackSeconds": 3.0, "evidenceLeadSeconds": 2.0,
-    "announceGroups": ["road", "rail"]
+    "announceGroups": ["road", "rail"],
+    "mapSurface": {"maxShare": 0.6, "aheadM": [0.5, 3.0], "minCells": 40, "minShare": 0.6}
   },
   "classes": {
     "static":  ["pole", "sign", "traffic-light", "traffic-light pedestrians", "traffic-sign", "sidewalk-obstacle",

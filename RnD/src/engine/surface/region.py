@@ -68,3 +68,47 @@ def smooth_bounds(
     both = ~np.isnan(prev) & ~np.isnan(cur)
     out[both] = (1 - alpha) * prev[both] + alpha * cur[both]
     return out
+
+
+def seed_share(grid: npt.NDArray[np.integer[Any]], ids: ClassIds, config: dict[str, Any]) -> float:
+    """v26.5.13: how sure the image is about the surface under the seed box: the share of the box's walkable-surface
+    pixels (every surface group) that belong to the leading group; 0.0 when the box holds none."""
+    gh, gw = grid.shape
+    x0, y0, x1, y1 = config["surfaces"]["seedBox"]
+    box = grid[
+        int(y0 * gh) : max(int(math.ceil(y1 * gh)), int(y0 * gh) + 1),  # noqa: RUF046
+        int(x0 * gw) : max(int(math.ceil(x1 * gw)), int(x0 * gw) + 1),  # noqa: RUF046
+    ]
+    counts = np.bincount(box.ravel(), minlength=int(grid.max()) + 1)
+    per_group = [int(counts[cls[cls < len(counts)]].sum()) for cls in ids.surface_groups.values() if cls.size]
+    total = sum(per_group)
+    return max(per_group) / total if total else 0.0
+
+
+def map_surface_group(
+    classes: npt.NDArray[Any],
+    replaced: npt.NDArray[Any],
+    fwd: npt.NDArray[Any],
+    right: npt.NDArray[Any],
+    ids: ClassIds,
+    lane_half: float,
+    cfg: dict[str, Any],
+) -> str | None:
+    """v26.5.13: the surface group the map's TRAFFIC-inferred cells (``replaced``) under the user's lane (``aheadM``
+    range, +-``lane_half``) hold: the leading group when at least ``minCells`` of them lie there and it has ``minShare``
+    of them. None otherwise."""
+    lo, hi = (float(v) for v in cfg.get("aheadM", [0.5, 3.0]))
+    m = replaced & (fwd >= lo) & (fwd <= hi) & (np.abs(right) <= lane_half)
+    if int(np.count_nonzero(m)) < int(cfg.get("minCells", 40)):
+        return None
+    cls = classes[m]
+    best: tuple[int, str] | None = None
+    total = 0
+    for group, gids in ids.surface_groups.items():
+        k = int(np.count_nonzero(np.isin(cls, gids)))
+        total += k
+        if best is None or k > best[0]:
+            best = (k, group)
+    if best is None or total == 0 or best[0] < float(cfg.get("minShare", 0.6)) * total:
+        return None
+    return best[1]

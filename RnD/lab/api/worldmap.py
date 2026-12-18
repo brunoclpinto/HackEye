@@ -19,6 +19,10 @@ from lab.api.deps import _cid, _collision, _run
 # worldmap.npz: classes (N,200,200) uint8 (255 = unknown), conf (N,200,200) uint8, surface / object (N,200,200) uint8
 # (v26.2.4, the layers on their own), t, pose (N,3), cellM, origin, ms;
 # v26.2.10: alignDeg / alignM / agree / agreePrior (N,).
+# v26.5.13 (a phone run only): traffic (N,200,200) uint8 = dominant traffic family (bits 0-1: 1 person, 2 cyclist,
+# 3 vehicle) | strip index << 2 (15 = no strip) | surface replaced by the inferred one << 6; trafficTable (N,15,5) =
+# per strip: people, bikes, vehicles (distinct tracks), inferred class id, seconds (uint8). Absent on a GoPro run and
+# on a map built before v26.5.13.
 # Built from stored files only (pure numpy, synchronous like the collision pass; never the GPU queue).
 
 _WM_CACHE_RUNS = 1
@@ -101,6 +105,9 @@ def get_worldmap(run_id: str, collision: str | None = None) -> dict[str, Any]:
         "msP95": round(float(np.percentile(ms, 95)), 2),
         "faceClassIds": face_ids,
         "surfaceClassIds": surface_ids,
+        **(
+            {"traffic": True} if "traffic" in wm else {}
+        ),  # v26.5.13: the Traffic toggle shows only for a map with the layer
         "builtAt": str(path.stat().st_mtime_ns),
     }  # v26.2.7: the Lab adds it as ?v= to the cached PNG / pose URLs
 
@@ -151,7 +158,45 @@ def get_worldmap_cell(
         "conf": int(wm["conf"][i, row, col]),
         "surface": cls(wm["surface"]) if layers else None,
         "object": cls(wm["object"]) if layers else None,
+        **(
+            {"traffic": _traffic_cell(wm, i, row, col)} if "traffic" in wm else {}
+        ),  # a phone map only: GoPro payloads unchanged
     }
+
+
+def _traffic_cell(wm: dict[str, Any], i: int, row: int, col: int) -> dict[str, Any] | None:
+    """v26.5.13: the traffic layer at one cell: the dominant family seen there (0 none), the strip it belongs to
+    (people / bikes / vehicles = distinct tracks, the class it implies, seconds) and whether the map's surface there is
+    the inferred one. None = no layer."""
+    if "traffic" not in wm:
+        return None
+    v = int(wm["traffic"][i, row, col])
+    strip = (v >> 2) & 15
+    out: dict[str, Any] = {"family": v & 3, "replaced": bool((v >> 6) & 1), "strip": None}
+    if strip != 15 and "trafficTable" in wm:
+        people, bikes, vehicles, cid, secs = (int(x) for x in wm["trafficTable"][i, strip])
+        out["strip"] = {
+            "people": people,
+            "bikes": bikes,
+            "vehicles": vehicles,
+            "classId": None if cid == 255 else cid,
+            "seconds": secs,
+        }
+    return out
+
+
+@router.get("/api/runs/{run_id}/worldmap/traffic/{index}.png")
+def get_worldmap_traffic_png(run_id: str, index: int, collision: str | None = None) -> Response:
+    """v26.5.13: the traffic layer of snapshot ``index``: a single-channel PNG of the packed ``traffic`` values."""
+    wm = _run_worldmap(run_id, collision)
+    if "traffic" not in wm:
+        raise HTTPException(404, "this map has no traffic layer")
+    if index < 0 or index >= len(wm["traffic"]):
+        raise HTTPException(404, "No such frame")
+    ok, buf = cv2.imencode(".png", np.ascontiguousarray(wm["traffic"][index], dtype=np.uint8))
+    if not ok:
+        raise HTTPException(500, "PNG encode failed")
+    return Response(buf.tobytes(), media_type="image/png", headers={"Cache-Control": "max-age=86400"})
 
 
 @router.get("/api/runs/{run_id}/worldmap/{index}.png")

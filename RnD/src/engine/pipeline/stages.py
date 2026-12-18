@@ -63,6 +63,7 @@ from engine.core.settings import (
 )
 from engine.core.types import (
     LANE_PART_ID_BASE,
+    Region,
 )
 from engine.core.types import (
     Track as _Track,
@@ -225,10 +226,12 @@ from engine.surface.horizon import (
     estimate_horizon,
 )
 from engine.surface.region import (
-    smooth_bounds as _smooth_bounds,
+    map_surface_group,
+    seed_share,
+    walking_region,
 )
 from engine.surface.region import (
-    walking_region,
+    smooth_bounds as _smooth_bounds,
 )
 from engine.surface.trackers import (
     CrosswalkTracker as _CrosswalkTracker,
@@ -876,12 +879,38 @@ def setup(
     return s
 
 
+def _traffic_region(s: RunState, f: FrameState) -> Any:
+    """v26.5.13 (phone, ``worldmap.traffic``): the image's seed-box vote is unsure (the leading surface group holds less than
+    ``surfaces.mapSurface.maxShare`` of the box's surface pixels, or the box has none) and the map (previous frame) holds
+    traffic-inferred cells under the user's lane: the region takes that group (same mask / bounds, new label). Unchanged
+    (the very same object) in every other case, and without an image region, so a GoPro run is untouched."""
+    sm = s.smap
+    mcfg = s.config["surfaces"].get("mapSurface")
+    if not mcfg or sm is None or sm.wm.fusion.tr is None or sm.classes is None or sm.wm.last_traffic is None:
+        return f.region
+    if f.region is None or seed_share(f.grid, s.ids, s.config) >= float(mcfg.get("maxShare", 0.6)):
+        return f.region
+    grp = map_surface_group(
+        sm.classes,
+        ((sm.wm.last_traffic[0] >> 6) & 1).astype(bool),
+        sm.ob.fwd,
+        sm.ob.right,
+        s.ids,
+        float(s.lane_half),
+        mcfg,
+    )
+    if grp is None or f.region.group == grp:
+        return f.region
+    return Region(grp, s.config["surfaces"]["groups"][grp]["label"], f.region.mask, f.region.left, f.region.right)
+
+
 def surface_region(s: RunState, f: FrameState) -> None:
     if not f.keyframe:  # v26.4.9: no image on this tick: the last keyframe's frame values stand
         keyframe.restore_fields(s, f)
         return
     # 1. walking region (+ debounced surface)
     f.region = walking_region(f.grid, s.ids, s.config)
+    f.region = _traffic_region(s, f)  # v26.5.13: the traffic-inferred surface where the image seed vote is unsure
     f.group = None if f.region is None else f.region.group
     f.adopted = s.surface.update(f.t, f.group)
     if f.adopted is not None:
@@ -2015,6 +2044,10 @@ def worldtracks(s: RunState, f: FrameState) -> None:
             predict_only=not f.keyframe,  # v26.4.9: a missed observation is not an unseen track
         )
         s.wtracks.ms.append((time.perf_counter() - f._t_wt) * 1000.0)
+        if s.smap is not None and s.smap.wm.fusion.tr is not None:  # v26.5.13: the seen movers feed the traffic layer
+            s.smap.wm.fusion.traffic_update(
+                f.t, f.wt_out, s.smap.pose
+            )  # (read by the NEXT frame's map snapshot, as build())
         if s.roles.get("courseSource", "image") == "world":
             # read by motion_roles of the NEXT frame (roles run before this stage)
             s.wt_course = _world_courses(f.wt_out)
@@ -2432,9 +2465,11 @@ STAGES: list[Stage] = [
             "group",
             "ids",
             "keyframe",
+            "lane_half",
             "policy",
             "prev_group",
             "region",
+            "smap",
             "surface",
             "t",
         ),

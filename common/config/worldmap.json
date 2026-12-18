@@ -42,6 +42,25 @@
   "objectClearBottomM": 0.5,
   "objectClearRays": 1,
   "objectVoteGain": 2.0,
+  "traffic": {
+    "mode": "mobile",
+    "classes": {"sidewalk": "flat sidewalk", "bike lane": "flat bike-lane", "road": "flat road"},
+    "minSpeedMps": 0.3, "maxSigmaM": 2.0, "sigmaRefM": 0.5, "minWeight": 0.1, "spreadCapM": 0.6,
+    "maxDtS": 1.0, "firstDtS": 0.15, "maxPathPoints": 600, "minTravelM": 1.5,
+    "inferEveryS": 1.0, "cellMinS": 0.3, "joinCells": 3, "fillM": 0.3, "minCells": 20,
+    "minLengthM": 4.0, "maxWidthM": 8.0, "minElongation": 1.5, "continuity": 0.85, "maxGapM": 1.5,
+    "minTracks": 3, "minSeconds": 6.0, "minTrackPoints": 3, "alignCos": 0.7, "alignFrac": 0.6,
+    "roadShare": 0.6, "bikeShare": 0.6,
+    "maxShare": 0.6, "strongMaxShare": 0.8, "strongTracks": 8, "strongContinuity": 0.9, "splitShare": 0.25,
+    "inferredConf": 0.6,
+    "unsureClasses": ["void ground"],
+    "groups": {
+      "walk": ["flat sidewalk", "flat pedestrian-area"],
+      "bike": ["flat bike-lane", "symbol bicycle"],
+      "road": ["flat road", "crosswalk", "parking", "flat driveway", "flat service-lane", "flat road-shoulder",
+               "lane-line-dashed", "continuous solid", "marking-other", "discrete stop-line", "flat rail-track"]
+    }
+  },
   "wobbleDegPerS": 0.0,
   "wobbleFreeDegPerS": 0.0,
   "classes": {
