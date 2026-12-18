@@ -228,6 +228,14 @@ class Fusion:
             g1, g2 = self._grp[cid.astype(np.int64)], self._grp[sec_cls.astype(np.int64)]
             split = known & (g1 >= 0) & (g2 >= 0) & (g1 != g2) & (second >= float(c.get("splitShare", 0.25)) * raw)
             unsure |= split
+        # v26.5.13 safety (Opus gate): a cell the segmentation reads as road-group (road, crosswalk, rail ...) is
+        # never turned into a walkable surface by traffic (people crossing a road do not make it a sidewalk);
+        # only an inferred road may replace it
+        keep = c.get("keepGroup")
+        if keep is not None and keep in (c.get("groups") or {}):
+            gid = list((c.get("groups") or {}).keys()).index(keep)
+            road_cls = self.names.index(c["classes"]["road"]) if c["classes"].get("road") in self.names else -1
+            unsure &= ~(known & (self._grp[cid.astype(np.int64)] == gid) & (tr.inferred[iy, ix] != road_cls))
         return np.asarray(has & unsure)
 
     def apply_traffic(

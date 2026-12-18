@@ -53,6 +53,7 @@
     "roadShare": 0.6, "bikeShare": 0.6,
     "maxShare": 0.6, "strongMaxShare": 0.8, "strongTracks": 8, "strongContinuity": 0.9, "splitShare": 0.25,
     "inferredConf": 0.6,
+      "keepGroup": "road",
     "unsureClasses": ["void ground"],
     "groups": {
       "walk": ["flat sidewalk", "flat pedestrian-area"],

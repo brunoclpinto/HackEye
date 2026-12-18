@@ -148,7 +148,7 @@ def test_authority_only_unsure_cells_are_replaced_and_objects_never():
     fu.votes[:] = 0
     fu.votes[ROAD, i0[0], j0[0]] = 5.0  # confident road (share 1.0): kept
     fu.votes[ROAD, i0[1], j0[1]] = 2.0
-    fu.votes[SW, i0[1], j0[1]] = 1.5  # share 0.57 < 0.6: unsure -> replaced
+    fu.votes[SW, i0[1], j0[1]] = 1.5  # share 0.57 < 0.6 but road-led: kept (keepGroup road, Opus gate)
     fu.votes[VOID, i0[2], j0[2]] = 5.0  # confident void: still replaceable (void ground)
     fu.votes[SW, i0[3], j0[3]] = 3.0  # confident sidewalk: nothing to change
     fu.votes[BLD, i0[4], j0[4]] = 5.0  # a wall: never
@@ -157,14 +157,35 @@ def test_authority_only_unsure_cells_are_replaced_and_objects_never():
     inside = np.ones(len(iy), bool)
     v = fu.votes[:, iy, ix]
     rep = fu._replaceable(v, iy, ix, inside, np.float32(1.0))
-    assert rep.tolist() == [False, True, True, False, True, True]  # the object test is apply_traffic's
+    assert rep.tolist() == [False, False, True, False, True, True]  # the object test is apply_traffic's
     classes = np.where(v.sum(axis=0) > 0, fu.classes[v.argmax(axis=0)], UNK).astype(np.uint8)
     conf = np.full(len(iy), 200.0)
     obs = SimpleNamespace(kind=kind)
     c2, f2, _s, rep2 = fu.apply_traffic(v, iy, ix, inside, np.float32(1.0), classes, conf, None, obs)
-    assert rep2.tolist() == [False, True, True, False, False, True]
-    assert c2.tolist() == [ROAD, SW, SW, SW, BLD, SW]
-    assert f2[1] == 200.0 and f2[5] >= 255 * 0.6 - 1e-6  # an unknown cell gets the inferred confidence
+    assert rep2.tolist() == [False, False, True, False, False, True]
+    assert c2.tolist() == [ROAD, ROAD, SW, SW, BLD, SW]
+    assert f2[2] == 200.0 and f2[5] >= 255 * 0.6 - 1e-6  # an unknown cell gets the inferred confidence
+
+
+def test_people_never_turn_a_road_led_cell_into_sidewalk_but_an_inferred_road_may_replace_it():
+    """Opus gate (keepGroup road): people crossing a road (crosswalk) do not make it a sidewalk; a road strip may
+    still settle an unsure road-led cell."""
+    fu, _ = _fusion()
+    _walk(fu, [("a", "person", 0.0), ("b", "person", 0.4), ("c", "person", -0.4), ("d", "person", 0.2)])
+    ii, jj = np.nonzero(fu.tr.inferred == SW)
+    iy, ix = ii[:2], jj[:2]
+    fu.votes[:] = 0
+    fu.votes[CW, iy, ix] = 2.0
+    fu.votes[SW, iy, ix] = 1.5  # crosswalk-led, unsure (0.57)
+    v = fu.votes[:, iy, ix]
+    assert not fu._replaceable(v, iy, ix, np.ones(2, bool), np.float32(1.0)).any()
+    fu.tr.inferred[iy, ix] = ROAD
+    assert fu._replaceable(v, iy, ix, np.ones(2, bool), np.float32(1.0)).all()
+    fu2, _ = _fusion(keepGroup=None)  # the guard off: the v26.5.13 W1 behaviour
+    _walk(fu2, [("a", "person", 0.0), ("b", "person", 0.4), ("c", "person", -0.4), ("d", "person", 0.2)])
+    fu2.votes[:] = 0
+    fu2.votes[CW, iy, ix], fu2.votes[SW, iy, ix] = 2.0, 1.5
+    assert fu2._replaceable(fu2.votes[:, iy, ix], iy, ix, np.ones(2, bool), np.float32(1.0)).all()
 
 
 def test_a_split_between_walkable_groups_is_unsure_and_a_well_observed_strip_relaxes_the_share():
