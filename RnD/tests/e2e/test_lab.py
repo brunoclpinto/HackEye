@@ -937,10 +937,10 @@ def test_resolution_select_and_run_badge(page):
     known = {r["id"] for r in api("/api/runs")}
     page.select_option("#profileSel", "576p")
     page.fill("#rangeEnd", "6")          # a few seconds: the short recording is minutes long now
-    page.click("#analyseBtn")
-    page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('1024×576')", timeout=scaled(120_000))
-    run_id = next(r["id"] for r in api("/api/runs") if r["id"] not in known)
     try:
+        page.click("#analyseBtn")
+        page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('1024×576')", timeout=scaled(120_000))
+        run_id = next(r["id"] for r in api("/api/runs") if r["id"] not in known)
         run = api(f"/api/runs/{run_id}")
         assert run["request"]["profile"] == "576p" and run["inputSpec"]["w"] == 1024 and run["inputSpec"]["h"] == 576
         assert "1024×576" in page.inner_text("#runList")
@@ -950,9 +950,11 @@ def test_resolution_select_and_run_badge(page):
         page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('run ')")
         assert page.input_value("#profileSel") == "576p"
     finally:
-        path = os.path.join(LAB_DIR_MOUNT, "runs", run_id) if LAB_DIR_MOUNT else ""
-        if path and os.path.isdir(path):
-            shutil.rmtree(path)
+        # v26.5.13: every new run goes, also after a timeout (a leftover 0014 run stopped the cron re-analysing it)
+        for rid in {r["id"] for r in api("/api/runs")} - known:
+            path = os.path.join(LAB_DIR_MOUNT, "runs", rid) if LAB_DIR_MOUNT else ""
+            if path and os.path.isdir(path):
+                shutil.rmtree(path)
 
 
 # ---- v26.2: panel auto-scroll, quarter clocks, depth ------------------------------------------------------------

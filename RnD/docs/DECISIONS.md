@@ -2552,3 +2552,5 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 2. The road strips on 0014 (433-714 s) are unverified against the video.
 3. The spoken-surface path never fired on these runs (no unit test).
 4. Offline map pass of 0014 135 s → ~195 s; online inference ~75 ms per second of video.
+
+**Process lesson (E2E vs the cron, 2026-12-18).** E2E started right after the bump ran against the cron's re-analysis: 11 tests timed out waiting behind the queue (all pass on an idle Lab: 114 / 114), and one timed-out test left its 576p 0014 run, so the cron skipped 0014. Run E2E after the cron re-analysis finishes; the resolution test now removes every new run in its `finally`.
