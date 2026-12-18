@@ -138,16 +138,18 @@ def test_click_on_an_item_marker_reads_that_item(page):
         doc = api(f"/api/runs/{run}/hazards?from={a}&to={a + 30}")
         frames = doc["frames"]
         for k, f in enumerate(frames):
-            if f["t"] < rq["start"] + 1.0 or k + 1 >= len(frames):
+            if f["t"] < rq["start"] + 1.0 or k < 1 or k + 1 >= len(frames):
                 continue                                           # v26.5.9: a seek onto the first frame draws no new frame (no status)
             hs = [h for h in f.get("hazards", []) if h.get("distanceM") is not None and h.get("lateralM") is not None]
-            nxt = {o.get("trackId"): o for o in frames[k + 1].get("hazards", []) if o.get("distanceM") is not None and o.get("lateralM") is not None}
+            # v26.5.11: the seek can land on the neighbouring frame (t 1.0001 picked, frame at 0.83 drawn): keep items seen on both neighbours
+            near = [{o.get("trackId"): o for o in g.get("hazards", []) if o.get("distanceM") is not None and o.get("lateralM") is not None}
+                    for g in (frames[k - 1], frames[k + 1])]
             for h in hs:
                 if massive.search(h.get("className") or "") or not (3 < h["distanceM"] < 15 and abs(h["lateralM"]) < 6):
                     continue
-                o2 = nxt.get(h.get("trackId"))
-                if o2 is None or abs(o2["distanceM"] - h["distanceM"]) > 0.3 or abs(o2["lateralM"] - h["lateralM"]) > 0.3:
-                    continue                                       # v26.5.11: a flickering item (a curb seen on one frame only) may not be the drawn one
+                if any((o2 := n.get(h.get("trackId"))) is None or abs(o2["distanceM"] - h["distanceM"]) > 0.3
+                       or abs(o2["lateralM"] - h["lateralM"]) > 0.3 for n in near):
+                    continue                                       # v26.5.11: an item missing on a neighbour frame may not be the drawn one
                 if any(o is not h and not massive.search(o.get("className") or "") and abs(o["distanceM"] - h["distanceM"]) < 1.5
                        and abs(o["lateralM"] - h["lateralM"]) < 1.5 for o in hs):
                     continue                                       # keep the nearest-marker rule out of the test
