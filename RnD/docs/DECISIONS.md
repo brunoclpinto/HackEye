@@ -2638,3 +2638,24 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 **Gate.** Unit 2766 passed; equivalence 0 value drift (200 cases; labapi re-captured for the new `calibration.noGps` / `noImu` keys). Note: `equivalence.py capture --only` rewrites `manifest.json` with only the selected cases; the labapi entry was merged back by hand (README updated). After the bump + cron re-analysis (4 × c1 done): E2E 111 / 114 in the full run; the 3 failures (`test_body_settings_controls_persist_and_hint`, `test_audit_badges_and_the_suspect_filter`, `test_audit_badge_says_when_there_is_no_lidar`) pass alone (O63); the body-settings test also failed once in 3 alone runs (`#bodyHint` wait timing), so O63 now covers a plain flake too. 0014 settings intact (side left).
 
 **Effect on v26.5.18.** Nothing shipped in v26.5.16-17, so there is nothing to stack: v26.5.18 becomes the final 7-case table plus the open A4 / A5 decision ([`plans/v26.5.18.md`](plans/v26.5.18.md)).
+
+## v26.5.18 — final sensor-loss table; no correction shipped (plan [`plans/v26.5.18.md`](plans/v26.5.18.md); results [`plans/v26.5.18-W1-results.md`](plans/v26.5.18-W1-results.md); 2026-12-19)
+
+**Input.** Master plan `plans/v26.5-sensor-loss.md`; v26.5.16-17 shipped nothing, so there was nothing to stack. Final table of all 7 cases (+ the determinism floor N) on the v26.5.17 code, truth = c1, `sensor_ab.py --pair geom`.
+
+| case | n | mean / median dev m | clock hrs | speech | beeps | audit wrong sp / bp | warnings missed or re-timed (of 297) |
+|---|---|---|---|---|---|---|---|
+| N | 130649 | 0.00 / 0.00 | 0 | 203/203 | 404/404 | 3 / 8 | 0 |
+| L | 125772 | 0.70 / 0.40 | 0.01 | 47/203 | 233/404 | 5 / 63 | 85 |
+| G | 128765 | 0.07 / 0.00 | 0.00 | 74/203 | 301/404 | 0 / 7 | 41 |
+| I | 65002 | 1.72 / 0.18 | 0.05 | 3/203 | 168/404 | 4 / 3 | 161 |
+| LG | 125677 | 0.70 / 0.40 | 0.01 | 41/203 | 240/404 | 4 / 63 | 82 |
+| LI | 64812 | 2.00 / 0.68 | 0.05 | 3/203 | 157/404 | 7 / 34 | 163 |
+| GI | = I | | | | | | |
+| LGI | = LI | | | | | | |
+
+Old v26.5.15 track-id pairing, same passes: L 4.39 / 2.13 (n 7553), G 3.54 / 1.07 (28163), I 5.70 / 3.26 (290), LG 4.10 / 1.92 (7558), LI 6.59 / 5.14 (254). **Finding.** The track-id numbers measured the surviving tracks only; with geometric pairing the distance error is small (0.07-2.0 m) and the sensor loss shows in the events (speech recurrence 1-36 %, 29-55 % of warnings re-timed or lost for L / I). The step length is the one metric lever (G, I). **Open:** A4 `w50r` and A5 margin 0.15 stay off (guard; user decision pending). Their v26.5.16 numbers (A4 −0.12 m, +3 wrong phrases) were measured with track-id pairing; re-score with `--pair geom` before switching either on. The 3 new A4 wrong phrases (0014 429.5 s vehicle "in 2" vs LiDAR 4.8 m; 0014 664.3 s person "in 7" vs 2.1 m; 0021 217.5 s building "in 5" vs 6.7 m) were listed for the user on 2026-12-19; next research lead = a metric step source without GPS / IMU.
+
+**Correction to v26.5.15-17.** The headline distance numbers of those entries (L 4.39 m, G 3.54 m, I 5.70 m) came from track-id pairing and measure the surviving tracks, not the distances; with geometric pairing L is 0.70 m, G 0.07 m, I 1.72 m. Their verdicts stand (every approach also failed the guard or gained nothing on the event columns); the v26.5.17 G attribution (the step length is the only driver) stands, its 3.5 m magnitude does not. CONTRACTS now holds the current table (sensor loss: expected error floor).
+
+**Gate.** Docs only (no code since v26.5.17: unit / equivalence unchanged); E2E after the bump below.
