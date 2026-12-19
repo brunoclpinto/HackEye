@@ -49,7 +49,9 @@ MIN_FREE_GB = 20.0
 
 
 def case_drop(case: str) -> list[str]:
-    """``"LG"`` -> ["lidar", "gps"]; unknown letters raise."""
+    """``"LG"`` -> ["lidar", "gps"]; ``"N"`` -> [] (nothing dropped); unknown letters raise."""
+    if case == "N":  # v26.5.17: no loss = the full-sensor default re-run (the determinism floor)
+        return []
     bad = [c for c in case if c not in LETTER]
     if bad or not case:
         raise ValueError(f"bad case {case!r}: letters L, G, I")
@@ -65,14 +67,18 @@ def slim(hz: dict[str, Any]) -> dict[str, Any]:
     """What the metrics read of a hazards doc: per frame index {trackId: (distanceM, clock, bearingDeg)} + heading; the camera
     height (median of the frames' ego.cameraHeightM, else the setting) and the step length."""
     obj: dict[int, dict[Any, tuple[float, int | None, float | None]]] = {}
+    geo: dict[int, dict[Any, tuple[Any, Any]]] = {}  # v26.5.17: per frame {trackId: (className, bbox)} for the geometric pairing
     heading: dict[int, float] = {}
     hs = []
     for f in hz["frames"]:
         d = {}
+        g = {}
         for z in f.get("hazards", []):
             if z.get("distanceM") is not None and z.get("trackId") is not None:
                 d[z["trackId"]] = (float(z["distanceM"]), z.get("clock"), z.get("bearingDeg"))
+                g[z["trackId"]] = (z.get("className"), z.get("bbox"))
         obj[f["index"]] = d
+        geo[f["index"]] = g
         e = f.get("ego") or {}
         if e.get("headingDeg") is not None:
             heading[f["index"]] = float(e["headingDeg"])
@@ -80,17 +86,88 @@ def slim(hz: dict[str, Any]) -> dict[str, Any]:
             hs.append(float(e["cameraHeightM"]))
     st = hz.get("settings", {})
     cam_h = stats.median(hs) if hs else st.get("cameraHeightM")
-    return {"obj": obj, "heading": heading, "camH": cam_h, "step": st.get("stepLengthM"),
+    return {"obj": obj, "geo": geo, "heading": heading, "camH": cam_h, "step": st.get("stepLengthM"),
             "simulate": st.get("simulate")}
 
 
-def pairs(truth: dict[str, Any], var: dict[str, Any], max_m: float = MAX_TRUTH_M) -> list[tuple[Any, float, float, Any, Any]]:
+PAIR = "track"  # default pairing of ``pairs`` ("track" | "geom"); the CLIs set it with ``--pair`` (``set_pair``)
+GEOM_BEARING_DEG = 8.0
+GEOM_MIN_IOU = 0.0
+
+
+def set_pair(mode: str) -> None:
+    global PAIR
+    if mode not in ("track", "geom"):
+        raise ValueError(f"pair mode {mode!r}: track | geom")
+    PAIR = mode
+
+
+def _iou(a: Any, b: Any) -> float | None:
+    if not a or not b:
+        return None
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    i = w * h
+    u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i
+    return i / u if u > 0 else 0.0
+
+
+def geom_match(td: dict[Any, tuple[float, Any, Any]], tg: dict[Any, tuple[Any, Any]], vd: dict[Any, tuple[float, Any, Any]],
+               vg: dict[Any, tuple[Any, Any]], max_m: float = MAX_TRUTH_M, tol_deg: float = GEOM_BEARING_DEG,
+               min_iou: float = GEOM_MIN_IOU) -> list[tuple[Any, Any]]:
+    """One frame, no track ids: greedy one-to-one (truth object, variant object) pairs of the SAME class whose bearings differ by
+    <= ``tol_deg`` (and, when both have a box, whose image boxes overlap with IoU > ``min_iou``), cheapest first (cost = |bearing diff| / tol
+    + (1 - IoU); the distance is NOT used, so the deviation is not biased towards zero). Only truth objects <= ``max_m``."""
+    cand = []
+    for tid, (tm, _tc, tb) in td.items():
+        if tm > max_m or tb is None:
+            continue
+        tcls, tbox = tg.get(tid, (None, None))
+        for vid, (_vm, _vc, vb) in vd.items():
+            if vb is None:
+                continue
+            vcls, vbox = vg.get(vid, (None, None))
+            if tcls != vcls:
+                continue
+            db = abs(float(vb) - float(tb))
+            if db > tol_deg:
+                continue
+            iou = _iou(tbox, vbox)
+            if iou is not None and iou <= min_iou:
+                continue
+            cand.append((db / tol_deg + (1.0 - (iou if iou is not None else 0.0)), str(tid), str(vid), tid, vid))
+    cand.sort(key=lambda c: c[:3])
+    ut: set[Any] = set()
+    uv: set[Any] = set()
+    out = []
+    for _c, _a, _b, tid, vid in cand:
+        if tid in ut or vid in uv:
+            continue
+        ut.add(tid)
+        uv.add(vid)
+        out.append((tid, vid))
+    return out
+
+
+def pairs(truth: dict[str, Any], var: dict[str, Any], max_m: float = MAX_TRUTH_M,
+          mode: str | None = None) -> list[tuple[Any, float, float, Any, Any]]:
     """[(key, truth m, variant m, truth (clock, bearing), variant (clock, bearing))] of the objects present in both, truth <= max_m,
-    sorted by key (frame index, track id)."""
+    sorted by key (frame index, truth track id). ``mode`` "track" (default ``PAIR``) = the same frame index + track id; "geom" (v26.5.17) =
+    per frame the same class + bearing within ``GEOM_BEARING_DEG`` + image-box overlap, greedy one-to-one (track ids drift once the IMU
+    is gone, v26.5.15: 5-199 pairs per recording); the key is (frame, TRUTH track id) either way."""
+    mode = mode or PAIR
     out = []
     for i, td in truth["obj"].items():
         vd = var["obj"].get(i)
         if not vd:
+            continue
+        if mode == "geom":
+            for tid, vid in geom_match(td, (truth.get("geo") or {}).get(i, {}), vd, (var.get("geo") or {}).get(i, {}), max_m):
+                tm, tc, tb = td[tid]
+                vm, vc, vb = vd[vid]
+                out.append(((i, tid), tm, vm, (tc, tb), (vc, vb)))
             continue
         for tid, (tm, tc, tb) in td.items():
             if tm <= max_m and tid in vd:
@@ -276,6 +353,9 @@ def score_variant(rec: str, hz: dict[str, Any], ev: list[dict[str, Any]], tr: di
     else:
         out["ci95"] = list(bootstrap_ci(d))
     if with_audit:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        import engine.core.paths  # noqa: F401  (loads src/engine before tests/ shadows it)
         from lab import recordings
         from lab.stages import lidar as stage_lidar
         from lab.stages.audit import audit
@@ -411,14 +491,17 @@ def main() -> None:
     ap.add_argument("--overrides", default="{}", help="JSON of collision dotted keys applied to every case")
     ap.add_argument("--baseline", default=None, help="a finished label's results .json: the CI is of (variant - baseline)")
     ap.add_argument("--reuse", action="store_true", help="reuse kept variants of this label")
+    ap.add_argument("--pair", default="track", choices=["track", "geom"],
+                    help="object pairing: track = frame + track id (v26.5.15); geom = per frame same class + bearing + box overlap (v26.5.17)")
     ap.add_argument("--truth", default=None, help="the truth collision id (default: the latest finished collision of each run)")
     a = ap.parse_args()
+    set_pair(a.pair)
     extra = json.loads(a.overrides)
     recs = a.recs.split(",")
     OUT.mkdir(parents=True, exist_ok=True)
     print(f"free disk: {free_gb():.0f} GB", flush=True)
     truths = {r: truth_of(r, a.truth) for r in recs}
-    res: dict[str, Any] = {"label": a.label, "overrides": extra, "baseline": a.baseline, "dir": str(OUT / a.label), "cases": {}}
+    res: dict[str, Any] = {"label": a.label, "pair": a.pair, "overrides": extra, "baseline": a.baseline, "dir": str(OUT / a.label), "cases": {}}
     for case in a.cases.split(","):
         bs = baseline_slims_of(a.baseline, case) if a.baseline else None
         res["cases"][case] = evaluate(case, extra, a.label, recs, bs, a.reuse, truths)

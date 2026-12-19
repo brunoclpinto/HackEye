@@ -28,6 +28,10 @@ def mean_dev(truth: dict[str, Any], var: dict[str, Any]) -> float:
     return stats.mean(d) if d else float("inf")
 
 
+def _clocks(prs: list) -> list[int]:
+    return [c for c in (ab.clock_dev(p[3][0], p[4][0]) for p in prs) if c is not None]
+
+
 def select_loro(devs: dict[str, dict[str, list[float]]], recs: list[str]) -> dict[str, str]:
     """devs[name][rec] = per-object |dev| list (name "off" = the uncorrected). Per held-out rec: the name with the lowest pooled
     mean on the other recordings."""
@@ -51,8 +55,10 @@ def main() -> None:
     ap.add_argument("--baseline", default=BASELINE)
     ap.add_argument("--recs", default=",".join(ab.RUNS))
     ap.add_argument("--reuse", action="store_true")
+    ap.add_argument("--pair", default="track", choices=["track", "geom"], help="object pairing (sensor_ab.set_pair)")
     ap.add_argument("--only", default="", help="comma list of grid names to run (default all)")
     a = ap.parse_args()
+    ab.set_pair(a.pair)
     grid = json.loads(a.grid)
     if a.only:
         grid = {k: v for k, v in grid.items() if k in a.only.split(",")}
@@ -60,20 +66,25 @@ def main() -> None:
     truths = {r: ab.truth_of(r) for r in recs}
     base = ab.baseline_slims_of(a.baseline, a.case)
     devs: dict[str, dict[str, list[float]]] = {"off": {}}
+    clk: dict[str, dict[str, list[int]]] = {"off": {}}  # v26.5.17: clock-hour deviation of the paired objects
     diffs: dict[str, dict[str, list[float]]] = {}
     for r in recs:
         devs["off"][r] = [abs(p[2] - p[1]) for p in ab.pairs(truths[r]["slim"], base[r])]
+        clk["off"][r] = _clocks(ab.pairs(truths[r]["slim"], base[r]))
     for name, extra in grid.items():
-        devs[name], diffs[name] = {}, {}
+        devs[name], diffs[name], clk[name] = {}, {}, {}
         for r in recs:
             hz, ev = ab.run_variant(r, a.case, extra, ab.OUT / f"{a.label}-{name}" / a.case / r, a.reuse)
             sv = ab.slim(hz)
             devs[name][r] = [abs(p[2] - p[1]) for p in ab.pairs(truths[r]["slim"], sv)]
+            clk[name][r] = _clocks(ab.pairs(truths[r]["slim"], sv))
             diffs[name][r] = ab.paired_diff(truths[r]["slim"], sv, base[r])
             print(name, r, round(mean_dev(truths[r]["slim"], sv), 3), "base", round(mean_dev(truths[r]["slim"], base[r]), 3), flush=True)
     pick = select_loro(devs, recs)
     pooled = [x for r in recs for x in (diffs[pick[r]][r] if pick[r] != "off" else [])]
-    out = {"pick": pick, "grid": {n: {r: round(stats.mean(devs[n][r]), 4) for r in recs} for n in devs},
+    out = {"pair": a.pair, "pick": pick,
+           "clock": {n: round(stats.mean([x for r in recs for x in clk[n][r]] or [0]), 4) for n in clk},
+           "n": {n: sum(len(devs[n][r]) for r in recs) for n in devs}, "grid": {n: {r: round(stats.mean(devs[n][r]), 4) for r in recs} for n in devs},
            "pooled": {n: round(stats.mean([x for r in recs for x in devs[n][r]]), 4) for n in devs},
            "looDiff": {"n": len(pooled), "mean": round(stats.mean(pooled), 4) if pooled else None,
                        "ci95": list(ab.bootstrap_ci(pooled))}}

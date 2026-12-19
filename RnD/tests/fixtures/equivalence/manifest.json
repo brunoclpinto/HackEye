@@ -1195,7 +1195,7 @@
    "seconds": 14.4
   },
   "labapi": {
-   "bytes": 47000,
+   "bytes": 47012,
    "fixture": "chest0004_review9",
    "kind": "api",
    "window": "w0"
@@ -1787,7 +1787,7 @@
    "reason": "window longer than 40 s: default mode only (run time)"
   }
  ],
- "totalBytes": 41264100,
+ "totalBytes": 41264112,
  "volatile": [
   "analysisVersion",
   "baseUpdatedAt",

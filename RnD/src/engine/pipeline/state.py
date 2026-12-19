@@ -181,6 +181,7 @@ class RunState:
     hz_cfg: Any = None
     hz_source: Any = None
     hz_off: Any = None
+    no_imu: Any = None  # v26.5.17: a phone without gyro / accelerometer arrays (calibration.noImu.* apply)
     hz_abs: Any = None  # v26.5.7: the absolute gravity horizon is on (mobile rig)
     tilt: Any = None  # v26.5.7: the tilted pinhole ground geometry is on (mobile rig, depth distances)
     tilt_features: Any = (

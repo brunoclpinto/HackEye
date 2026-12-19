@@ -255,7 +255,9 @@
     "thresholds": {"beep": 0.0, "speak": 0.0}
   },
   "perception": {"keyframeEvery": 1},
-  "calibration": {"noLidar": {"heightScale": 1.0, "heightOffsetM": 0.0, "stepMargin": 0.0}},
+  "calibration": {"noLidar": {"heightScale": 1.0, "heightOffsetM": 0.0, "stepMargin": 0.0},
+    "noGps": {"stepRatio": null, "cadenceSlope": null, "cadenceRefHz": 1.8},
+    "noImu": {"gpsStep": false, "horizonEma": null, "horizonMaxStep": null, "stationary": {"medianSeconds": null, "enterPx": null, "leavePx": null, "enterSeconds": null, "leaveSeconds": null}, "flowHeadingGain": 1.0, "flowHeadingTauS": 0.0}},
   "depth": {
     "lidar": {
       "mode": "auto",

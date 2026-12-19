@@ -2613,3 +2613,28 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 **Tools.** `tools/ab/fit_nolidar_curve.py`, `grid_nolidar.py`, `grid_loro.py`, `warn_loro.py`, `warn_timing.py`, `guard.py`; `sensor_ab.py --truth <cid>` (default: the latest done collision). Warning pairing is by label + first-warning time within 4 s (event track ids drift between passes: 9 / 187 shared on 0014).
 
 **Gate.** Unit 2751 passed; E2E 114 / 114; equivalence 0 drift (200 cases; labapi re-captured for the new keys); `test_lidar_run` helper drops the now-explicit `objectFactorNoLidar` when a test sets `objectFactor` (shipped value unchanged 0.75).
+
+## v26.5.17 — −GPS and −IMU calibration: six approaches, all dropped (plan [`plans/v26.5.17.md`](plans/v26.5.17.md); results [`…-W1-results.md`](plans/v26.5.17-W1-results.md), [`…-W2-results.md`](plans/v26.5.17-W2-results.md); 2026-12-19)
+
+**Input.** Master plan [`plans/v26.5-sensor-loss.md`](plans/v26.5-sensor-loss.md), cases G (phone without GPS), I (without IMU), LG / LI. Truth = c1 of 0014 / 0018 / 0019 / 0021 (re-created after the v26.5.16 bump). Same ship rule as v26.5.16 (LORO 4 folds, pooled CI < 0, guard not worse).
+
+**Harness.** `sensor_ab.py --pair geom`: without the IMU the track ids diverge, so objects are paired per frame by class + bearing (8°) + box overlap, greedy one-to-one, distance not in the cost. I goes from 290 pairs (5.70 m, v26.5.15, unreliable) to 65,002 pairs: **I = 1.72 m mean** (median 0.18), LI 2.00 m. Case `N` (nothing dropped) = determinism floor: exactly 0.00 m on 130,649 pairs, 203 / 203 speech, 404 / 404 beeps. `tools/ab/compare.py` (one table: paired dev + CI, clock, warning timing, guard), `gps_attr.py`, `nogps_loro.py`.
+
+**Attribution (G).** The whole no-GPS drift is the step length: typing the GPS-measured step back in reproduces c1 bit-exactly on all 4 recordings; speed scale, walking frame, map pose and GPS course contribute zero. The response to the step is chaotic: a 0.5 % step error already costs 1.7-3.4 m of paired deviation (track re-pairing), so a generic ratio wins only where it lands within ~0.2 % of a walker's own step.
+
+| approach | keys (dormant) | LORO Δ mean dev [95 % CI] | guard | verdict |
+|---|---|---|---|---|
+| G-a no-GPS step ratio (0.408 vs prior 0.415) | `calibration.noGps.stepRatio` | −0.64 [−0.70, −0.56] (G); LG −0.01 [−0.07, +0.05] | G wrong speech 0 → 2, wrong beeps 7 → 10; LG speech 41 → 30 | dropped (guard; gain is landing luck, 0019 worse) |
+| G-b cadence-dependent step | `noGps.{cadenceSlope, cadenceRefHz}` | +0.15 [+0.08, +0.22] | — | dropped (worse) |
+| I-a GPS step from the image cadence | `noImu.gpsStep` | +0.002 [−0.003, +0.007] | speech 3 → 2 | dropped (image cadence ≠ stride cadence: 0014 step 0.54 vs GPS 0.67) |
+| I-b image-horizon smoothing | `noImu.{horizonEma, horizonMaxStep}` | +0.07 [+0.05, +0.08] | — | dropped (worse) |
+| I-c flow-heading gain / low-pass | `noImu.{flowHeadingGain, flowHeadingTauS}` | +0.006 [+0.001, +0.011] | warnings 0.2-0.4 s later | dropped |
+| I-d image stationary thresholds | `noImu.stationary.*` | +0.0002 [−0.0002, +0.0009] | — | dropped (no effect) |
+
+**Finding.** On a phone the step length is the dominant lever for both G and I (prior 0.415 × height = 0.74 m vs measured 0.67-0.73 m, 8 % across walkers); no prior ratio, cadence model or image-side filter recovers it. A real −GPS / −IMU gain needs a metric step from another source (e.g. an audio / motion cadence plus a speed source), not a calibration ratio. The flow heading (30-90° off the gyro) hardly reaches distances.
+
+**Process lessons.** A parallel E2E changed 0014's stored settings during a W1 pass (pass discarded; `gps_attr.run_checked` / `nogps_loro` now compare the variant's settings with the truth's and re-run on a mismatch). `grid_loro` overrides must name leaf values (a section name gives 422). A power outage (2026-12-19 06:50) killed W2 mid-grid; resumed from the kept summaries.
+
+**Gate.** Unit 2766 passed; equivalence 0 value drift (200 cases; labapi re-captured for the new `calibration.noGps` / `noImu` keys). Note: `equivalence.py capture --only` rewrites `manifest.json` with only the selected cases; the labapi entry was merged back by hand (README updated).
+
+**Effect on v26.5.18.** Nothing shipped in v26.5.16-17, so there is nothing to stack: v26.5.18 becomes the final 7-case table plus the open A4 / A5 decision ([`plans/v26.5.18.md`](plans/v26.5.18.md)).

@@ -49,6 +49,21 @@ def motion_series(
     return mt, cad, np.cumsum(-dx * hfov_deg), stat
 
 
+def flow_heading_filter(mt: Arr, hcum: Arr, cfg: dict[str, Any]) -> Arr:
+    """v26.5.17 (``calibration.noImu.flowHeadingGain`` / ``flowHeadingTauS``): the image-shift heading of a phone without IMU, scaled by
+    ``gain`` and smoothed causally (first-order low-pass, time constant ``tau`` seconds; 0 = off)."""
+    h = np.asarray(hcum, dtype=float) * float(cfg.get("flowHeadingGain", 1.0))
+    tau = float(cfg.get("flowHeadingTauS", 0.0))
+    if tau <= 0.0 or len(h) < 2:
+        return h
+    t = np.asarray(mt, dtype=float)
+    out = h.copy()
+    for i in range(1, len(h)):
+        a = 1.0 - float(np.exp(-max(t[i] - t[i - 1], 0.0) / tau))
+        out[i] = out[i - 1] + a * (h[i] - out[i - 1])
+    return out
+
+
 IMU_STATIONARY_DEFAULT = {
     "medianSeconds": 0.3,
     "enterPx": 0.5,

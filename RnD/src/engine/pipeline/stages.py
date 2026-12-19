@@ -112,6 +112,9 @@ from engine.egosignals.series import (
     auto_stationary as _auto_stationary,
 )
 from engine.egosignals.series import (
+    flow_heading_filter,
+)
+from engine.egosignals.series import (
     gps_at as _gps_at,
 )
 from engine.egosignals.series import (
@@ -132,6 +135,8 @@ from engine.egosignals.series import (
 from engine.egostate.ego import (
     Ego as _Ego,
 )
+from engine.gait.nogps import median_cadence as _median_cadence
+from engine.gait.nogps import no_gps_step as _no_gps_step
 from engine.gait.scale import (
     GpsSpeedScale,
 )
@@ -554,7 +559,28 @@ def setup(
         s.win_bounds = (s.window["c0"] / s.gw, (s.window["c0"] + s.window["cols"]) / s.gw)
     # v26.5.3: the flow heading is the lens bearing of the image shift (a K lens); the hfov-only lens keeps ``dx * hfov``
     s.flow_lens = s.k_lens if s.cell_scale.on else None  # (mobile rigs; ``cells.mode`` false = the hfov maths)
-    s.mser = _motion_series(s.motion, s.settings.hfov_deg, s.ego_cfg, s.flow_lens)
+    # v26.5.17 (W2, ``calibration.noImu.*``): a phone whose sensors have no gyro / accelerometer arrays (real or ``ego.simulate.drop``
+    # imu); these keys apply to such a pass only (null / empty / 1.0 = the shared settings)
+    _cni = (s.config.get("calibration") or {}).get("noImu") or {}
+    s.no_imu = bool(
+        s.sensors is not None
+        and s.ego_cfg.get("sensors", True)
+        and _is_mobile(s.sensors)
+        and s.projection != "fisheye"
+        and not ("gyro" in s.sensors and "accl" in s.sensors)
+    )
+    _ego_m = s.ego_cfg
+    _cni_st = {k: v for k, v in (_cni.get("stationary") or {}).items() if v is not None}
+    if s.no_imu and _cni_st:
+        _ego_m = {**s.ego_cfg, "stationary": {**(s.ego_cfg.get("stationary") or {}), **_cni_st}}
+    if s.no_imu and (_cni.get("horizonEma") is not None or _cni.get("horizonMaxStep") is not None):
+        s.geo_cfg = {
+            **s.geo_cfg,
+            **{k: float(_cni[k]) for k in ("horizonEma", "horizonMaxStep") if _cni.get(k) is not None},
+        }
+    s.mser = _motion_series(s.motion, s.settings.hfov_deg, _ego_m, s.flow_lens)
+    if s.no_imu and s.mser is not None and (float(_cni.get("flowHeadingGain", 1.0)) != 1.0 or float(_cni.get("flowHeadingTauS", 0.0)) > 0.0):
+        s.mser = (s.mser[0], s.mser[1], flow_heading_filter(s.mser[0], s.mser[2], _cni), s.mser[3])
     s.pan_deg_per_frac = (
         float(s.settings.hfov_deg) if s.flow_lens is None else math.degrees(s.flow_lens.w / s.flow_lens.fx)
     )  # degrees of flow heading per image width of shift
@@ -617,6 +643,51 @@ def setup(
                 s.gps_scale = None  # the slow GPS speed scale would count the same correction twice
                 s.step_source, s.step_windows_s = "gps", round(s.gst["windowsS"], 1)
                 s.step_info = {k: round(v, 3) if isinstance(v, float) else v for k, v in s.gst.items()}
+    # v26.5.17 (W2, ``calibration.noImu.gpsStep``): a phone WITHOUT IMU arrays (real or simulated) but with a GPS takes the step length
+    # from the GPS speed / the IMAGE cadence (the same median as above); the unit-less ``mser`` has the image cadence and stationary
+    if (
+        s.no_imu
+        and s.sser is None
+        and s.mser is not None
+        and bool(_cni.get("gpsStep", False))
+        and s.sensors is not None
+        and s.ego_cfg.get("sensors", True)
+        and _is_mobile(s.sensors)
+        and s.projection != "fisheye"
+        and s.sl_cfg.get("source", "auto") == "auto"
+        and not getattr(s.settings, "step_length_user", False)
+    ):
+        s.gst = imu.gps_step_length(s.sensors, s.mser[0], s.mser[1], s.mser[3], {**(s.ego_cfg.get("gps") or {}), **s.sl_cfg})
+        if s.gst is not None:
+            s.step_len = s.step_len0 = s.gst["stepM"]
+            s.gps_scale = None
+            s.step_source, s.step_windows_s = "gps", round(s.gst["windowsS"], 1)
+            s.step_info = {k: round(v, 3) if isinstance(v, float) else v for k, v in s.gst.items()}
+    # v26.5.17 (W1, ``calibration.noGps``): a phone WITHOUT a GPS (real or simulated) has only the prior step (ratio x height); the
+    # keys (default null = off) replace the ratio and / or add a cadence term (the run's own median walking cadence)
+    _cng = (s.config.get("calibration") or {}).get("noGps") or {}
+    if (
+        s.step_source == "prior"
+        and s.mser is not None
+        and s.sensors is not None
+        and (_cng.get("stepRatio") is not None or _cng.get("cadenceSlope") is not None)
+        and s.ego_cfg.get("sensors", True)
+        and _is_mobile(s.sensors)
+        and s.projection != "fisheye"
+        and len(s.sensors.get("gps_t", ())) < 10
+        and s.sl_cfg.get("source", "auto") == "auto"
+        and not getattr(s.settings, "step_length_user", False)
+    ):
+        _ng = _no_gps_step(
+            _cng,
+            getattr(s.settings, "user_height_m", None),
+            getattr(s.settings, "step_ratio", None),
+            _median_cadence(s.mser[1], s.mser[3], float(s.sl_cfg.get("minCadenceHz", 1.0))),
+            tuple(float(v) for v in s.sl_cfg.get("rangeM", [0.5, 1.1])),
+        )
+        if _ng is not None:
+            s.step_len = s.step_len0 = _ng
+            s.step_source = "noGps"
     # v26.5.1 (user Q1): the walking frame. ``ego.walkingFrame`` "auto" = on for a mobile rig (the phone's host IMU), "camera" =
     # the lane, the clock and "ahead" follow the camera axis (GoPro, and today's behaviour). psi_w comes from the GPS course and the
     # phone's ABSOLUTE attitude heading; without them it is 0 ("none").
@@ -2400,7 +2471,7 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
             "cameraHeightM": s.settings.camera_height_m,
             "laneHalfWidthM": s.lane_half,
             "priorStepLengthM": s.step_len0,
-            "stepLengthM": s.step_len0 if s.step_source == "gps" else s.settings.step_length_m,
+            "stepLengthM": s.step_len0 if s.step_source in ("gps", "noGps") else s.settings.step_length_m,
             "stepLengthSource": s.step_source,
             "gpsStepWindowsS": s.step_windows_s,
             **({"gpsStep": s.step_info} if s.step_info else {}),

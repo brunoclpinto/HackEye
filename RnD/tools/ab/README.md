@@ -26,3 +26,14 @@ v26.5.16 additions (W2):
 - `grid_loro.py`: run a named grid of override candidates for one case, then LORO selection (per held-out recording: the candidate / "off" with the lowest pooled mean deviation on the other 3) and the pooled (corrected - uncorrected) CI. Output `/debug/lab/sensor_ab/<label>-loro.json`, kept variants `<label>-<name>/`.
 - `warn_loro.py` + `warn_timing.py`: the A5 score, first danger warning per truth-warned object (tracks paired by label + first-warning time within 4 s, since event track ids drift), late seconds + 5 s per miss, `extra` = unpaired variant warnings.
 - `guard.py <case> <label-dir>...`: speech / beep match vs the truth and audit real / wrong per kept variant.
+
+v26.5.17 additions (W1, -GPS):
+- `gps_attr.py`: named variants of case G (or `"full": true` = the default pass, the determinism floor) with one GPS consumer restored in isolation (`"step": "gps"` = the typed step is the truth's GPS-measured step, in-process via `recordings.get_settings`), scored by paired distance deviation, warning timing and speech / beep match. Kept variants `<label>-<name>/G/<rec>/`.
+- `nogps_loro.py`: LORO fit of `calibration.noGps.{stepRatio, cadenceSlope, cadenceRefHz}` (mode `ratio`, `cadence`, `fixed:<r>`) from the truth c1's GPS-measured step, height and median cadence; pooled held-out CI of (corrected - uncorrected G), warning-timing cost diff CI, guard tallies.
+
+v26.5.17 additions (W2, no-IMU):
+- `sensor_ab.py --pair geom` (default `track`): objects are paired per frame WITHOUT track ids: same `className`, bearing within `GEOM_BEARING_DEG` (8 deg) and image-box overlap (IoU > 0), greedy one-to-one, cheapest first (cost = |bearing diff| / tol + (1 - IoU); the distance is not used, so the deviation is not biased to zero). The pair key stays (frame, TRUTH track id), so `paired_diff` works across variants. Needed for I / LI: with the IMU gone the track ids diverge (v26.5.15: 290 pairs); geom gives ~65,000. `sensor_ab.set_pair`, `geom_match`; `grid_loro.py --pair geom`.
+- case `N` = nothing dropped (the full-sensor default re-run: the determinism floor).
+- `rescore` of kept variants: copy `baseline/<case>` into a new label dir and run `sensor_ab.py --label <new> --cases <c> --reuse --pair geom --truth c1`.
+- `compare.py <case> <baseline-label-dir> <label-dir>...`: one row per kept variant dir: paired distance deviation (geom pairing), (candidate - baseline) diff + seed-0 bootstrap CI, clock-hour deviation, warning-timing cost diff CI (`warn_timing`; track ids drift without IMU, paired by label + time) and the guard (speech / beep match, audit wrong).
+- `grid_loro.py` overrides must name leaf values (`calibration.noImu.stationary.enterPx`, never the section `...stationary`): the collision override check rejects a section with 422. `--pair geom` and `--reuse` for kept variants.

@@ -14,10 +14,11 @@ ab = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ab)
 
 
-def _hz(objs: dict[int, dict[int, tuple[float, int, float]]]) -> dict:
+def _hz(objs: dict[int, dict[int, tuple[float, int, float]]], cls: dict[int, str] | None = None, box: dict[int, list] | None = None) -> dict:
     return {
         "frames": [
-            {"index": i, "hazards": [{"trackId": t, "distanceM": d, "clock": c, "bearingDeg": b} for t, (d, c, b) in o.items()],
+            {"index": i, "hazards": [{"trackId": t, "distanceM": d, "clock": c, "bearingDeg": b,
+                                      "className": (cls or {}).get(t, "pole"), "bbox": (box or {}).get(t)} for t, (d, c, b) in o.items()],
              "ego": {"headingDeg": float(i)}}
             for i, o in objs.items()
         ],
@@ -109,3 +110,36 @@ def test_latest_collision_skips_failed_slots(tmp_path, monkeypatch):
             (c / name / "hazards.json").write_text("{}")
             (c / name / "events.json").write_text("[]")
     assert ab.latest_collision("rid") == "c2"
+
+
+def test_geom_pairing_ignores_track_ids_and_pairs_by_class_and_bearing() -> None:
+    t = ab.slim(_hz({0: {1: (2.0, 12, 0.0), 2: (6.0, 2, 30.0)}}, cls={1: "pole", 2: "car"}))
+    # the variant renumbered its tracks (7, 8), moved the bearings a little; a third object is the wrong class
+    v = ab.slim(_hz({0: {7: (3.0, 12, 4.0), 8: (9.0, 2, 26.0), 9: (1.0, 12, 1.0)}}, cls={7: "pole", 8: "car", 9: "bin"}))
+    assert ab.pairs(t, v, mode="track") == []
+    g = ab.pairs(t, v, mode="geom")
+    assert [(p[0], p[1], p[2]) for p in g] == [((0, 1), 2.0, 3.0), ((0, 2), 6.0, 9.0)]
+    ab.set_pair("geom")
+    try:
+        assert len(ab.pairs(t, v)) == 2
+    finally:
+        ab.set_pair("track")
+    with pytest.raises(ValueError):
+        ab.set_pair("x")
+
+
+def test_geom_pairing_tolerance_one_to_one_and_nearest_bearing() -> None:
+    t = ab.slim(_hz({0: {1: (2.0, 12, 0.0), 2: (3.0, 12, 5.0)}}))
+    # both truth poles want variant 5 (bearing 4): the nearer truth bearing (5.0) takes it; truth 1 has 12 deg to nothing else -> unpaired
+    v = ab.slim(_hz({0: {5: (2.5, 12, 4.0)}}))
+    assert [p[0] for p in ab.pairs(t, v, mode="geom")] == [(0, 2)]
+    far = ab.slim(_hz({0: {5: (2.5, 12, 20.0)}}))
+    assert ab.pairs(t, far, mode="geom") == []  # beyond the 8 degree tolerance
+
+
+def test_geom_pairing_uses_the_box_overlap_and_not_the_distance() -> None:
+    box_t = {1: [0.1, 0.1, 0.2, 0.4], 2: [0.6, 0.1, 0.7, 0.4]}
+    t = ab.slim(_hz({0: {1: (2.0, 12, 3.0), 2: (2.0, 12, 4.0)}}, box=box_t))
+    v = ab.slim(_hz({0: {8: (9.0, 12, 3.5)}}, box={8: [0.62, 0.1, 0.7, 0.4]}))
+    p = ab.pairs(t, v, mode="geom")
+    assert [(q[0], q[2]) for q in p] == [((0, 2), 9.0)]  # truth 1 has no box overlap; the distance gap of 7 m does not matter
