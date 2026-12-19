@@ -2612,4 +2612,4 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 
 **Tools.** `tools/ab/fit_nolidar_curve.py`, `grid_nolidar.py`, `grid_loro.py`, `warn_loro.py`, `warn_timing.py`, `guard.py`; `sensor_ab.py --truth <cid>` (default: the latest done collision). Warning pairing is by label + first-warning time within 4 s (event track ids drift between passes: 9 / 187 shared on 0014).
 
-**Gate.** Unit 2751 passed; equivalence 0 drift (200 cases; labapi re-captured for the new keys); `test_lidar_run` helper drops the now-explicit `objectFactorNoLidar` when a test sets `objectFactor` (shipped value unchanged 0.75).
+**Gate.** Unit 2751 passed; E2E 114 / 114; equivalence 0 drift (200 cases; labapi re-captured for the new keys); `test_lidar_run` helper drops the now-explicit `objectFactorNoLidar` when a test sets `objectFactor` (shipped value unchanged 0.75).
