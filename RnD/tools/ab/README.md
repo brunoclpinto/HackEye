@@ -16,3 +16,13 @@ and is scored by its paired per-object deviation from it, with a bootstrap 95 % 
   vs the truth; speech (same text) and beeps (same kind) matched within 0.7 s, per role; `lab.stages.audit` tallies.
   Importable: `evaluate`, `run_variant`, `score_variant`, `paired_diff`, `bootstrap_ci`, `pool`, `loro(fit, case, ...)` (fit on 3 recordings,
   score on the 4th), `baseline_slims_of`. Tests: `tests/test_sensor_ab.py`.
+- `fit_nolidar_curve.py` (v26.5.16, A1): LORO fit of `depth.mobile.noLidar.curve` (per-knot median or `--wmed` weighted median of truth / variant, fit on the 3 training recordings' uncorrected variant, `--maxvar` 12 m against the truth <= 20 m censoring, `--mono` pool-adjacent-violators) scored with `sensor_ab.loro`. Output `<label>.json` / `.md`.
+- `grid_nolidar.py` (v26.5.16, A2): `run` scores a grid of formula candidates (`grid_a2_coarse.json`: dotted keys of `distance.planeTrack.*`, `depth.mobile.objectFactorNoLidar`) on all four recordings (shardable), `pick` does the LORO selection (lowest mean |dev| on the other three) and scores the pick with the audit and the CI vs the baseline.
+- `sensor_ab.py --truth <cid>` (W2, v26.5.16): the truth collision id (default: the latest finished one of each run; after the v26.5.16 Lab wipe the truth is c2).
+
+
+v26.5.16 additions (W2):
+- `sensor_ab.py --truth <cid>`: the truth collision id; default = the latest finished collision of each run (`latest_collision`; ids are never reused, a failed slot has no files).
+- `grid_loro.py`: run a named grid of override candidates for one case, then LORO selection (per held-out recording: the candidate / "off" with the lowest pooled mean deviation on the other 3) and the pooled (corrected - uncorrected) CI. Output `/debug/lab/sensor_ab/<label>-loro.json`, kept variants `<label>-<name>/`.
+- `warn_loro.py` + `warn_timing.py`: the A5 score, first danger warning per truth-warned object (tracks paired by label + first-warning time within 4 s, since event track ids drift), late seconds + 5 s per miss, `extra` = unpaired variant warnings.
+- `guard.py <case> <label-dir>...`: speech / beep match vs the truth and audit real / wrong per kept variant.

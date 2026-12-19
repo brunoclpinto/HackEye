@@ -122,6 +122,13 @@ class GroundCheck:
         self.mode = str(cfg.get("mode", "replace"))
         self.gh = int(gh)
         self.surf_lut = surf_lut
+        # v26.5.16 (A4): ``noLidar`` = a near-range rule set (no-LiDAR passes only; the caller adds it): for a depth distance in
+        # [fromM, toM] the ground contact is blended (``weight`` of the ground in log space) when it disagrees by > maxRatio
+        nl = cfg.get("noLidar") or {}
+        self.near: dict[str, float] | None = None
+        if nl.get("enabled", False):
+            self.near = {"from": float(nl.get("fromM", 2.0)), "to": float(nl.get("toM", 6.0)),
+                         "ratio": float(nl.get("maxRatio", 1.25)), "w": float(nl.get("weight", 0.5))}
 
     def apply(self, it: Item, grid: npt.NDArray[Any], y: float, horizon: float, ground_m: float) -> float | None:
         """The replacement distance (m) of ``it`` (``it.depth_m`` = its depth distance, ``ground_m`` the ground
@@ -136,6 +143,12 @@ class GroundCheck:
             return None
         if (y - horizon) * self.gh < self.min_rows or not bool(self.surf_lut[grid[it.base_row + 1, it.base_col]]):
             return None
+        nr = self.near
+        if nr is not None and nr["from"] <= d <= nr["to"]:
+            if not (d > ground_m * nr["ratio"] or ground_m > d * nr["ratio"]):
+                return None
+            it.raw_depth_m, it.ground_m, it.dist_source = d, ground_m, "ground"
+            return math.exp((1.0 - nr["w"]) * math.log(d) + nr["w"] * math.log(ground_m))
         if d <= self.from_m or not (d > ground_m * self.max_ratio or ground_m > d * self.max_ratio):
             return None
         it.raw_depth_m, it.ground_m, it.dist_source = d, ground_m, "ground"

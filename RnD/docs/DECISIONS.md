@@ -2591,3 +2591,25 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 **Gate.** Unit 2741 passed; equivalence 0 value drift (199 cases; labapi re-captured for the new key); E2E 114 / 114.
 
 **Process lesson (workers vs the live Lab, 2026-12-19).** v26.5.16 workers edited the engine while the cron re-analysed after the bump: the Lab half-loaded working-tree code (`mobile_height_prior` signature) and all 4 c1 passes failed. Opus restarted the Lab and recreated the truth as **c2** (identical: 0014 L variant 4.41 m on 3824 objects as before). Engine workers start after the cron re-analysis, and every save keeps the engine importable.
+
+## v26.5.16 — −LiDAR calibration: five approaches, all dropped (plan [`plans/v26.5.16.md`](plans/v26.5.16.md); results [`…-W1-results.md`](plans/v26.5.16-W1-results.md), [`…-W2-results.md`](plans/v26.5.16-W2-results.md); 2026-12-19)
+
+**Input.** Master plan [`plans/v26.5-sensor-loss.md`](plans/v26.5-sensor-loss.md), case L (phone without LiDAR). Bar = the v26.5.15 uncorrected L variant (pooled 4.39 m; speech match 47 / 203, beeps 233 / 404, audit wrong speech 5, wrong beeps 63). Truth = c2 (= the old c1, identical).
+
+**Ship rule.** Leave-one-recording-out (fit on 3, score the 4th, 4 folds), pooled bootstrap 95 % CI of (corrected − uncorrected) entirely < 0, and the guard: speech / beep match vs the truth not lower, audit wrong not higher.
+
+| approach | keys (dormant, default off) | LORO Δ mean dev [95 % CI] | guard | verdict |
+|---|---|---|---|---|
+| A1 distance curve (by mono distance) | `depth.mobile.noLidar.curve` | −0.09 [−0.18, +0.00] (4 knots) | speech 37, wrong beeps 89 | dropped (CI, guard) |
+| A2 planeTrack / objectFactorNoLidar refit | (existing keys) | +0.04 [−0.06, +0.14] | — | dropped (no gain; surface flat, default within noise) |
+| A3 camera-height scale (LiDAR-fitted) | `calibration.noLidar.{heightScale, heightOffsetM}` | −0.12 [−0.33, +0.08] | — | dropped (CI; non-monotonic) |
+| A4 near ground blend (`w50r`: 2.5-8 m, ratio 1.10, weight 0.5) | `distance.groundCheck.noLidar.*` | **−0.12 [−0.19, −0.04]** | wrong speech 5 → 8 | dropped (guard) |
+| A5 warning margin 0.15 (`widen_roles`) | `calibration.noLidar.stepMargin` | timing cost −0.21 [−0.36, −0.05] (fewer missed warnings) | speech 47 → 40, wrong beeps 64, extra warnings +20 % | dropped (guard) |
+
+**Finding.** The v26.5.15 "compression" (near too far, far too near, binned by the truth distance) is mostly regression to the mean of a noisy estimate, not a bias: conditioned on the variant's own distance, near objects read too NEAR, so any distance-conditioned correction trades bands against each other. The no-LiDAR error is variance (scatter), which a calibration of ratios / formulas cannot remove; A4 and A5 are the only real gains and both cost speech.
+
+**Open with the user.** A4 `w50r` (−0.12 m, +3 wrong phrases of ~197) and A5 margin 0.15 (fewer missed warnings, −7 matching phrases) can be switched on if the guard is relaxed for them.
+
+**Tools.** `tools/ab/fit_nolidar_curve.py`, `grid_nolidar.py`, `grid_loro.py`, `warn_loro.py`, `warn_timing.py`, `guard.py`; `sensor_ab.py --truth <cid>` (default: the latest done collision). Warning pairing is by label + first-warning time within 4 s (event track ids drift between passes: 9 / 187 shared on 0014).
+
+**Gate.** Unit 2751 passed; equivalence 0 drift (200 cases; labapi re-captured for the new keys); `test_lidar_run` helper drops the now-explicit `objectFactorNoLidar` when a test sets `objectFactor` (shipped value unchanged 0.75).

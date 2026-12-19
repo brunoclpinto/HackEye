@@ -219,9 +219,21 @@ def _load(path: Path) -> Any:
     return json.loads(path.read_text())
 
 
-def truth_of(rec: str) -> dict[str, Any]:
+def latest_collision(rid: str) -> str:
+    """The highest-numbered collision id of a run that has hazards + events (ids are never reused; a failed slot has no files)."""
+    cs = []
+    for d in (RUNS_DIR / rid / "collisions").glob("c*"):
+        if d.name[1:].isdigit() and (d / "hazards.json").exists() and (d / "events.json").exists():
+            cs.append(int(d.name[1:]))
+    if not cs:
+        raise FileNotFoundError(f"no finished collision under run {rid}")
+    return f"c{max(cs)}"
+
+
+def truth_of(rec: str, cid: str | None = None) -> dict[str, Any]:
+    """The truth = collision ``cid`` of the recording's run (default: its latest finished collision)."""
     rid = RUNS[rec]
-    d = RUNS_DIR / rid / "collisions" / "c1"
+    d = RUNS_DIR / rid / "collisions" / (cid or latest_collision(rid))
     ev = _load(d / "events.json")
     ev = ev["events"] if isinstance(ev, dict) else ev
     hz = _load(d / "hazards.json")
@@ -399,12 +411,13 @@ def main() -> None:
     ap.add_argument("--overrides", default="{}", help="JSON of collision dotted keys applied to every case")
     ap.add_argument("--baseline", default=None, help="a finished label's results .json: the CI is of (variant - baseline)")
     ap.add_argument("--reuse", action="store_true", help="reuse kept variants of this label")
+    ap.add_argument("--truth", default=None, help="the truth collision id (default: the latest finished collision of each run)")
     a = ap.parse_args()
     extra = json.loads(a.overrides)
     recs = a.recs.split(",")
     OUT.mkdir(parents=True, exist_ok=True)
     print(f"free disk: {free_gb():.0f} GB", flush=True)
-    truths = {r: truth_of(r) for r in recs}
+    truths = {r: truth_of(r, a.truth) for r in recs}
     res: dict[str, Any] = {"label": a.label, "overrides": extra, "baseline": a.baseline, "dir": str(OUT / a.label), "cases": {}}
     for case in a.cases.split(","):
         bs = baseline_slims_of(a.baseline, case) if a.baseline else None

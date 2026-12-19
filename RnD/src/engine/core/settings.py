@@ -175,11 +175,15 @@ def resolve_settings(
     )
 
 
-def mobile_height_prior(settings: CollisionSettings, mobile: bool, lidar_active: bool) -> CollisionSettings:
+def mobile_height_prior(
+    settings: CollisionSettings, mobile: bool, lidar_active: bool, scale: float = 1.0, offset_m: float = 0.0
+) -> CollisionSettings:
     """v26.5.5: a mobile rig WITHOUT LiDAR takes the camera height of its mobile prior (``heightRatioMobile`` x
     height of the body location). A GoPro run (not mobile), a LiDAR run (it measures its own height) and a typed
     height are returned unchanged (same object)."""
     h = getattr(settings, "camera_height_mobile_m", None)
     if not mobile or lidar_active or h is None:
         return settings
-    return dataclasses.replace(settings, camera_height_m=h)
+    # v26.5.16 (A3): ``calibration.noLidar.heightScale`` x prior + ``heightOffsetM`` (1.0 / 0.0 = the prior untouched);
+    # still a formula of the user's height (the prior is ratio x height)
+    return dataclasses.replace(settings, camera_height_m=h * float(scale) + float(offset_m))

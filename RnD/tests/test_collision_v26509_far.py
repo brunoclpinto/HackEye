@@ -7,6 +7,8 @@ import copy
 import types
 
 import numpy as np
+import math
+
 import pytest
 
 import collision as col
@@ -135,3 +137,29 @@ def test_lidar_range_distances_of_review_4_are_unchanged():
         for h in f["hazards"]:
             if h.get("distanceSource") == "ground":
                 assert h["rawDepthM"] > 5.0
+
+
+# -- v26.5.16 A4: the near no-LiDAR blend (default off; never on a LiDAR pass) ----------------------------------------------------------------
+
+def test_near_nolidar_blend_is_off_by_default_and_weighted_when_on():
+    assert GC["noLidar"]["enabled"] is False
+    assert _check(_item(depth=4.0), 2.5) is None  # off: inside the LiDAR range, untouched
+    nl = {"noLidar": {"enabled": True, "fromM": 2.0, "toM": 6.0, "maxRatio": 1.25, "weight": 0.5}}
+    it = _item(depth=4.0)
+    assert _check(it, 2.5, **nl) == pytest.approx(math.sqrt(4.0 * 2.5)) and it.dist_source == "ground"
+    assert _check(_item(depth=4.0), 3.6, **nl) is None  # within the ratio
+    assert _check(_item(depth=4.0), 2.5, **{"noLidar": {**nl["noLidar"], "weight": 1.0}}) == pytest.approx(2.5)
+    assert _check(_item(depth=7.0), 4.0, **nl) == 4.0  # beyond toM: the v26.5.9 far rule
+
+
+# -- v26.5.16 A5: the no-LiDAR warning-reach margin ---------------------------------------------------------------------------------------
+
+def test_widen_roles_scales_only_the_reach_keys():
+    from engine.pipeline.stages import widen_roles
+
+    r = col.load_config()["roles"]
+    w = widen_roles(r, 0.25)
+    for k in ("dangerSteps", "movingDangerSteps", "approachDangerSteps", "proximitySteps"):
+        assert w[k] == pytest.approx(r[k] * 1.25)
+    assert w["finalSteps"] == r["finalSteps"] and r is not w and r["dangerSteps"] == 10
+    assert col.load_config()["calibration"]["noLidar"]["stepMargin"] == 0.0

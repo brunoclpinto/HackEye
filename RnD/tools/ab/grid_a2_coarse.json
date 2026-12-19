@@ -1,0 +1,29 @@
+{
+ "candidates": {
+  "base": {},
+  "gain0.85": {
+   "distance.planeTrack.gain": 0.85
+  },
+  "gain1.05": {
+   "distance.planeTrack.gain": 1.05
+  },
+  "gamma3.0": {
+   "distance.planeTrack.gamma": 3.0
+  },
+  "gamma4.0": {
+   "distance.planeTrack.gamma": 4.0
+  },
+  "ema16": {
+   "distance.planeTrack.emaSeconds": 16.0
+  },
+  "of0.65": {
+   "depth.mobile.objectFactorNoLidar": 0.65
+  },
+  "of0.85": {
+   "depth.mobile.objectFactorNoLidar": 0.85
+  },
+  "of1.0": {
+   "depth.mobile.objectFactorNoLidar": 1.0
+  }
+ }
+}

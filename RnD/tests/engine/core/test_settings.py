@@ -384,6 +384,10 @@ def test_mobile_height_prior_only_for_a_mobile_rig_without_lidar() -> None:
     assert typed.camera_height_mobile_m is None and mobile_height_prior(typed, True, False) is typed
     legacy = resolve_settings(cfg)  # no body mode
     assert legacy.camera_height_mobile_m is None and mobile_height_prior(legacy, True, False) is legacy
+    # v26.5.16 A3: the no-LiDAR scale / offset (1 / 0 = untouched; never for GoPro or a LiDAR run)
+    assert mobile_height_prior(s, True, False, 1.0, 0.0).camera_height_m == pytest.approx(chest["heightRatioMobile"] * 1.78)
+    assert mobile_height_prior(s, True, False, 0.95, 0.01).camera_height_m == pytest.approx(chest["heightRatioMobile"] * 1.78 * 0.95 + 0.01)
+    assert mobile_height_prior(s, False, False, 0.9) is s and mobile_height_prior(s, True, True, 0.9) is s
 
 
 # --- v26.5.14: step prior = stepRatio x height (gender and step size dropped) ----------------------------------

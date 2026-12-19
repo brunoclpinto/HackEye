@@ -89,6 +89,7 @@ from engine.depthscale.anchors import (
 from engine.depthscale.anchors import (
     plane_fit as _plane_fit,
 )
+from engine.depthscale.nolidar import curve_factor, parse_curve
 from engine.depthscale.scale import (
     DepthScale as _DepthScale,
 )
@@ -349,6 +350,18 @@ def _fused_pose(s: RunState) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     return out, info
 
 
+_MARGIN_KEYS = ("dangerSteps", "movingDangerSteps", "approachDangerSteps", "proximitySteps")
+
+
+def widen_roles(roles: dict[str, Any], margin: float) -> dict[str, Any]:
+    """v26.5.16 (A5): a copy of ``roles`` whose warning reach keys are x ``1 + margin`` (the no-LiDAR distance uncertainty)."""
+    out = dict(roles)
+    for k in _MARGIN_KEYS:
+        if k in out:
+            out[k] = out[k] * (1.0 + margin)
+    return out
+
+
 def setup(
     grids: Any,
     times: Any,
@@ -400,7 +413,14 @@ def setup(
     )
     # v26.5.5: the mobile camera height prior (no LiDAR only; a LiDAR run measures its own height; GoPro: unchanged)
     _lid_mode = str(((s.config.get("depth") or {}).get("lidar") or {}).get("mode", "auto"))
-    s.settings = mobile_height_prior(s.settings, _mob0, s.lidar_in is not None and _lid_mode != "off")
+    _cnl = (s.config.get("calibration") or {}).get("noLidar") or {}  # v26.5.16 A3
+    s.settings = mobile_height_prior(
+        s.settings,
+        _mob0,
+        s.lidar_in is not None and _lid_mode != "off",
+        float(_cnl.get("heightScale", 1.0)),
+        float(_cnl.get("heightOffsetM", 0.0)),
+    )
     s.cell_scale = _cells.scale_for(
         s.k_lens
         if s.k_lens is not None
@@ -658,9 +678,19 @@ def setup(
             s.worldmap_config if s.worldmap_config is not None else wmap.load_config(), list(s.class_names)
         )
         s.obj_lut = _kinds == wmap.KIND_OBJECT
+    # v26.5.16 A1: a mobile rig WITHOUT LiDAR corrects the depth distance by a fitted curve (``depth.mobile.noLidar.curve``)
+    s.nl_curve = None
+    if s.mobile and s.lidar is None and s.depth_maps is not None:
+        s.nl_curve = parse_curve((_mob.get("noLidar") or {}).get("curve"))
+    # v26.5.16 A5: a mobile rig WITHOUT LiDAR widens the warning reach by ``calibration.noLidar.stepMargin`` (a fraction: 0.2 = +20 %)
+    _sm = float(_cnl.get("stepMargin", 0.0))
+    if s.mobile and s.lidar is None and _sm > 0.0:
+        s.roles = widen_roles(s.roles, _sm)
     # v26.5.9: a mobile rig's ground-contact cross-check of the depth distance beyond the LiDAR's reach
     s.gcheck = None
     _gc = (s.config.get("distance") or {}).get("groundCheck") or {}
+    if s.lidar is not None:  # v26.5.16 A4: the near no-LiDAR rule set is never read on a LiDAR pass
+        _gc = {k: v for k, v in _gc.items() if k != "noLidar"}
     if s.mobile and s.source == "depth" and s.depth_maps is not None and _gc.get("enabled", False):
         s.gcheck = _GroundCheck(
             _gc,
@@ -1370,6 +1400,8 @@ def depthscale(s: RunState, f: FrameState) -> None:
                 )
                 if d_gc is not None:
                     f.d_use = d_gc
+            if s.nl_curve is not None and not it.lane_part:  # v26.5.16 A1
+                f.d_use *= curve_factor(s.nl_curve, f.d_use)
             # metric now: no ground scale. Lateral keeps its bearing at the new distance.
             if (
                 s.item_lens is not None and it.base_col >= 0
@@ -2756,6 +2788,7 @@ STAGES: list[Stage] = [
             "level",
             "level_prior",
             "lid_scale",
+            "nl_curve",
             "obj_mode",
             "plane",
             "prior_c",

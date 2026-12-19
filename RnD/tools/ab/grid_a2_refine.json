@@ -1,0 +1,35 @@
+{
+ "candidates": {
+  "base": {},
+  "ema16": {
+   "distance.planeTrack.emaSeconds": 16.0
+  },
+  "gamma4.0": {
+   "distance.planeTrack.gamma": 4.0
+  },
+  "gain0.85": {
+   "distance.planeTrack.gain": 0.85
+  },
+  "gain1.05": {
+   "distance.planeTrack.gain": 1.05
+  },
+  "gamma3.0": {
+   "distance.planeTrack.gamma": 3.0
+  },
+  "ema32": {
+   "distance.planeTrack.emaSeconds": 32.0
+  },
+  "ema16_g4": {
+   "distance.planeTrack.emaSeconds": 16.0,
+   "distance.planeTrack.gamma": 4.0
+  },
+  "ema16_gain0.92": {
+   "distance.planeTrack.emaSeconds": 16.0,
+   "distance.planeTrack.gain": 0.92
+  },
+  "ema32_g4": {
+   "distance.planeTrack.emaSeconds": 32.0,
+   "distance.planeTrack.gamma": 4.0
+  }
+ }
+}

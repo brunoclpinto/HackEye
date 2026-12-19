@@ -65,6 +65,7 @@ class RunState:
     lidar: Any = None
     obj_factor: Any = None
     obj_lut: Any = None
+    nl_curve: Any = None  # v26.5.16 A1: no-LiDAR distance curve knots (None = off)
     lid_cfg: Any = None
     anchor_mode: Any = None
     relative: Any = None

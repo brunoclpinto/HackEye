@@ -168,7 +168,8 @@
     "thinPole": {"enabled": "mobile", "minAreaM2": 0.03}
   },
   "distance": {"groundCheck": {"enabled": true, "classes": ["person", "rider", "vehicle"], "fromM": 5.0, "minRowsBelowHorizon": 4.0, "maxRatio": 1.25,
-                "maxGroundM": 40.0, "mode": "replace"},
+                "maxGroundM": 40.0, "mode": "replace",
+                "noLidar": {"enabled": false, "fromM": 2.0, "toM": 6.0, "maxRatio": 1.25, "weight": 0.5}},
                "mobileFeatureGround": true, "jump": {"enabled": true, "nearM": 15.0, "resetClasses": ["vehicle", "rider"], "frac": 0.4, "minM": 1.0, "maxGapS": 0.4},
                "depthLowestRowsFrac": 0.25, "depthWitnessMaxBearingDeg": 40,
                "depthLevelRange": [0.3, 5.0], "depthLevelMinSamples": 30, "anchorMinCells": 150, "anchorEmaSeconds": 0.4, "anchorHoldSeconds": 2.0, "anchorHorizon": "fixed", "depthRayModel": "lens",
@@ -254,6 +255,7 @@
     "thresholds": {"beep": 0.0, "speak": 0.0}
   },
   "perception": {"keyframeEvery": 1},
+  "calibration": {"noLidar": {"heightScale": 1.0, "heightOffsetM": 0.0, "stepMargin": 0.0}},
   "depth": {
     "lidar": {
       "mode": "auto",
@@ -272,7 +274,7 @@
       "itemThinPercentile": 5.0,
       "height": {"minPoints": 200, "iterations": 100, "inlierM": 0.04, "minInlierFraction": 0.5, "maxNormalDeg": 35.0, "maxM": 8.0, "windowSeconds": 10.0, "minFits": 5}
     },
-    "mobile": {"objectFactor": 0.75}
+    "mobile": {"objectFactor": 0.75, "objectFactorNoLidar": 0.75, "noLidar": {"curve": []}}
   },
   "pathChange": {"headingDeg": 20.0, "sustainSeconds": 2.0, "referenceTauSeconds": 30.0, "onSurfaceChange": false},
   "speech": {

@@ -35,6 +35,8 @@ def _run(
         cfg["depth"]["lidar"].update(config_depth)
     if object_factor is not None:
         cfg["depth"]["mobile"]["objectFactor"] = object_factor
+        if no_lidar_factor is None:  # v26.5.16: the shipped config names objectFactorNoLidar (0.75) explicitly; a test factor stands for both
+            cfg["depth"]["mobile"].pop("objectFactorNoLidar", None)
     if no_lidar_factor is not None:
         cfg["depth"]["mobile"]["objectFactorNoLidar"] = no_lidar_factor
     import dataclasses

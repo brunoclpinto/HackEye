@@ -97,3 +97,15 @@ def test_markdown_renders_a_result() -> None:
          "speech": p["speech"], "beeps": p["beeps"], "audit": {"speech": {"real": 3, "total": 3}, "beeps": {"real": 1}}}
     md = ab.markdown({"label": "x", "cases": {"L": {"pooled": p, "recs": {"0014": r}}}})
     assert "| L | 1 |" in md and "3/0/0 (3)" in md
+
+
+def test_latest_collision_skips_failed_slots(tmp_path, monkeypatch):
+
+    monkeypatch.setattr(ab, "RUNS_DIR", tmp_path)
+    c = tmp_path / "rid" / "collisions"
+    for name, ok in (("c1", False), ("c2", True), ("c3", False)):
+        (c / name).mkdir(parents=True)
+        if ok:
+            (c / name / "hazards.json").write_text("{}")
+            (c / name / "events.json").write_text("[]")
+    assert ab.latest_collision("rid") == "c2"
