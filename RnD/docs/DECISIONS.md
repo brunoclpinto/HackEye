@@ -2658,4 +2658,4 @@ Old v26.5.15 track-id pairing, same passes: L 4.39 / 2.13 (n 7553), G 3.54 / 1.0
 
 **Correction to v26.5.15-17.** The headline distance numbers of those entries (L 4.39 m, G 3.54 m, I 5.70 m) came from track-id pairing and measure the surviving tracks, not the distances; with geometric pairing L is 0.70 m, G 0.07 m, I 1.72 m. Their verdicts stand (every approach also failed the guard or gained nothing on the event columns); the v26.5.17 G attribution (the step length is the only driver) stands, its 3.5 m magnitude does not. CONTRACTS now holds the current table (sensor loss: expected error floor).
 
-**Gate.** Docs only (no code since v26.5.17: unit / equivalence unchanged); E2E after the bump below.
+**Gate.** Docs only (no code since v26.5.17: unit / equivalence unchanged). After the bump + cron re-analysis (4 × c1): E2E 111 / 114, the same 3 O63 tests, all 3 pass alone; 0014 settings intact (side left). **The sensor-loss series v26.5.15-18 is closed.**
