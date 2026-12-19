@@ -195,6 +195,7 @@
     "stepLength": {"source": "auto", "minS": 60.0, "rangeM": [0.5, 1.1], "minCadenceHz": 1.0, "minSpeedMps": 0.5},
     "priorStepLengthM": 0.70, "scalePrior": null, "scalePriorSeconds": 30.0, "scaleMaxChangePerSecond": 0.25, "scaleRange": [0.5, 4.0], "calibrationMinRawSpeed": 0.2,
     "stationary": {"medianSeconds": 1.0, "enterPx": 0.8, "leavePx": 1.0, "enterSeconds": 1.5, "leaveSeconds": 1.0},
+    "simulate": {"drop": []},
     "sensors": true, "headingSource": "imu", "autoHeading": "imu", "cadenceSource": "imu", "stationarySource": "auto", "onePose": "auto", "gravityTauS": 0.5, "rollCorrect": false, "mobileRollCorrect": true,
     "walkingFrame": "auto",
     "walkYaw": {"maxDop": 2.0, "courseWindowS": 8.0, "courseMinTravelM": 6.0, "courseMinSpeedMps": 0.6, "courseMaxTurnDeg": 25.0, "windowS": 30.0, "minObs": 8, "clampDeg": 25.0, "holdS": 120.0},

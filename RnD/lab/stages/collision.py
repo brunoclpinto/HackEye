@@ -73,6 +73,36 @@ def _build_worldmap(run_id: str, cid: str) -> None:
     birdseye.birdseye_phase(run_id, cid)
 
 
+SIM_GROUPS: dict[str, tuple[str, ...]] = {
+    "gps": ("gps", "gps_t", "gps_fix", "gps_dop", "gps_utc"),
+    "imu": (
+        "gyro", "gyro_t", "accl", "accl_t", "grav", "grav_t", "heading", "heading_t", "q",
+        "game_q", "game_q_t", "gyro_bias_corrected",
+    ),
+}  # "lidar" has no sensors key: it is the lidar mode "off" (see ``collision_pass``)
+
+
+def simulate_drop_groups(config: dict[str, Any]) -> list[str]:
+    """v26.5.15 (``ego.simulate.drop``): the validated, ordered list of simulated sensor losses ("lidar", "gps", "imu")."""
+    drop = ((config.get("ego") or {}).get("simulate") or {}).get("drop") or []
+    bad = [d for d in drop if d not in ("lidar", "gps", "imu")]
+    if bad:
+        raise ValueError(f"ego.simulate.drop: unknown sensor {bad!r} (lidar, gps, imu)")
+    return [d for d in ("lidar", "gps", "imu") if d in drop]
+
+
+def mask_sensors(sens: dict[str, Any] | None, drop: list[str]) -> dict[str, Any] | None:
+    """The sensors without the dropped groups: a shallow COPY (the ``recordings.sensors_for`` cache is shared and never mutated).
+    Keeps lens, the ``imu`` host marker, source, frame_K / frame_t, shutter, ISO. ``None`` stays ``None``."""
+    if sens is None or not any(d in SIM_GROUPS for d in drop):
+        return sens
+    out = dict(sens)
+    for g in drop:
+        for k in SIM_GROUPS.get(g, ()):
+            out.pop(k, None)
+    return out
+
+
 def collision_pass(
     run_id: str, overrides: dict[str, Any] | None = None, label: str = "", job: Any = None
 ) -> dict[str, Any] | None:
@@ -141,6 +171,8 @@ def collision_pass(
     sens = recordings.sensors_for(
         doc["request"]["recording"]
     )  # v26.2.11: GoPro telemetry (None: no gpmd stream = v26.2.10 behaviour)
+    sim_drop = simulate_drop_groups(config)
+    sens = mask_sensors(sens, sim_drop)  # v26.5.15: a copy; the sensors_for cache is never touched
     # v26.5.1: the recording's calibrated lens (telemetry K scaled to the run's grid); GoPro / no K: the hfov-only lens
     rec = recordings.get_recording(doc["request"]["recording"]) or {}
     k_lens = collisions.source_lens(
@@ -180,7 +212,9 @@ def collision_pass(
         )  # full-frame runs call exactly as before
         if sens is not None:
             extra["sensors"] = sens
-        lid_cfg = (config.get("depth") or {}).get("lidar") or {}
+        lid_cfg = dict((config.get("depth") or {}).get("lidar") or {})
+        if "lidar" in sim_drop:  # v26.5.15: simulated loss = the lidar mode "off" (no provider)
+            lid_cfg["mode"] = "off"
         if depth is not None and window is None and sens is not None and str(lid_cfg.get("mode", "auto")) != "off":
             # v26.5.2: the recording's LiDAR (iPhone Pro), optional: the engine uses it on a mobile rig with
             # anchored depth only
@@ -206,6 +240,8 @@ def collision_pass(
         )
         elapsed = round(time.perf_counter() - t0, 3)
         hazards.setdefault("settings", {})["mount"] = stored["mount"]
+        if sim_drop:
+            hazards["settings"]["simulate"] = {"drop": sim_drop}
         cdir.mkdir(parents=True, exist_ok=True)
         util._write_json(cdir / "hazards.json", hazards)
         util._write_json(cdir / "events.json", events)
@@ -222,6 +258,7 @@ def collision_pass(
                 "distanceSource": hazards.get("distanceSource"),
                 "projection": hazards.get("projection"),
                 **({"egoSources": routes} if routes else {}),
+                **({"simulate": {"drop": sim_drop}} if sim_drop else {}),
                 **(
                     {"lidar": {"mode": str(lid_cfg.get("mode", "auto")), "holdOut": int(lid_cfg.get("holdOut", 0))}}
                     if "lidar" in extra

@@ -94,14 +94,8 @@
         </div>
         <label>Camera location <select id="locSel"></select></label>
         <p id="bodyHint" class="hint"></p>
-        <label id="mountLbl">Mount <select id="mountSel"></select></label>
-        <label>HFOV (deg) <input id="hfovInput" type="number" min="10" max="179" step="1" placeholder="default"></label>
-        <div class="two">
-          <label>Lens <select id="projSel">
-            <option value="auto">Auto</option><option value="rectilinear">Rectilinear</option><option value="fisheye">Fisheye</option></select></label>
-          <label>Distance <select id="distSel">
-            <option value="ground">Ground</option><option value="depth">Depth</option></select></label>
-        </div>
+        <label>Distance <select id="distSel">
+          <option value="ground">Ground</option><option value="depth">Depth</option></select></label>
         <div class="two">
           <label>Object distance <select id="objDistSel" title="How far a base on the ground is: DA2 depth, the ground ray, or the range-corrected depth fused with the ground ray">
             <option value="depth">Depth</option><option value="ground-contact">Ground contact</option><option value="ground+depth">Ground + depth</option></select></label>
@@ -109,7 +103,6 @@
             <option value="true">On</option><option value="false">Off</option></select></label>
         </div>
         <p id="objDistHint" class="hint" hidden>needs Use horizon: falls back to depth</p>
-        <p class="hint">Empty = preset / estimated from the footage.</p>
         <div class="two">
           <label>Collision source <select id="ovSource" data-key="source.mode" title="Where the items come from: the image (today) or the online world map (map statics, trusted world tracks, with the image safety net)">
             <option value="image">Image</option><option value="map">Map</option></select></label>

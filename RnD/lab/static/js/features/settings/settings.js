@@ -6,41 +6,32 @@ import { on, emit } from "../../bus.js";
 import { S } from "../../state.js";
 import { fromRecordingKeys } from "../../util/recinfo.js";
 
+/** Fills the Camera location select and the height placeholder (the name is kept: bootstrap calls it). The mount and HFOV/lens are not form inputs any more. */
 export function fillMountSelect() {
-  const sel = $("#mountSel");
-  sel.replaceChildren();
-  const presets = S.config?.mountPresets ?? {};
-  for (const [k, v] of Object.entries(presets)) sel.add(new Option(v.label ?? k, k));
-  if (S.config?.defaultMount) { sel.value = S.config.defaultMount; markDefault(sel, S.config.defaultMount); }
   const loc = $("#locSel");
   loc.replaceChildren(new Option("Legacy mount", ""));
   for (const [k, v] of Object.entries(S.config?.body?.cameraLocations ?? {})) loc.add(new Option(v.label ?? k, k));
   const dh = S.config?.body?.defaultUserHeightM;
   $("#userHeightInput").placeholder = dh != null ? `${dh} (default)` : "default";
-  if (S.config?.defaultHfovDeg) $("#hfovInput").placeholder = `${S.config.defaultHfovDeg} (default)`;
   updateSettingPlaceholders();
 }
 
-/** Placeholders show what an empty field resolves to. With a camera location set, the body-derived values
- *  (from the server's resolved block, or this form's current location/height as a fallback) replace the mount preset. */
+/** The #bodyHint line: the resolved, read-only values (lens, HFOV, camera height, step, horizon, side offset) from the server's
+ *  resolved block. Shown whenever S.settings.resolved exists; it says "save to refresh" while the camera location in the form differs from the saved one. */
 function updateSettingPlaceholders() {
   const r = S.settings?.resolved;
-  const located = $("#locSel").value !== "";
-  $("#mountLbl").hidden = located;
   const s0 = S.settings;
-  const fmt = (v) => (v == null ? null : Math.round(v * 1000) / 1000);
-  const derived = located && r?.cameraLocation === $("#locSel").value;
   const hint = $("#bodyHint");
-  hint.hidden = !located;
+  hint.hidden = !r;
+  if (!r) { hint.textContent = ""; return; }
+  const fmt = (v) => (v == null ? null : Math.round(v * 1000) / 1000);
+  const stale = (r.cameraLocation ?? "") !== $("#locSel").value;
   const expert = [s0?.cameraHeightM != null ? `camera height ${fmt(s0.cameraHeightM)} m` : null, s0?.stepLengthM != null ? `step ${fmt(s0.stepLengthM)} m` : null].filter(Boolean);
-  hint.textContent = derived
-    ? `Camera ${fmt(r.cameraHeightM)} m high, step about ${fmt(r.stepLengthM)} m (a GPS-measured step replaces it), horizon ${fmt(r.horizon)}, side offset ${fmt(r.lateralOffsetM)} m (save to refresh).` +
-      (expert.length ? ` Expert override from the API: ${expert.join(", ")}.` : "")
-    : "Save to see the derived camera height, step length and side offset.";
-  const hf = r?.hfovDeg ?? S.config?.defaultHfovDeg;
-  if (hf != null) $("#hfovInput").placeholder = `${hf} (default)`;
-  const auto = $("#projSel").querySelector('option[value="auto"]');
-  auto.textContent = (r?.projection ? `Auto (${r.projection})` : "Auto") + " (default)";
+  hint.textContent =
+    `Camera ${fmt(r.cameraHeightM)} m high, step about ${fmt(r.stepLengthM)} m (a GPS-measured step replaces it), horizon ${fmt(r.horizon)}, side offset ${fmt(r.lateralOffsetM)} m` +
+    (stale ? " (save to refresh)" : "") + "." +
+    (expert.length ? ` Expert override from the API: ${expert.join(", ")}.` : "") +
+    ` Lens ${r.projection ?? "auto"}, HFOV ${fmt(r.hfovDeg) ?? "?"} deg (read-only, from the recording header or the lens K, otherwise defaults).`;
 }
 
 async function loadSettings() {
@@ -50,14 +41,11 @@ async function loadSettings() {
 function applySettingsToForm() {
   const s = S.settings;
   if (!s) return;
-  $("#mountSel").value = s.mount;
   $("#userHeightInput").value = s.userHeightM ?? "";
   $("#locSel").value = s.cameraLocation ?? "";
   $("#sideSel").value = s.cameraSide ?? "center";
   $("#orientSel").value = s.orientation ?? "landscape";
   emit("label-resolutions");
-  $("#hfovInput").value = s.hfovDeg ?? "";
-  $("#projSel").value = s.projection ?? "auto";
   $("#distSel").value = s.distanceSource ?? "depth";
   $("#objDistSel").value = s.objectDistance ?? "depth";
   $("#horizonSel").value = String(s.useHorizon ?? true);
@@ -67,7 +55,7 @@ function applySettingsToForm() {
 }
 
 /** v26.5.0: "from recording" next to the fields whose value is the one the recording's header gives. */
-const FROM_REC_FIELDS = { userHeightM: "#userHeightInput", cameraSide: "#sideSel", cameraLocation: "#locSel", hfovDeg: "#hfovInput", projection: "#projSel", orientation: "#orientSel" };
+const FROM_REC_FIELDS = { userHeightM: "#userHeightInput", cameraSide: "#sideSel", cameraLocation: "#locSel", orientation: "#orientSel" };
 function markFromRecording(s) {
   const keys = fromRecordingKeys(s);
   for (const [key, sel] of Object.entries(FROM_REC_FIELDS)) {
@@ -110,16 +98,17 @@ function overrideControls() {
 function settingsFromForm() {
   const num = (id) => { const v = $(id).value.trim(); return v === "" ? null : Number(v); };
   return {
-    mount: $("#mountSel").value,
+    // not form inputs any more (v26.5.15): the stored values go back unchanged
+    mount: S.settings?.mount ?? S.config?.defaultMount,
     userHeightM: num("#userHeightInput"),
     cameraLocation: $("#locSel").value || null,
     cameraSide: $("#sideSel").value,
     orientation: $("#orientSel").value,
-    hfovDeg: num("#hfovInput"),
+    hfovDeg: S.settings?.hfovDeg ?? null,
     // v26.5.12: the typed camera height / step length left the form; stored expert overrides (fixtures) are kept as they are
     cameraHeightM: S.settings?.cameraHeightM ?? null,
     stepLengthM: S.settings?.stepLengthM ?? null,
-    projection: $("#projSel").value,
+    projection: S.settings?.projection ?? "auto",
     distanceSource: $("#distSel").value,
     objectDistance: $("#objDistSel").value,
     useHorizon: $("#horizonSel").value === "true",
@@ -157,7 +146,6 @@ export function wire() {
   on("put-settings", putSettings);
   on("all-overrides", allOverrides);
   $("#horizonSel").addEventListener("change", syncObjDist);
-  $("#mountSel").addEventListener("change", updateSettingPlaceholders);
   const geometryChanged = () => { // body settings change the collision geometry: offer the re-run like Distance does
     updateSettingPlaceholders();
     if (S.rec) putSettings().catch(() => {}); // save now so the derived hints refresh

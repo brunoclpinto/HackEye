@@ -32,6 +32,7 @@ pass and the world-map pass. May import `lab.store` only (`BOUNDARIES.toml`: `ma
   calls `ctx.finish(status="done", progress=1.0)`. `ctx.check_cancel()` raises `errors._Cancelled` when the run was cancelled. A caller
   that passes no `ctx` (`ctx=None`) gets one built from the `analysis` facade (`_cancel_flags`, `_finish`).
 - `collision_pass(run_id, overrides, label, job)` -> the `collision.json` document, or None when `collision` / `worldmap` do not
+- v26.5.15 `ego.simulate.drop` (`[]`, any of `lidar` / `gps` / `imu`): `simulate_drop_groups(config)` + `mask_sensors(sens, drop)` (a shallow copy of the `recordings.sensors_for` dict without the gps keys / the gyro, accl, grav, heading, q keys; `lens`, the `imu` host marker, `source`, `frame_K`, `frame_t`, shutter and ISO stay; the cache is never mutated) right after `sensors_for`; `lidar` = `depth.lidar.mode` `off` (no provider). The resolved settings, `hazards.json settings.simulate` and `collision.json resolved.simulate` carry `{"drop": [...]}` (written only when non-empty). A/B harness: `tools/ab/sensor_ab.py`.
   import; writes `hazards.json`, `events.json`, `collision.json` under `collisions/<cid>/`. A `job` reports 0-0.4 of its progress.
 - `birdseye_pass(run_id, cid, job)` (v26.4.5) -> `{frames, elapsedSeconds, msMean, weights}`; the refiner of `engine.birdseye.net` (CPU torch) on every
   world-map frame (`engine.birdseye.stack_frames`, causal) -> `collisions/<cid>/birdseye.npz` (CONTRACTS 5.1). `birdseye_phase` is the job phase after the

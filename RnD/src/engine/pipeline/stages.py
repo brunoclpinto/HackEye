@@ -601,11 +601,18 @@ def setup(
     # the lane, the clock and "ahead" follow the camera axis (GoPro, and today's behaviour). psi_w comes from the GPS course and the
     # phone's ABSOLUTE attitude heading; without them it is 0 ("none").
     s.walk_on = False
-    s.mobile = bool(s.sser is not None and _is_mobile(s.sensors) and s.projection != "fisheye")
+    # v26.5.15: a phone without IMU arrays (``sser`` None) stays a phone; what needs the IMU series (absolute horizon, roll,
+    # the walking frame) requires ``sser`` below and falls back to the image / flow paths
+    s.mobile = bool(
+        s.sensors is not None
+        and s.ego_cfg.get("sensors", True)
+        and _is_mobile(s.sensors)
+        and s.projection != "fisheye"
+    )
     _hzc = s.config.get("horizon") or {}
     # v26.5.7: a phone (mobile rig, pinhole lens) takes the ABSOLUTE gravity horizon (``horizon.mobileSource``) and, with depth distances, the tilted
     # pinhole ground geometry (``horizon.mobileTilt``); the GoPro (fisheye, no ``imu.host``) keeps its source and its formulas (0 drift)
-    s.hz_abs = bool(s.mobile and s.lens.model == "pinhole" and str(_hzc.get("mobileSource", "absolute")) == "absolute")
+    s.hz_abs = bool(s.sser is not None and s.mobile and s.lens.model == "pinhole" and str(_hzc.get("mobileSource", "absolute")) == "absolute")
     s.tilt = bool(s.mobile and s.lens.model == "pinhole" and s.source == "depth" and _hzc.get("mobileTilt", True))
     s.tilt_features = bool(s.tilt and (s.config.get("distance") or {}).get("mobileFeatureGround", True))
     s.roll_on = bool(
@@ -674,7 +681,7 @@ def setup(
     # rig only) = "foe" when ``ego.foe.auto`` is true (the plan's accept test: shipped false, see DECISIONS), else "gps"
     wf_kind = (
         (("foe" if (s.ego_cfg.get("foe") or {}).get("auto", False) else "gps") if wf == "auto" else wf)
-        if s.mobile
+        if s.mobile and s.sser is not None
         else "camera"
     )
     s.walk_label = "gps"

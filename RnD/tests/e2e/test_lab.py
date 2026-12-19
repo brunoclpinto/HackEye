@@ -1067,7 +1067,8 @@ def test_body_settings_controls_persist_and_hint(page):
         page.select_option("#locSel", "chest")
         page.select_option("#sideSel", "center")
         page.wait_for_function("() => document.querySelector('#bodyHint').textContent.startsWith('Camera 1.28')")
-        assert not page.is_visible("#mountSel")
+        for gone in ("#mountSel", "#hfovInput", "#projSel"):  # v26.5.15: read-only now, not form inputs
+            assert page.locator(gone).count() == 0
         saved = api(f"/api/recordings/{SHORT_REC}/settings")
         assert (saved["userHeightM"], saved["cameraLocation"], saved["cameraSide"]) == (1.78, "chest", "center")
         assert abs(saved["resolved"]["cameraHeightM"] - 1.28) < 0.01

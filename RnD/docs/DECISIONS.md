@@ -2569,3 +2569,21 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 **Gate.** Unit 2725 passed; equivalence re-captured (key changes only; 0014 offline = Lab c1: 913 events, identical); E2E 111 / 114 in the full run, the 3 failures pass alone (O63, an order dependency seen in v26.5.11 too).
 
 **Side finding.** Without LiDAR the phone's object distances deviate 2.9-5.5 m mean (median 0.7-3.6 m) from the LiDAR run: the no-LiDAR path, not the calibration, dominates the error (O62).
+
+## v26.5.15 — sensor-loss harness + Note 1 form (master plan [`plans/v26.5-sensor-loss.md`](plans/v26.5-sensor-loss.md); results [`plans/v26.5.15-results.md`](plans/v26.5.15-results.md); 2026-12-19)
+
+**Input (user, 2026-12-18).** "Calibrate ratios and rules for collisions without LiDAR, GPS and/or IMU by adjusting correction deltas or formulas on the current default … multiple approaches, drop the ones that fail, multi-version." Answers: all 7 combinations; score = paired per-object distance deviation from the truth (default c1 run, LiDAR + GPS + IMU) with a bootstrap CI + speech/beep guard; phones only (0014 / 0018 / 0019 / 0021), GoPro 0 drift. Note 1: "every element calculated through ratio or retrieved from recording should be removed from collision form" → only height, camera side and camera location are user inputs.
+
+**What.**
+1. `ego.simulate.drop` (`lidar` / `gps` / `imu`): `lab.stages.collision.mask_sensors` drops the key groups from a copy of the recording's sensors (never the `sensors_for` cache); `lidar` = `depth.lidar.mode: off`. Recorded as `simulate` in the hazards settings / collision doc.
+2. Engine: a phone without IMU arrays stays a phone (`s.mobile` no longer needs the IMU series); the absolute horizon, roll and the foe / GPS walking frame need the series and fall back to the image / flow paths. Full-sensor and GoPro runs: 0 drift (equivalence 199 cases).
+3. `tools/ab/sensor_ab.py`: the case runner + scorer (paired deviation, bias bins, CI, clock, camera height, step, speech / beep match within 0.7 s, audit; LORO helper for fits).
+4. Lab form (Note 1): HFOV, Lens and Mount left Collision settings (header / lens K, else defaults; API unchanged; the form sends the stored values); the resolved lens / HFOV join the read-only derived line. Method switches stay.
+
+**Baseline (uncorrected; pooled mean deviation m, truth speech 203 / beeps 404 matched):** L 4.39 (47 / 233), G 3.54 (74 / 301), I 5.70 (3 / 168), LG 4.10 (41 / 240), LI 6.59 (3 / 157); GI = I and LGI = LI exactly (without the IMU nothing reads the GPS). Without LiDAR the bias is a compression: +2…+3.4 m at 0-10 m, −2.1 m at 10-20 m; camera-height prior 1.41 m vs LiDAR 1.31-1.41. Without GPS the step prior is 0.74 m vs GPS 0.67-0.73.
+
+**Known / possible issues**
+1. Pairing by (frame, track id) breaks without the IMU (5-199 pairs per recording): the I / LI numbers come from a small subset; v26.5.17 pairs by class + bearing / overlap before judging IMU corrections.
+2. Without the IMU the flow heading deviates 30-90° from the gyro heading: heading deviation is not a usable metric for those cases.
+3. Dropping GPS alone moves distances 3.5 m mean (median 1.1): the GPS reaches distances through the speed scale / step / map source; v26.5.17 explains it.
+4. Without the IMU the GPS is unused (step-from-GPS needs the IMU cadence; the image cadence could feed it — candidate for v26.5.17).
