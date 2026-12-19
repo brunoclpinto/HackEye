@@ -2587,3 +2587,7 @@ Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5
 2. Without the IMU the flow heading deviates 30-90° from the gyro heading: heading deviation is not a usable metric for those cases.
 3. Dropping GPS alone moves distances 3.5 m mean (median 1.1): the GPS reaches distances through the speed scale / step / map source; v26.5.17 explains it.
 4. Without the IMU the GPS is unused (step-from-GPS needs the IMU cadence; the image cadence could feed it — candidate for v26.5.17).
+
+**Gate.** Unit 2741 passed; equivalence 0 value drift (199 cases; labapi re-captured for the new key); E2E 114 / 114.
+
+**Process lesson (workers vs the live Lab, 2026-12-19).** v26.5.16 workers edited the engine while the cron re-analysed after the bump: the Lab half-loaded working-tree code (`mobile_height_prior` signature) and all 4 c1 passes failed. Opus restarted the Lab and recreated the truth as **c2** (identical: 0014 L variant 4.41 m on 3824 objects as before). Engine workers start after the cron re-analysis, and every save keeps the engine importable.
