@@ -2,6 +2,8 @@
 
 Status: approved 2026-12-22, branch HKA26.2, workers Sonnet (Opus plans/reviews). Contract: common/docs/device-parity.md.
 
+**Claude Code in Xcode: your instructions are the section "Xcode instructions" at the end of this file. Do the steps in order and keep its Progress log current.**
+
 ## Context
 The iOS app runs nothing live today: recording writes `.mov` + `telemetry.jsonl` + `lidar.bin`, and all collision logic lives in the Lab (Python, v26.5.21 default = Yolo26m-sem 1280x736 seg + `hkm` depth + ~26 rule stages + speech/beeps). The user wants the Lab default on the phone, with audio only (speech + beeps, no visuals). Recordings should also carry what the live run did, so the Lab can measure its cost and compare its output.
 
@@ -111,3 +113,165 @@ In HackEye, pull branch HKA26.2 (git pull). Phase A1 of Apple/docs/plans/HKA26.2
 ```
 
 Reviewer note (Opus, A1): during the ARKit-on test, watch the console for "ARSession is retaining N ARFrames" or capture stalls. The writers hold `capturedImage` buffers from ARKit's pool; if the pool starves, copy the buffer (or drop when the writer queue is busy) and report it.
+
+## Change 1 (user, 2026-12-22): the Swift port moves to Xcode
+"just prep it all in xcode and let me know when i can instruct xcode to continue the work". The Swift port (A2 slices S1–S7) is written by Claude Code in Xcode, not by workers here. This machine prepares everything the Xcode session needs: the frozen config, the golden corpus, the Core ML models placed in the app's resource folder, and one ready prompt per slice (section "Xcode prompts" below). A1 stays as written here (already pushed). L2 (Lab import + compare) stays here.
+
+## Change 2 (user, 2026-12-22): Swift only in the app
+"only swift in the app, correct?" Yes: the app is Swift + Core ML models + the frozen JSON config. No OpenCV or other C/C++ library. The cv2 operations the Lab uses (INTER_AREA resize, phaseCorrelate, Farneback flow) are ported to Swift with Accelerate / vImage, following OpenCV's algorithms. Motion parity is checked against the golden values with the tolerance in device-parity.md §3 (not bit-exact).
+
+---
+
+# Xcode instructions
+
+For Claude Code in Xcode. Everything you need is in the repo. Work through the steps **in order**, one step per session if you like. After each step, update the **Progress log** at the end of this file, commit with the message given, and push to `HKA26.2`. The user relays the log to the planner.
+
+## Rules (all steps)
+1. **Start every session with** `git switch HKA26.2 && git pull`, then read: this section, `common/docs/device-parity.md` (the contract), `Apple/docs/DECISIONS.md` (latest entries) and `Apple/memory/MEMORY.md`.
+2. **Swift only** in the app. Use Apple frameworks only (Core ML, Accelerate, vImage, AVFoundation, ARKit, CoreMotion). No OpenCV, no C/C++ libraries, no Python on the device.
+3. **The Lab's Python is the reference** (`RnD/src/engine/`, `RnD/lab/stages/`), and the golden data in `common/fixtures/parity/` is the oracle. Port behaviour; do not redesign it. If the Python and the golden data disagree, the golden data wins; note it in the log.
+4. **Mirror the Python names:**
+   - one Swift folder per Python package under `Apple/Models/Workflows/Live/Engine/<package>/`;
+   - Swift types and functions named like the Python ones (`RunState`, `FrameState`, `Item`, `SpeechPolicy`, …);
+   - a `// py: <module path>:<function>` comment above every ported function.
+5. **Rule stages use `Double`** (float64), so replaying the golden inputs gives the same numbers. Use `Float` only for tensors that come from or go to Core ML.
+6. **Config comes only from** `common/config/device/hkm-v26.5.22.json`. It is already copied to `Apple/Models/Workflows/Live/Resources/hkm-v26.5.22.json` and bundled (sha256 in the file). Never hardcode a constant that is in it.
+7. **File placement:** all app code goes under `Apple/Models/Workflows/` (a synced folder: no pbxproj edits needed) and tests under `Apple/HackEyeTests/Parity/` (synced). If a build phase or resource rule needs a pbxproj change, make it and say so in the log.
+8. **Tests:** every step adds Swift Testing tests that replay the golden data with the tolerances of device-parity.md §3. Simulator tests must pass before you commit. Device-only tests are marked and skipped on the simulator.
+9. **Do not edit** `RnD/`, `common/docs/device-parity.md` or `common/fixtures/`. If something there looks wrong, stop the step and write it in the log for the planner.
+10. **Concurrency:** the existing code uses default-actor isolation; new engine code is `nonisolated` value types. Keep the pipeline off the main thread.
+11. **If a step runs out of context or time:** commit what passes, write exactly where you stopped in the log, and continue in the next session.
+
+## Golden data (built by the Lab, read-only)
+- **In git:** `common/fixtures/parity/<case>/`, layout in device-parity.md §2.1. Each case has `manifest.json` (window, mode `lidar` / `nolidar`, stage list, skipped attributes), `inputs/*.npy`, `stages/<stage>.jsonl`, `events.json`, `hazards.json`, plus `frames/seg/` and `frames/depth/` for the model front end. See `common/fixtures/parity/README.md`.
+- **Full replay (outside git):** the same layout for 0–450 s. The user copies it to the Mac by SFTP from `/home/megabeast/media/hackeye/parity/` when step X8 needs it; tests read its path from the `HACKEYE_PARITY_FULL` environment variable (skip when unset).
+- **Read `common/fixtures/parity/README.md` first; it is authoritative where it differs from device-parity.md §2.1.** What the 60 MB git cap forced:
+  - six cases: windows `t0003-0015`, `t0068-0080` and `t0269-0281` (12 s each), modes `lidar` and `nolidar`;
+  - `nolidar` cases reuse the inputs of the `lidar` case of the same window (`inputsFrom` in the manifest);
+  - `stages/*.jsonl` cover every 4th analysed frame, while `events.json` / `hazards.json` cover every frame;
+  - arrays with 64 or more elements are digests;
+  - repeated large values are `{"$same": "<stage>.<attr>"}`;
+  - NaN / ±Inf are the strings `"NaN"`, `"Infinity"` and `"-Infinity"`;
+  - LiDAR inputs are the provider's answers (`inputs/lidar/grids.npy` + `index.json`), with raw frames only for the first 4 records;
+  - `frames/seg` and `frames/depth` (4 frames) exist only in `t0003-0015__lidar`;
+  - skipped attributes are listed in each manifest.
+- **Finding the fixtures in tests:** simulator / macOS tests read them from the repo through `#filePath` (walk up to the repo root, then `common/fixtures/parity/`). Tests that must run on the device bundle only the files they need as test resources.
+- **Arrays are NPY v1:** write a small Swift NPY reader in step X2 (`HackEyeTests/Parity/NPY.swift`: header parse, `<f8 <f4 <f2 |u1 <i4 <i8`, C order).
+- **Seg reference for the device check:** `/home/megabeast/repos/HackEye-Models/models/ref-seg/*.npz` (SFTP), used in X1.
+
+## Steps
+
+### X0: build A1 (recording additions)
+Run the prompt in the section "A1: prompt for Claude Code in Xcode" above. Commit: `HKA26.2 A1: device build fixes`.
+
+### X1: model timing on the A14 (the seg gate)
+- **Models:** `Apple/Models/Workflows/Live/Resources/`: `Seg-Yolo26m-sem-HackEye26.1-48-1280x736-int8`, `…-736x1280-int8`, `Depth-HKM26.1.6-fastvit-640x352-int8`. The fp16 seg packages are in HackEye-Models `models/`, copied to Documents for the benchmark only, like the existing `DepthCandidates` flow in `HackEyeBenchmarks.swift`.
+- **Benchmark:** add `testLiveModelTimings` to `HackEyeBenchmarks`. For each package and orientation, use `.cpuAndNeuralEngine` and `.all`: 10 warm-up runs then 50 timed runs (median, p90), compile time, first-prediction time, and the compute plan (`MLComputePlan`: ops off the ANE). Also time seg + depth back to back in one frame, which is the real per-frame model cost.
+- **HKM portrait:** check that the HKM package accepts 352x640 (enumerated shapes). If it doesn't, write it in the log.
+- **Numeric check:** run the seg packages on the reference npz canvases (`ref-seg`). Upsample the logits 8x bilinear (`align_corners=False`), take the argmax, blank the padding, and report agreement with the npz `grid` on valid pixels.
+- **Results:** write them to `Apple/memory/a14_live_models.md`.
+- **Gate:** if seg int8 1280x736 has a median above 60 ms under `.cpuAndNeuralEngine`, say so prominently in the log; the planner and user decide before X2 goes on.
+- **Commit:** `HKA26.2 X1: A14 timing of the live models`.
+
+### X2: S1 front end (config, preprocessing, seg, depth, motion)
+- **Python:**
+  - `RnD/lab/stages/inference.py` (frame sampling, resize, the motion track);
+  - `RnD/src/engine/infer/segmentation/` (`letterbox.py`, `grid.py`, `mapping.py`, `model.py`);
+  - `RnD/src/engine/infer/depth/hkm.py`;
+  - `RnD/lab/stages/depthcond.py` (`HkmCamera`: cond = height, pitch);
+  - `RnD/src/engine/motion/` and `RnD/src/engine/egosignals/foe.py` (what the motion track feeds).
+- **Build:**
+  1. `Live/Config/DeviceConfig.swift`: Codable for the frozen config, plus sha256 of the canonical JSON (must equal the file's `sha256`).
+  2. `Live/Inference/`:
+     - letterbox and INTER_AREA area-average downscale (vImage; match OpenCV INTER_AREA, integer-ratio and fractional cases);
+     - the seg model call with the upsample, argmax, padding blank and crop to the 240x135 grid;
+     - the HKM depth call with the cond vector and `exp(net)·f/300`, stored at 120x68;
+     - the motion track at 160x90 grey on **every** source frame: a phase correlation (vDSP FFT, Hann window, sub-pixel peak like `cv2.phaseCorrelate`) and Farneback flow for `resid` / `foe` (port OpenCV's Farneback: polynomial expansion + iterative displacement, with the parameters from the config).
+  3. **Tests:**
+     - config decode + sha256;
+     - INTER_AREA vs `frames/seg` inputs;
+     - motion vs `inputs/motion.npy` (§3 tolerance);
+     - grid / depth from `frames/seg/expected.npz` and `frames/depth/` raw outputs: feed the stored raw model output through the post-processing (exact), and run the real model on the device only (seg ≥ 99.5 % cells, depth median ≤ 2 %).
+- **Commit:** `HKA26.2 X2: S1 front end`.
+
+### X3: pipeline skeleton + S2 scene
+- **Python:**
+  - `RnD/src/engine/pipeline/{pipeline.py,state.py,stages.py (setup, STAGES order, Stage reads/writes),glue.py,keyframe.py}`;
+  - `RnD/src/engine/core/` (types, geom, groundgeom, cells, classes, clock, lens, pose, settings, distfuse, foe);
+  - `RnD/src/engine/surface/`;
+  - stages `surface_region`, `surface_horizon`, `egosignals_lookup`, `surface_crosswalk`.
+- **Sensors:** `RnD/src/engine/egosignals/{iphone.py,imu.py,cadence.py,series.py}` turn telemetry into the sensors dict. On the device, build the same series live from CoreMotion and GPS, the same quantities and units as `iphone.extract`.
+- **Build:**
+  - `Live/Pipeline/` with `RunState`, `FrameState`, `Stage` (name, reads, writes, fn) and the full stage list in Python order. Stages not yet ported are no-ops for now.
+  - A `GoldenReplay` test harness: it loads a case, runs frames through the pipeline, and after each stage compares the stage's `writes` with `stages/<stage>.jsonl` (canonical form as in device-parity.md §2.1: digests for big arrays, full float64).
+- **Tests:** S2 stages match on every case and frame.
+- **Commit:** `HKA26.2 X3: pipeline skeleton + S2 scene`.
+
+### X4: S3 objects
+- **Python:** `RnD/src/engine/detection/items.py`, `RnD/src/engine/tracking/` (match, velocity, coast, hold, relink, course), `RnD/src/engine/roles/roles.py`, `RnD/src/engine/motion/` (own, state, approach, trust).
+- **Stages:** `detection`, `tracking`, `tracking_jump`, `tracking_coast`, `motion_roles`, `tracking_jump_final`, `tracking_confirm`, `tracking_unseen`.
+- **Tests:** these stages match the golden data.
+- **Commit:** `HKA26.2 X4: S3 objects`.
+
+### X5: S4 metric depth + ego state
+- **Python:** `RnD/src/engine/depthscale/` (anchors, scale, lidar = LiDAR fusion, nolidar = no-LiDAR curve + farCurve), `RnD/src/engine/egostate/ego.py`, `RnD/src/engine/gait/`, `RnD/src/engine/groundfuse/`, `RnD/src/engine/position/` (only what the default `legacy` pose path uses), `RnD/lab/stages/collision.py` (`lidar_provider`: how LiDAR frames are matched to analysed frames).
+- **LiDAR on the device:** the depth from the synced `AVDepthData` (or `sceneDepth` in ARKit mode), with the same conversion as the provider.
+- **Stages:** `depthscale`, `egostate`, `keyframe_propagate`, `depthscale_report`, `keyframe_hold`.
+- **Tests:** these stages match on both modes (`lidar` and `nolidar`).
+- **Commit:** `HKA26.2 X5: S4 metric depth + ego state`.
+
+### X6: S5 world map + world tracks
+- **Python:** `RnD/src/engine/worldmap/` (map, fusion, observer, pose, source, staticmap, blocked, faceedge, traffic, helpers, config), `RnD/src/engine/memory/world.py`, `RnD/src/engine/worldtracks/tracks.py` (rule model only).
+- **Stages:** `worldmap_step`, `worldmap_keeps`, `memory`, `worldtracks`, `egostate_pathchange`.
+- **Tests:** these stages match, with world-map arrays compared by digest.
+- **Performance:** also time `worldmap_step` on the device, because it is the heaviest rule stage in the Lab.
+- **Commit:** `HKA26.2 X6: S5 world map`.
+
+### X7: S6 speech + beeps, and audio
+- **Python:** `RnD/src/engine/speech/` (policy, text, context, walls, movers), `RnD/src/engine/sounds/tones.py`, `RnD/src/engine/output/hazards.py` (what the speech reads), stages `speech_passing`, `speech`, `sounds_beeps`, `output_frame`, `finish`.
+- **Event parity:** replaying a case must produce `events.json` exactly (text, order, role, label, kind, counts, `t`) and `hazards.json` within §3.
+- **Audio** (`Live/Audio/`):
+  - speech through `Speaker.swift` (AVSpeechSynthesizer, assistive settings), with the queueing and interruption rules the Lab's speech policy implies;
+  - tones from an AVAudioEngine source node: sine at `frequencyHz`, `durationSeconds`, `gain`, stereo `pan`, the `chirp` sweep, and the repeat intervals of the tone table. The audio session category is playback, mixing with others, and ducking others while speaking.
+  - Record `spokenT` / `playedT`.
+- **Tests:** events parity on every case, and tone buffer generation (frequency, length, pan).
+- **Commit:** `HKA26.2 X7: S6 speech + beeps + audio`.
+
+### X8: S7 live runtime, sidecars, full replay
+1. **`LiveWorkflow`** (a `FeedWorkflow` in `FeedWorkflowHub`):
+   - free-running scheduler: the latest frame wins and frames are dropped while busy;
+   - motion on every source frame;
+   - analysed frames run the front end and then the stages;
+   - audio out.
+   - Settings toggle **"Live guidance"** on the main menu, on by default once this step passes. It runs with or without Capture feed.
+2. **When recording**, feed the A1 sink (`LiveRecordingSink`):
+   - a timings `header` (config sha256, models, compute units, stage list);
+   - one timings `frame` line per analysed frame, with per-stage ms (`seg`, `depth`, `motion`, `preprocess`, every stage name, `audio`), `queueMs`, `droppedSince` and `thermal`;
+   - `motion` lines;
+   - live `speech` / `tone` / `beeps` lines;
+   - `end` lines.
+   This must work in ARKit mode too (frames from `capturedImage`, LiDAR from `sceneDepth`).
+3. **Full replay test** (`HACKEYE_PARITY_FULL`): 0–450 s through the whole Swift pipeline from the golden inputs must reproduce `events.json` exactly (both modes). This runs on the Mac (macOS test destination or simulator); report the run time.
+4. **Commit:** `HKA26.2 X8: live runtime + sidecars`.
+
+### X9: field test
+On the iPhone 12 Pro Max, chest mount, outdoors, three walks of about 5 minutes each:
+1. Capture feed on, ARKit off, Live guidance on.
+2. Capture feed on, ARKit on, Live guidance on.
+3. Live guidance only, no recording. Listen, and note in the log anything that sounds wrong.
+
+Copy walks 1 and 2 off the device. The user moves them by SFTP to `~/media/hackeye/iphone/`.
+
+From the timings `end` lines, report:
+- fps reached;
+- per-stage p50 / p90;
+- the top 5 stages by cost;
+- thermal at the end;
+- battery drop.
+
+**Commit:** `HKA26.2 X9: field test notes`, updating the log and `Apple/memory/`.
+
+## Progress log
+(Xcode: add one dated entry per step: step, result, commit, numbers, open problems, questions for the planner.)
+
+- 2026-12-22 (planner): instructions written. Prepared on Linux: frozen config (sha256 959c20a6…), golden corpus (6 cases, 55 MB; full replay 347 MB in ~/media/hackeye/parity, both bit-exact against the Lab run), seg + depth int8 models in Live/Resources, A1 recording code (not yet built). Start at X0.

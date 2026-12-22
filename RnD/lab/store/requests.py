@@ -19,21 +19,97 @@ import profiles
 from lab.store import constants, models, recordings
 from lab.store.errors import RunError
 
+MAX_FRAME_TIMES = 200_000
+
+
+def first_frame_host_t(telemetry: str | None) -> float:
+    """``video.firstFrameHostT`` of the telemetry header (0.0 when absent: sidecar times are then video times); the
+    same rule as ``lab.stages.lidar.first_frame_host_t``."""
+    if not telemetry:
+        return 0.0
+    try:
+        with open(telemetry, encoding="utf-8", errors="replace") as f:
+            head = json.loads(f.readline())
+        t = float(((head or {}).get("video") or {}).get("firstFrameHostT") or 0.0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0.0
+    return t if t == t and abs(t) != float("inf") else 0.0  # noqa: PLR0124
+
+
+def read_frame_times_sidecar(rec: dict[str, Any], name: str) -> list[float]:
+    """The analysed-frame times (video-clock seconds) of a sidecar in the recording's folder: ``*.timings.jsonl``
+    (``common/docs/device-parity.md`` section 4.1: the ``frame`` lines' ``frameT`` host times minus
+    ``video.firstFrameHostT``) or a ``*.json`` file holding a list of seconds."""
+    if not name or Path(name).name != name:
+        raise RunError("frameTimesFrom must be a file name in the recording's folder")
+    chapters = rec.get("chapters") or []
+    if not chapters:
+        raise RunError("frameTimesFrom: the recording has no files")
+    path = Path(chapters[0]["file"]).parent / name
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        raise RunError(f"frameTimesFrom: cannot read {name!r} next to the recording") from None
+    try:
+        if name.endswith(".jsonl"):
+            t0 = first_frame_host_t(rec.get("telemetry"))
+            rows = [json.loads(ln) for ln in text.splitlines() if ln.strip()]
+            return [float(r["frameT"]) - t0 for r in rows if r.get("type") == "frame"]
+        doc = json.loads(text)
+        return [float(v) for v in doc]
+    except (ValueError, TypeError, KeyError):
+        raise RunError(f"frameTimesFrom: {name!r} is not a timings.jsonl or a JSON list of seconds") from None
+
+
+def _frame_times(req: dict[str, Any], rec: dict[str, Any]) -> tuple[list[float], str | None] | None:
+    """v26.5.22: an explicit list of analysed-frame times, from ``frameTimes`` or a ``frameTimesFrom`` sidecar name,
+    or None. Sorted, de-duplicated, rounded to 1 us, inside the recording."""
+    given, sidecar = req.get("frameTimes"), req.get("frameTimesFrom")
+    if given is None and sidecar is None:
+        return None
+    if given is not None and sidecar is not None:
+        raise RunError("give frameTimes or frameTimesFrom, not both")
+    if sidecar is not None:
+        raw = read_frame_times_sidecar(rec, str(sidecar))
+    else:
+        if not isinstance(given, list):
+            raise RunError("frameTimes must be a list of seconds")
+        try:
+            raw = [float(v) for v in given]
+        except (TypeError, ValueError):
+            raise RunError("frameTimes must be a list of numbers") from None
+    if not raw or len(raw) > MAX_FRAME_TIMES:
+        raise RunError(f"frame times: 1 to {MAX_FRAME_TIMES} values required")
+    if any(v != v or abs(v) == float("inf") for v in raw):  # noqa: PLR0124
+        raise RunError("frame times must be finite")
+    times = sorted({round(v, 6) for v in raw})
+    if times[0] < 0 or times[-1] > rec["duration"]:
+        raise RunError(f"frame times must lie inside 0 .. {rec['duration']:.1f} s")
+    return times, (str(sidecar) if sidecar is not None else None)
+
 
 def _normalise_request(req: dict[str, Any]) -> dict[str, Any]:
     rec = recordings.get_recording(str(req.get("recording", "")))
     if rec is None:
         raise RunError(f"Unknown recording: {req.get('recording')!r}")
-    try:
-        start, end, fps = float(req["start"]), float(req["end"]), float(req.get("fps", 6.0))
-    except (KeyError, TypeError, ValueError):
-        raise RunError("start, end and fps must be numbers") from None
+    listed = _frame_times(req, rec)
+    if listed is not None:  # the frame list sets the range; ``fps`` is only the observed mean rate
+        times = listed[0]
+        span = times[-1] - times[0]
+        start = times[0]
+        end = min(float(rec["duration"]), times[-1] + 1.0 / float(rec.get("fps") or 30.0))
+        fps = round((len(times) - 1) / span, 3) if span > 0 else 6.0
+    else:
+        try:
+            start, end, fps = float(req["start"]), float(req["end"]), float(req.get("fps", 6.0))
+        except (KeyError, TypeError, ValueError):
+            raise RunError("start, end and fps must be numbers") from None
     # An end past the footage is clamped (the UI's default range may overshoot
     # a short clip); the clamped value is what gets stored and hashed.
     end = min(end, rec["duration"])
     if not (0 <= start < end):
         raise RunError(f"Range must satisfy 0 <= start < end <= {rec['duration']:.1f}")
-    if not (0 < fps <= 60):
+    if listed is None and not (0 < fps <= 60):
         raise RunError("fps must be in (0, 60]")
     profile = req.get("profile") or "default"
     if profile not in constants.RESOLUTIONS + constants.PROFILES:
@@ -70,6 +146,10 @@ def _normalise_request(req: dict[str, Any]) -> dict[str, Any]:
     request = {"recording": rec["id"], "start": start, "end": end, "model": model, "profile": profile, "fps": fps}
     if kf_every > 1:  # v26.4.9: omitted at 1 so the ids of ordinary requests stay stable
         request["keyframeEvery"] = kf_every
+    if listed is not None:  # v26.5.22: omitted without a list so the ids of ordinary requests stay stable
+        request["frameTimes"] = listed[0]
+        if listed[1] is not None:
+            request["frameTimesFrom"] = listed[1]
     if depth != "none":  # omitted for "none" so ids of depth-less requests stay stable
         request["depth"] = depth
     if depth_cond != "imu" and depth in constants.HKM_DEPTH:  # v26.5.19: omitted at "imu" (stable ids)

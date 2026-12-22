@@ -22,4 +22,4 @@ In HackEye (branch HKL26.5, pull first), remove the DA2 depth reference from the
 
 ## HKM model file (2026-12-22)
 
-The HKM depth model replaces DA2 as a file in the Apple project: `Apple/Models/Depth-HKM26.1.6-fastvit-640x352-int8.mlpackage` (copied from HackEye-Models `models/`, 8.5 MB, 640x352 int8, run with `.cpuAndNeuralEngine`). It is in no target yet (user: file only, no code update); wiring it into the app is a later request.
+The HKM depth model replaces DA2 as a file in the Apple project: `Apple/Models/Workflows/Live/Resources/Depth-HKM26.1.6-fastvit-640x352-int8.mlpackage` (moved there for HKA26.2, so the app target bundles it) (copied from HackEye-Models `models/`, 8.5 MB, 640x352 int8, run with `.cpuAndNeuralEngine`). It is in no target yet (user: file only, no code update); wiring it into the app is a later request.

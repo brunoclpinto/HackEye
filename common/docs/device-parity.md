@@ -41,6 +41,8 @@ The Lab default is the source of truth. Parity means the same config, the same s
   - modes: `lidar` (the LiDAR provider on, the default) and `nolidar` (`depth.lidar.mode = "off"`, i.e. the no-LiDAR curve).
 - **In git:** `common/fixtures/parity/<case>/` must stay under ~60 MB in total. The **full 0–450 s replay** (inputs + expected `events.json` / `hazards.json`) goes to `~/media/hackeye/parity/<case>/`, outside git, in the same layout.
 
+**As built (v26.5.22):** six 12 s cases. Size limits forced deviations from §2.1 (every 4th frame in stage dumps, digests from 64 elements, `$same` references, LiDAR stored as provider answers, frames in one case). `common/fixtures/parity/README.md` is authoritative.
+
 ### 2.1 Layout of one case
 
 ```
@@ -69,7 +71,7 @@ hazards.json             the run's hazards.json, canonical
 |---|---|
 | seg grid (S1, from frames) | ≥ 99.5 % identical cells (Core ML vs PyTorch, int8) |
 | depth (S1, from frames) | median relative error ≤ 2 %, p95 ≤ 5 % (Core ML int8 vs PyTorch) |
-| motion (S1) | dx, dy within 0.05 px; resid, foe within 1e-3 relative |
+| motion (S1) | Swift port of cv2 phaseCorrelate / Farneback (Accelerate, no OpenCV): dx, dy within 0.05 px; resid, foe within 2 % relative; INTER_AREA resize within 1 grey level |
 | rule stages (S2–S6, from golden inputs) | numbers within max(1e-6, 1e-6·\|v\|) (float64 in Swift); integers, labels, ids and roles exact |
 | speech / beeps / tones | text, order, role, label, kind and counts exact; `t` / `tEnd` exact (same input times) |
 
@@ -145,4 +147,5 @@ Both sidecars are JSON Lines, append-only and flushed per line, like the telemet
   - `ARKit/`: the ARKit capture backend.
 - **Resources:** the models and the frozen config are bundled from `Apple/Models/Workflows/Live/Resources/`.
 - **Tests** are in `Apple/HackEyeTests/Parity/`, with fixtures from `common/fixtures/parity/` copied into the test bundle by a build phase or a synced folder, and a test-plan environment variable `HACKEYE_PARITY_FULL=/path` for the full replay.
+- **Swift only:** no OpenCV or other C/C++ libraries; Apple frameworks (Core ML, Accelerate, vImage, AVFoundation, ARKit) only.
 - **Naming:** Swift types mirror the Python names (`RunState`, `FrameState`, `Item`, `SpeechPolicy`, …), and every ported function carries a `// py: <module>:<function>` comment, so reviews can diff the two side by side.

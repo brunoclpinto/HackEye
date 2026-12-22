@@ -2740,3 +2740,14 @@ Key numbers: L, hindsight mean |dev| DA2 1.85 m, hkm-depth 1.58 (-0.27 [-0.28, -
 **Rules / process.** The Lab default and the `tools/ab` target are `hkm`; `sensor_ab.RUNS` picks the latest default `hkm` runs, falling back to the v26.5.20 DA2-era runs while the cron has not re-created them. The hindsight truth stays keyed to the old c1 hazards. Opus does the bump, the restart (the cron re-creates the four default runs with `hkm`), the E2E, the `~/models` cleanup, the Xcode prompt (`testDA2Timings`) and the mail.
 
 **Known issues.** I / GI trade-off above; the far curve is a 3-4 % correction on thin 6-10 m truth (flat beyond 10 m); warnings are scored against the DA2-era c1 until the new default runs exist; the gate files `stages.py`, `sensor_ab.py`, `nearwarn.py`, `reviewscore.py` carried baseline lint / mypy findings (fixed, behaviour unchanged).
+
+## v26.5.22 L1 (2026-12-22): device parity kit for HKA26.2 (no VERSION bump yet)
+
+- **User:** the Lab default goes onto the iPhone with audio only; the Swift port is done by Claude Code in Xcode; the app is Swift only (no OpenCV); the live workflow runs free (latest frame wins).
+- **Built:**
+  - `tools/export_device_config.py` → `common/config/device/hkm-v26.5.22.json` (sha256 959c20a6…);
+  - `tools/parity_golden.py` → `common/fixtures/parity/` (six 12 s cases, 55 MB) + full 0–450 s replay in `~/media/hackeye/parity/` (347 MB);
+  - the `frameTimes` / `frameTimesFrom` run option.
+- **Verified:** replaying 0–907 s from the stored inputs gives `events.json` / `hazards.json` identical to the Lab's `c1`; `verify` is bit-exact on every case; `check.sh` green.
+- **Deviations from device-parity.md §2.1, forced by the 60 MB cap:** 12 s windows, stage dumps every 4th frame, digests from 64 elements, `$same` references, LiDAR stored as provider answers (see `common/fixtures/parity/README.md`).
+- **VERSION:** the bump to v26.5.22 (Lab wipe + E2E) happens with L2, the import / compare work. L1 changes no run output.
