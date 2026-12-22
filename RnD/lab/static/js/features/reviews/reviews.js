@@ -83,7 +83,7 @@ export class Reviews {
     try {
       const doc = await api(`/api/recordings/${encodeURIComponent(id)}/reviews`);
       if (tok !== this.loadToken) return;
-      this.anns = doc.annotations; this._reindex(); this.render();
+      this.anns = doc.annotations.filter((a) => a.source !== "app"); this._reindex(); this.render();   // app verdicts (HKA26.2) live in the App-vs-Lab panel
     } catch { /* toasted */ }
   }
 

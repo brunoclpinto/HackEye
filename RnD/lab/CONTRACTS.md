@@ -163,6 +163,7 @@ Chapters play back-to-back as one continuous timeline. Unreadable files are skip
   "telemetry": null, "lidar": null,  // paths of <name>.telemetry.jsonl / <name>.lidar.bin; lidar null when absent or header lidar.enabled false
   "platform": null, "depthSensor": null,  // v26.5.6, phone recordings only: "ios" | "android"; header depth.sensor (tof / arcore / ...) or null
   "startUtc": null,                  // header start.utc
+  "timings": null, "live": null,     // v26.5.22 (HKA26.2 L2): paths of <name>.timings.jsonl / <name>.live.jsonl next to the video (a single-video recording), null when absent; a file check only, never parsed in the listing
   "orientationNative": "landscape",  // "portrait" when height > width (the file is upright as the phone was held)
   "segment": null,                   // header segment + links: {"session","part","previous","count","total","prevId","nextId","partial"}
   "headerDefaults": {},              // the settings the header fixes: cameraLocation, cameraSide, userHeightM, hfovDeg, projection, orientation
@@ -170,6 +171,7 @@ Chapters play back-to-back as one continuous timeline. Unreadable files are skip
 }
 ```
 
+- **App sidecars (v26.5.22, HKA26.2 L2; `common/docs/device-parity.md` §4):** the live workflow's `<name>.timings.jsonl` and `<name>.live.jsonl` sit next to the part's video (one pair per part; the parts are the recordings linked through the telemetry header's `segment`, so each part has its own refs and its own `firstFrameHostT`). `timings` / `live` are the file paths or null. An ARKit recording (header `depth.sensor = "arkit"`, `common/docs/device-parity.md` §5) shows `depthSensor: "arkit"`; it needs no other field (header only). The library line adds `ARKit` and `app live + timings` for them. `engine.egosignals.iphone.extract` adds, **only when the telemetry has `arpose` / `plane` lines**, `arpose_t` (video seconds, = host `t` - `firstFrameHostT`), `arpose` ((N, 4, 4) camera-to-world, row-major: the file's 16 column-major floats transposed), `arpose_tracking` (int8 index into `("normal", "limited", "notAvailable")`, -1 unknown) and `planes` (the plane lines, `t` in video seconds, a JSON extra of the sensors cache); the output of a non-ARKit recording is unchanged, and no pass reads these keys yet (the app records the pose but does not use it).
 - Width, height, fps and frame count come from `cv2.VideoCapture` properties (header only, no decode), cached per
   (path, mtime, size). **Chapter duration = `frames / fps`** (not the container duration), so the analysis reader can
   address a frame by index and land on the same `t` the proxy plays at.
@@ -867,6 +869,8 @@ Endpoints are plain `def` (threadpool). JSON responses are gzip-compressed (`min
 | `GET /api/config/collision` | | the contents of collision.json |
 | `GET /api/models` | | `{"models": [{"path","name","default"}], "profiles": ["544p", ..., "736p"], "depthModels": ["none", "da3-small", "da3-base", "unidepth-v2-s", "student", "student-plane", "hkm"]}` (the resolutions the UI offers; legacy names are accepted by `POST /api/runs` but not listed) |
 | `POST /api/runs` | run request (§5; optional `"device": "gpu"\|"cpu"`, default `gpu`; optional `"force": true`; optional `"frameTimes": [s, ...]` or `"frameTimesFrom": "<sidecar>"` instead of a rate, §5) | `run.json`; queued, or the existing in-flight run, or the done run with `"reused": true` (response only); `force` re-runs a finished run under the same id; 409 / 422 as in §5 |
+| `GET /api/recordings/{id}/live` | | v26.5.22 (HKA26.2 L2, §9.6): the app's `.live.jsonl` on the video clock: `{recording, firstFrameHostT, header, end, truncated, counts: {speech, tone, beeps, skipped}, latency: {count, medianS, p90S, maxS}, events}`. Event `t` = `frameT - firstFrameHostT` (the Lab's `events.json` `t`; the line's `t` when it has no `frameT`), `hostT` = the line's host `t`, `tEnd` of a beeps episode shifted with it, `latencyS` = `spokenT` (speech) / `playedT` (tone) - `frameT` (null for beeps, skipped lines, missing times); the other fields of the line are kept. A truncated last line is skipped, a missing `end` line is `truncated: true`. 404 for an unknown recording or one without a live sidecar |
+| `GET /api/recordings/{id}/timings` | | v26.5.22 (§9.6): the cost of the app's workflow from `.timings.jsonl`: `{recording, firstFrameHostT, header {spec, device, os, labVersion, configSha256, models, scheduler}, end, truncated, frames, spanS, stages [{stage, count, p50, p90, mean, max}] (ms, header order), total, queue, motion (the per-source-frame motion lines; null when none), top (the 5 stages with the largest mean), fps {overall = (frames - 1) / span, binS 1, bins [{t, fps}] (processed frames per 1 s bin of video time, zero bins included)}, dropped {count = sum of droppedSince, share = dropped / (frames + dropped)}, thermal {timeline [{t, state}] (the changes), counts}}`. Percentiles are linear interpolation. 404 as for `live` |
 | `GET /api/runs?recording=<id>` | | `[run.json]`, newest first (all runs without the query) |
 | `GET /api/runs/{runId}` | | `run.json` |
 | `POST /api/runs/{runId}/cancel` | | run doc (§5) |
@@ -876,6 +880,7 @@ Endpoints are plain `def` (threadpool). JSON responses are gzip-compressed (`min
 | `PATCH /api/runs/{runId}/collisions/{cid}` | `{"label": str <= 60}` | the updated `collision.json`; 404 unknown id, 422 bad label |
 | `DELETE /api/runs/{runId}/collisions/{cid}` | | `{"deleted", "collisions"}`; 409 running / has reviews (§5.1); `?withReviews=true` deletes its reviews too |
 | `GET /api/runs/{runId}/collisions/compare` | `a`, `b` | the A / B comparison (§5.1) |
+| `GET /api/runs/{runId}/collisions/{cid}/compare-app` | | v26.5.22 (§9.6): the app's speech + beeps (live sidecar of the run's recording, tones left out) against collision run `cid`, through `compare.match_events` with A = the app, B = the Lab: `{recording, run, collision, a: "app", b: cid, window [start, end + 1], events {same (count), changed [{t, type, a, b}], onlyA (app only), onlyB (Lab only)}, summary {app, lab, same, changed, onlyApp, onlyLab, outsideRun, medianLatencyS}, latency}`. Only app events inside the run's analysed span `request.start .. request.end + 1` s are matched (the others are `outsideRun`); the app items carry `latencyS`, `skipped` and the review snapshot fields (role, urgency, trackId, clock, clockText, label, minSteps, tEnd). 404 unknown run / collision run / recording or no live sidecar |
 | `GET /api/runs/{runId}/hazards.json` · `events.json` | `collision=<cid>` optional | the files of that collision run (default the latest; §5.1) (`Cache-Control: no-cache`). The UI uses only `events.json`. |
 | `GET /api/runs/{runId}/hazards?from=<s>&to=<s>` | both required; `collision` optional | `{version, settings, gridW, gridH, egoAvailable, from, to, frames}`, the frames with `from ≤ t ≤ to`. 422 if `to < from` or the window is over 600 s |
 | `GET /api/runs/{runId}/frame?t=<s>` | `collision` optional | `{"frame": ...}`, the analysed frame with the largest `t ≤ s`; 404 before the first frame or more than 1 s after the last |
@@ -938,6 +943,14 @@ The fused bird's-eye map: geometry, layers, projection, fusion, facts-only, metr
 | Sound tuner | [`lab/static/js/features/sounds/README.md`](static/js/features/sounds/README.md) |
 | Audio (speech, tones, client log) | [`lab/static/js/features/audio/README.md`](static/js/features/audio/README.md) |
 | Timeline | [`lab/static/js/features/timeline/README.md`](static/js/features/timeline/README.md) |
+| App vs Lab and Cost (v26.5.22) | [`lab/static/js/features/appsidecars/README.md`](static/js/features/appsidecars/README.md) |
+
+### 9.6 App sidecars: "App vs Lab (live)" and "Cost (app timings)"  (`js/features/appsidecars/appsidecars.js`, `lab/features/appsidecars.py`, `lab/api/appsidecars.py`; v26.5.22, HKA26.2 L2)
+
+Two collapsed `<details>` in `#main` under "Compare collision runs", hidden unless the open recording has `live` / `timings` (§3).
+- **`#secApp`** (`live` or `timings`): for the loaded run and collision run it reads `compare-app` (§8): `#appSummary` (counts and median audio latency), lists `#appChanged`, `#appOnlyApp`, `#appOnlyLab` and `#appSame`; a row click seeks like the Compare panel. Rows of app events carry ✓ ✗ ⊘ (`.app-v`, `aria-pressed`), the existing verdict flow (§10) with `source: "app"`; Lab-only rows have none. `#appAnalyse` ("Analyse app frames", only with `timings`) posts a run with `frameTimesFrom` = the sidecar's file name (§5) and the Analyse panel's model / resolution / depth / device / orientation / side (the defaults of a fresh page); it follows and loads the run like "Analyse".
+- **`#secCost`** (`timings`): `GET .../timings`: `#costSummary` (device, OS, scheduler, frames, fps reached, dropped share, "sidecar not closed" without an `end` line), `#costTable` (rows `data-stage` in header order, then `total`, `queue`, `motion (per source frame)`; p50 / p90 / mean / max in ms), `#costTop`, the inline-SVG sparkline `#costFps` (fps per 1 s bin; a click seeks) and `#costThermal` (the state changes).
+- The Reviews panel does not list app verdicts (`source: "app"` is filtered out of its annotation list).
 
 ### 9.1 Notification review panel  (`js/features/reviews/reviews.js`)
 
@@ -982,6 +995,7 @@ The notes panel. Moved to [`lab/static/js/features/notes/README.md`](static/js/f
    "createdAt": "...", "updatedAt": "..."}
 ]}
 ```
+- **`source` (v26.5.22, HKA26.2 L2):** a verdict may judge a notification of the **app's live workflow** instead of the Lab's pass: `POST` with `"source": "app"` (verdicts only; `lab` is the default; anything else, or `app` on an `added` annotation, is 422). The stored annotation carries `"source": "app"` only then; a stored annotation without `source` is a Lab one, so every older review file stays valid and unchanged. The event snapshot is the app's item from `compare-app` (its `t` is on the video clock); `runId` / `collisionId` name the Lab run it was compared with. The matching key of an app verdict gets `"app"` appended, so an app and a Lab verdict at the same time and text coexist; an app verdict does **not** create the earlier-items auto-correct verdicts. The Reviews panel shows Lab verdicts only; app verdicts are shown by the App-vs-Lab panel (§9.6).
 - `id`: 8 random hex characters, assigned by the server. `analysisVersion` and `modelName` are filled from the run's `run.json` for verdicts. An `added` annotation without `type` means speech.
 - **Matching key** (verdict ↔ event of the loaded collision run): `(runId, collisionId, collisionVersion, round(event.t, 3), event.text)`; a review without `collisionId` (stored before v26.2.8) matches `c1`. Re-running collision with the same version reproduces identical events, so verdicts stay attached. At most one verdict per key: POSTing a second returns **409**; the client PUTs instead.
 - **Earlier items count as correct (v26.2.14, user request):** `POST` of a verdict or an added item at time t on a collision run also creates `verdict: "correct"`, `auto: true` for every notification (speech / beeps / soft / crosswalk) of that collision run with t' < t that has no verdict (same request, same lock; the response carries `autoCreated`, the stored annotation does not). A `PUT` with `verdict` or `note` drops `auto`; deleting the later verdict keeps the auto ones; an auto ✓ the user removed comes back when a later item is reviewed again. The export carries `auto: true` (counted under `correct`). The panel shows auto rows lighter (`.rv-row.auto`, title "counted correct (reviewed later items)").
@@ -1002,6 +1016,7 @@ The notes panel. Moved to [`lab/static/js/features/notes/README.md`](static/js/f
  "recordings": [
   {"recording": "4929", "summary": {"correct": 3, "incorrect": 1, "remove": 1, "added": 2},
    "annotations": [ { ...annotation...,
+      "source": "app",                               // v26.5.22: only on app verdicts (absent = "lab", so the export of a Lab review is byte-identical to before)
       "collisionId": "c2", "settings": {...}, "resolved": {...}, "overrides": {...},   // v26.2.8: that collision run's collision.json (so a fixture keeps its config); collisionId is c1 for a review stored without one
       "context": {                                   // from the annotation's collision run; null if it has no runId or the run's data is gone
         "frameT": 1089.84,                           // nearest analysed frame

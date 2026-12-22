@@ -367,6 +367,12 @@ def _phone_extras(
     src = rec.get("source")
     rec["platform"] = "android" if src == "android" else ("ios" if src in ("iphone", "meta") else None)
     rec["depthSensor"] = str(((h.get("depth") or h.get("lidar")) or {}).get("sensor") or "") or None
+    # HKA26.2 (L2): the live workflow's sidecars next to the video (file refs; a file check only, never parsed here)
+    chapters = rec.get("chapters") or []
+    vid = Path(chapters[0]["file"]) if len(chapters) == 1 else None
+    for key in ("timings", "live"):
+        side = vid.with_name(f"{vid.stem}.{key}.jsonl") if vid is not None else None
+        rec[key] = str(side) if side is not None and side.is_file() else None
     seg = h.get("segment") or None
     rec["segment"] = (
         {"session": seg.get("session"), "part": seg.get("part"), "previous": seg.get("previous")}

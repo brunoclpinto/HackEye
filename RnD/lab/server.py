@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from lab import analysis, recordings, versioning
 from lab._forward import install
-from lab.api import audit as audit_api, birdseye, collisions, config, decision, display, issues, lidar as lidar_api, notes, reference, references, rundata, runs, sounds, system, worldmap
+from lab.api import appsidecars as appsidecars_api, audit as audit_api, birdseye, collisions, config, decision, display, issues, lidar as lidar_api, notes, reference, references, rundata, runs, sounds, system, worldmap
 from lab.api import recordings as recordings_api
 from lab.api import reviews as reviews_api
 
@@ -75,6 +75,7 @@ app.add_middleware(_SelectiveGZip)
 for _router in (
     system.router,
     recordings_api.router,
+    appsidecars_api.router,
     config.router,
     runs.router,
     collisions.router,

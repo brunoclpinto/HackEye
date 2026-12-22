@@ -11,6 +11,8 @@ test("deviceLine", () => {
   assert.equal(deviceLine({}), "video file");
   assert.equal(deviceLine({ device: "Pixel 8", source: "android", depthSensor: "tof", lidar: "/m/x.depth.bin" }), "Pixel 8 · Android · depth tof · LiDAR yes");
   assert.equal(deviceLine({ source: "android", lidar: null }), "Android · LiDAR no");
+  assert.equal(deviceLine({ device: "iPhone 12", source: "iphone", lidar: "/m/x.lidar.bin", depthSensor: "arkit", live: "/m/x.live.jsonl", timings: "/m/x.timings.jsonl" }), "iPhone 12 · iPhone · LiDAR yes · ARKit · app live + timings");
+  assert.equal(deviceLine({ source: "iphone", lidar: null, timings: "/m/x.timings.jsonl", live: null }), "iPhone · LiDAR no · app timings");
 });
 
 test("partInfo", () => {

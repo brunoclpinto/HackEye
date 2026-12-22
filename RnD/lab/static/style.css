@@ -345,3 +345,17 @@ button.link[hidden] { display: none; }
 .rv-audit-badge.wrong, .rv-audit-badge.beside { color: var(--caution); border-color: var(--caution); }
 .rv-audit-badge.phantom { color: var(--imminent); border-color: var(--imminent); }
 .rv-audit-badge.unknown, .rv-audit-badge.surface { color: var(--muted); }
+
+/* HKA26.2 L2: App vs Lab (live) and Cost (app timings) */
+.app-bar { margin: 4px 0; }
+.cmp-list li.app-row { display: flex; align-items: stretch; }
+.cmp-list li.app-row .app-seek { flex: 1; min-width: 0; }
+.app-vs { display: flex; flex: none; gap: 2px; align-items: center; border-top: 1px solid var(--border); }
+.app-v { min-width: 32px; min-height: 32px; padding: 0 4px; font-size: 14px; line-height: 1; }
+.app-v[aria-pressed=true].correct { background: #166534; border-color: #4ade80; color: #fff; }
+.app-v[aria-pressed=true].incorrect { background: #7f1d1d; border-color: var(--imminent); color: #fff; }
+.app-v[aria-pressed=true].remove { background: #713f12; border-color: var(--caution); color: #fff; }
+.cost-total td { font-weight: 600; border-top: 1px solid var(--border); }
+#costTable td:not(:first-child), #costTable th:not(:first-child) { text-align: right; }
+#costSummary, #costTop, #costThermal { overflow-wrap: anywhere; }
+.cost-spark { display: block; width: 100%; max-width: 100%; height: 44px; color: var(--accent, currentColor); cursor: pointer; }

@@ -2751,3 +2751,15 @@ Key numbers: L, hindsight mean |dev| DA2 1.85 m, hkm-depth 1.58 (-0.27 [-0.28, -
 - **Verified:** replaying 0–907 s from the stored inputs gives `events.json` / `hazards.json` identical to the Lab's `c1`; `verify` is bit-exact on every case; `check.sh` green.
 - **Deviations from device-parity.md §2.1, forced by the 60 MB cap:** 12 s windows, stage dumps every 4th frame, digests from 64 elements, `$same` references, LiDAR stored as provider answers (see `common/fixtures/parity/README.md`).
 - **VERSION:** the bump to v26.5.22 (Lab wipe + E2E) happens with L2, the import / compare work. L1 changes no run output.
+
+## v26.5.22 (2026-12-22): app sidecar import, app-vs-Lab compare, cost view (HKA26.2 L2)
+
+- **Recordings:** each recording dict now carries `timings` / `live`; ARKit recordings show `depthSensor: "arkit"`. `iphone.extract` adds `arpose_t` / `arpose` / `arpose_tracking` / `planes` only when the telemetry has ARKit lines, so the output for older recordings is unchanged.
+- **API:** `GET /api/recordings/{id}/live`, `GET /api/recordings/{id}/timings`, `GET /api/runs/{id}/collisions/{cid}/compare-app`. The compare reuses `match_events` (A = app, B = Lab). App events outside the run's analysed span are reported as `outsideRun`.
+- **UI:**
+  - "App vs Lab (live)": the diff lists, median audio latency, and verdicts on app rows;
+  - "Analyse app frames": a run with `frameTimesFrom` = the timings sidecar, using the Analyse panel's current settings;
+  - "Cost (app timings)": per-stage p50 / p90, top 5, an fps sparkline and thermal.
+- **Reviews:** app verdicts carry `source: "app"`; no `source` means lab, so the stored files and the export are unchanged for Lab verdicts. App verdicts don't auto-correct Lab events.
+- **Fix:** `tests/test_tools_imports.py` lists the L1 tools; its resolver now imports `from pkg import submodule` names.
+- **Verification:** `check.sh` green (the full suite had 3 failures before the fix, all in the tool table); E2E after the re-analysis (see the result below).

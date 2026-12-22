@@ -41,6 +41,8 @@ MAX_NOTE = 2000
 MAX_TEXT = 300
 NEARBY_SECONDS = 3.0
 TYPES = ("speech", "beeps")
+# HKA26.2 L2: who made the notification a verdict judges (the Lab's pass, or the app's live workflow)
+SOURCES = ("lab", "app")
 _EVENT_KEYS = (
     "t",
     "text",
@@ -75,7 +77,8 @@ def _now() -> str:
 
 
 def _path(rec_id: str) -> Path:
-    return LAB_DIR / "reviews" / f"{rec_id}.json"  # type: ignore[no-any-return]  # lab.store.recordings is untyped
+    path: Path = LAB_DIR / "reviews" / f"{rec_id}.json"  # LAB_DIR comes from the untyped-or-typed recordings store
+    return path
 
 
 def _load(rec_id: str) -> dict[str, Any]:
@@ -103,13 +106,15 @@ def _sorted(annotations: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def match_key(ann: dict[str, Any]) -> tuple[Any, ...]:
     ev = ann["event"]
-    return (
+    key = (
         ann.get("runId"),
         ann.get("collisionId") or "c1",
         ann.get("collisionVersion"),
         round(float(ev["t"]), 3),
         ev["text"],
     )
+    # an app verdict never matches a Lab one at the same time and text; Lab keys stay as they were
+    return (*key, "app") if ann.get("source") == "app" else key
 
 
 # --------------------------------------------------------------------------
@@ -173,6 +178,14 @@ def _check_text(v: Any) -> str:
     return v.strip()
 
 
+def _check_source(v: Any) -> str:
+    if v is None:
+        return "lab"
+    if v not in SOURCES:
+        raise _bad(f"source must be one of {list(SOURCES)}")
+    return v  # type: ignore[no-any-return]  # v is in SOURCES
+
+
 def _check_run(body: dict[str, Any]) -> dict[str, Any] | None:
     """The run named by body['runId'] (404 if unknown), or None if not given."""
     run_id = body.get("runId")
@@ -200,7 +213,12 @@ def create(rec_id: str, duration: float, body: dict[str, Any]) -> dict[str, Any]
     if kind not in KINDS:
         raise _bad(f"kind must be one of {list(KINDS)}")
     run = _check_run(body)
+    source = _check_source(body.get("source"))
     ann: dict[str, Any] = {"id": secrets.token_hex(4), "kind": kind}
+    if source == "app":  # stored only for app events; a missing `source` means "lab" (older files stay as they are)
+        if kind != "verdict":
+            raise _bad("source app only applies to verdicts")
+        ann["source"] = "app"
 
     if kind == "verdict":
         ann["verdict"] = _check_verdict(body.get("verdict"))
@@ -254,7 +272,10 @@ def create(rec_id: str, duration: float, body: dict[str, Any]) -> dict[str, Any]
     ann["createdAt"] = ann["updatedAt"] = now
 
     auto_events = (
-        _run_notifications(run["id"], ann["collisionId"]) if run is not None and ann.get("collisionId") else []
+        # an app verdict never counts the Lab's earlier events correct
+        _run_notifications(run["id"], ann["collisionId"])
+        if run is not None and ann.get("collisionId") and source == "lab"
+        else []
     )
     with _lock:
         doc = _load(rec_id)
@@ -481,6 +502,7 @@ def export(rec_ids: list[str]) -> dict[str, Any]:
                 extra = {"collisionId": cid, **(data.settings or {})}
             else:
                 extra = {}
+            # `source` only for app verdicts (HKA26.2): a Lab verdict (no `source`) exports as it always did
             enriched.append({**a, **extra, "context": ctx})
         out.append({"recording": rec_id, "summary": summary, "annotations": enriched})
     return {"exportedAt": _now(), "recordings": out}

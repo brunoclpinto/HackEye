@@ -36,6 +36,9 @@ ROUTES: list[tuple[str, list[str]]] = [
     ("/media/{name}", ["GET", "HEAD"]),
     ("/api/recordings/{rec_id}/settings", ["GET"]),
     ("/api/recordings/{rec_id}/settings", ["PUT"]),
+    ("/api/recordings/{rec_id}/live", ["GET"]),  # v26.5.22 (HKA26.2 L2)
+    ("/api/recordings/{rec_id}/timings", ["GET"]),
+    ("/api/runs/{run_id}/collisions/{cid}/compare-app", ["GET"]),
     ("/api/config/collision", ["GET"]),
     ("/api/models", ["GET"]),
     ("/api/runs", ["POST"]),

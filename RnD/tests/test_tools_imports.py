@@ -229,6 +229,46 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
     },
 }
 
+# HKA26.2 L1 tools (device parity): written from the static-read scan of each file.
+FACADE_READS.update(
+    {
+        "export_device_config.py": {
+            "collision": ("load_config",),
+            "engine.core.paths": ("find_common_dir",),
+            "engine.infer.depth": ("hkm",),
+            "engine.infer.egoflow": ("flow",),
+            "engine.infer.segmentation.mapping": ("_load_mapping",),
+            "engine.sounds.tones": ("resolve_sounds",),
+            "lab.collisions": ("apply_depth_profile",),
+            "lab.sounds": ("profile",),
+            "lab.stages": ("frames",),
+            "lab.store": ("constants",),
+            "profiles": ("resolve_input_spec",),
+            "worldmap": ("load_config",),
+        },
+        "parity_golden.py": {
+            "collision": ("resolve_settings",),
+            "engine.core.paths": ("find_common_dir",),
+            "engine.infer.depth": ("hkm",),
+            "engine.pipeline.pipeline": ("Pipeline",),
+            "engine.pipeline.stages": ("STAGES",),
+            "engine.pipeline.state": ("FrameState",),
+            "equivalence": ("_seed", "setup_worker"),
+            "export_device_config": ("build", "out_path", "write"),
+            "lab.collisions": ("apply_overrides", "source_lens"),
+            "lab.recordings": ("get_recording", "get_settings", "sensors_for"),
+            "lab.stages": ("lidar",),
+            "lab.stages.depthcond": ("HkmCamera",),
+            "lab.stages.frames": ("_FrameReader",),
+            "lab.stages.models": ("_ModelCache",),
+            "lab.store": ("constants", "runs"),
+            "letterbox": ("letterbox_with_meta",),
+            "profiles": ("resolve_input_spec",),
+            "segmentation": ("grid_from_semantic_mask",),
+        },
+    }
+)
+
 # v26.4.10: the learned-model tools (student, birdseye, tracking, decision, position) moved to HackEye-Models ``learned/``;
 # tools/course/ holds the course evaluation of v26.4.7 (a rule scorer), listed as "course/<file>".
 TOOL_FILES = sorted(
@@ -287,8 +327,13 @@ def _static_reads(path: Path) -> dict[str, set[str]]:
 
 def _resolve(module: str, dotted: str) -> object:
     obj: object = importlib.import_module(module)
+    path = module
     for part in dotted.split("."):
-        obj = getattr(obj, part)
+        path = f"{path}.{part}"
+        try:
+            obj = getattr(obj, part)
+        except AttributeError:
+            obj = importlib.import_module(path)  # ``from pkg import submodule`` (e.g. engine.infer.depth.hkm)
     return obj
 
 
