@@ -38,6 +38,7 @@ SIGNATURE_PARAMS: list[tuple[str, str]] = [
     ("worldmap_config", "None"),
     ("progress", "None"),
     ("sensors", "None"),
+    ("lidar", "None"),
 ]
 DIGEST: dict[str, Any] = {"nFrames": 10, "hazardCounts": [20, 25, 25, 24, 29, 28, 32, 29, 28, 23], "nEvents": 5}
 LEGACY_MODULES = ("collision", "worldmap", "groundfuse", "sensors", "worldtracks", "faceedge")

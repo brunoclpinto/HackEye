@@ -8,9 +8,12 @@ this one.
 
 ```
 models/
-  detector.pt        bus detector (yolo26s), from YOLO-HackEye
-  segmentation.pt     Mapillary Vistas v2.0 124-class semantic seg (yolo26s-sem), from HackEye-Models
+  detector.pt        bus detector (yolo26s), from YOLO-HackEye  (legacy CLI only)
+  segmentation.pt     Mapillary Vistas v2.0 124-class semantic seg (yolo26s-sem), from HackEye-Models  (legacy CLI only)
 ```
+
+The Lab does not read this folder for segmentation: it uses the releases in **HackEye-Models** `models/`
+(mounted at `/hackeye-models`), today `Yolo26m-sem-HackEye26.1-48-1280.pt`.
 
 Since v26.4.10 this folder no longer holds any v26.4 weights. The v26.4 learned models (perception student, walking-speed
 model, bird's-eye refiner, tracking head, decision head) are released from **HackEye-Models** `models/` under the names

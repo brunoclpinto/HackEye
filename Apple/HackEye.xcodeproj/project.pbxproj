@@ -93,6 +93,23 @@
 			);
 			target = B32C5F732F4CE5B800DC01E1 /* HackEye */;
 		};
+		B33EE2D130BC6A5E0049C83B /* Exceptions for "HackEyeBenchmarks" folder in "HackEyeBenchmarks" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"DepthCandidates/Depth-HKM26.1.5-fastvit-1280x736-fp16.mlpackage",
+				"DepthCandidates/Depth-HKM26.1.5-fastvit-1280x736-int8.mlpackage",
+				"DepthCandidates/Depth-HKM26.1.5-fastvit-640x352-fp16.mlpackage",
+				"DepthCandidates/Depth-HKM26.1.5-fastvit-640x352-int8.mlpackage",
+				"DepthCandidates/Depth-HKM26.1.5-fastvit-960x544-fp16.mlpackage",
+				"DepthCandidates/Depth-HKM26.1.5-fastvit-960x544-int8.mlpackage",
+				"DepthCandidates/export_report.json",
+				"DepthCandidates/manifest.json",
+				"DepthCandidates/ref/Depth-HKM26.1.5-fastvit-1280x736.npz",
+				"DepthCandidates/ref/Depth-HKM26.1.5-fastvit-640x352.npz",
+				"DepthCandidates/ref/Depth-HKM26.1.5-fastvit-960x544.npz",
+			);
+			target = B33EE2B730BC6A5E0049C83B /* HackEyeBenchmarks */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -116,6 +133,9 @@
 		};
 		B33EE2B930BC6A5E0049C83B /* HackEyeBenchmarks */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B33EE2D130BC6A5E0049C83B /* Exceptions for "HackEyeBenchmarks" folder in "HackEyeBenchmarks" target */,
+			);
 			path = HackEyeBenchmarks;
 			sourceTree = "<group>";
 		};

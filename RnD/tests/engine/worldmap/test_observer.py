@@ -104,11 +104,14 @@ def _check(got: dict[str, Any], want: dict[str, Any]) -> None:
 
 
 ATTRS_AFTER_INIT: list[str] = [
+    "band_m",
+    "cam",
     "cam_h",
     "cell",
     "cell_bin",
     "cell_range",
     "cfg",
+    "cx_off",
     "depth_rows",
     "depth_source",
     "f_px",
@@ -150,8 +153,11 @@ ATTRS_AFTER_INIT: list[str] = [
     "sky_id",
     "smooth_cols",
     "thick_m",
+    "tilt",
     "use_horizon",
     "weight",
+    "wobble",
+    "wobble_free",
 ]
 
 GEOMETRY_DIGEST: dict[str, Any] = {

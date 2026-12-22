@@ -3,7 +3,7 @@
 #
 #   tools/check.sh [--files f1 f2 ...] [--tests t1 ...] [--related] [--full]
 #
-#   --files    files to check (default: changed vs the merge-base with v26.2 + untracked, relative to RnD/)
+#   --files    files to check (default: changed vs the merge-base with the upstream branch + untracked, relative to RnD/)
 #   --tests    extra pytest targets (paths relative to RnD/, or node ids)
 #   --related  also run the old tests/*.py that mention a top-level symbol defined in a changed legacy file
 #   --full     also run the whole suite (--ignore=tests/e2e)
@@ -38,7 +38,8 @@ done
 
 cd "$RND"
 if [ "$explicit" = 0 ]; then
-  base="$(git merge-base HEAD v26.2 2>/dev/null || git merge-base HEAD main)"
+  # v26.5.11: the work since the pushed branch (v26.2 is gone and main is a squash, so its merge-base is far back)
+  base="$(git merge-base HEAD '@{u}' 2>/dev/null || git merge-base HEAD main)"
   mapfile -t files < <({ git diff --name-only --relative "$base" -- .; git ls-files --others --exclude-standard; } | sort -u)
 fi
 rel=()

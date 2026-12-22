@@ -7,6 +7,8 @@ depth teacher is the v26.4 reference, not DA2. Plan: `docs/plans/v26.4.2.md`. Ma
 
 **Fields written:** none.
 
+TODO (v26.5.2): `labels.py` (`range_to_z`, `source_plane`, the rectified-view maps) keep the hfov / equidistant lens; the Lab converts a calibrated run's ranges with `Lens.range_to_z` instead (`lab.collisions.range_to_z`).
+
 ## API
 
 | module | names | purpose |

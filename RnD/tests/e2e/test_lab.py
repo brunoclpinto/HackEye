@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from conftest import BASE, DEFAULT_LONG_REC, HOOKS, LONG_REC, SHORT_REC, annotations, api, audio_log, clock, collision_job, open_lab, seek, scaled
+from conftest import BASE, GOPRO_CROSSWALK_REC, HOOKS, LONG_REC, SHORT_REC, annotations, api, audio_log, clock, collision_job, open_lab, seek, scaled
 
 
 import os
@@ -43,6 +43,13 @@ def _session_run():
 def long_run_events():
     ev = api(f"/api/runs/{FULL_RUN}/events.json")["events"]
     return [e for e in ev if e["type"] == "speech"]
+
+
+def late_speech():
+    """Speech events after 10 s: the danger / final ones when the footage has them (the GoPro walk did), else any role (the iPhone
+    walk's first 2 min have a single danger phrase, at 3.5 s)."""
+    ev = [e for e in long_run_events() if e["t"] > 10]
+    return [e for e in ev if e["role"] in ("danger", "final")] or ev
 
 
 def first_gesture(page):
@@ -171,7 +178,7 @@ def test_slow_run_load_does_not_move_the_add_form_time(page, created_reviews):
 
 def test_autofill_is_quick_on_a_slow_link(page):
     """Issue 3. Over a slow link the 118 MB hazards.json used to be needed before auto-fill had any frame."""
-    ev = next(e for e in long_run_events() if e["role"] in ("danger", "final") and e["t"] > 10)
+    ev = next(iter(late_speech()))
     cdp = page.context.new_cdp_session(page)
     cdp.send("Network.enable")
     cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 20,
@@ -190,7 +197,7 @@ def test_autofill_is_quick_on_a_slow_link(page):
 # ---------------------------------------------------------------- auto-fill
 
 def test_autofill_on_long_run(page):
-    sp = [e for e in long_run_events() if e["role"] in ("danger", "final") and e["t"] > 10][:3]
+    sp = late_speech()[:3]
     assert sp
     open_lab(page, LONG_REC, run=FULL_RUN)
     for ev in sp:
@@ -561,7 +568,7 @@ def test_the_run_has_crosswalk_tones_that_alternate_in_and_out():
     assert all(e["frequencyHz"] == 330 for e in tones)
     eps = [e for e in ev if e["type"] == "beeps" and str(e.get("kind", "")).startswith("crosswalk-")]
     assert len(eps) == len(tones)
-    if LONG_REC == DEFAULT_LONG_REC:                          # the known footage: crossings at ~41-50 s and ~62-65 s
+    if LONG_REC == GOPRO_CROSSWALK_REC:                       # the known GoPro footage (removed 2026-12-05; kept for a restored library): crossings at ~41-50 s and ~62-65 s
         ins = [e["t"] for e in tones if e["kind"] == "crosswalk-in"]
         outs = [e["t"] for e in tones if e["kind"] == "crosswalk-out"]
         assert any(40 <= t <= 43 for t in ins) and any(49 <= t <= 52 for t in outs), (ins, outs)
@@ -640,7 +647,7 @@ def test_timeline_draws_beep_bars(page):
 
 # ---------------------------------------------------------------- 14.3 backend validation
 
-def test_beeps_annotation_validation(created_reviews):
+def test_beeps_annotation_validation(created_reviews, durations):
     base = f"/api/recordings/{SHORT_REC}/reviews"
 
     def post(body):
@@ -652,7 +659,7 @@ def test_beeps_annotation_validation(created_reviews):
     ok = post({"kind": "added", "type": "beeps", "t": 0.5, "tEnd": 2.0, "text": "beeps · e2e api", "role": "danger"})
     assert isinstance(ok, dict) and ok["type"] == "beeps" and ok["tEnd"] == 2.0
     created_reviews.append((SHORT_REC, ok["id"]))
-    for bad in ({"tEnd": None}, {"tEnd": 0.5}, {"tEnd": 0.2}, {"tEnd": 99}, {"type": "tone"}):
+    for bad in ({"tEnd": None}, {"tEnd": 0.5}, {"tEnd": 0.2}, {"tEnd": durations[SHORT_REC] + 50}, {"type": "tone"}):   # past the end
         body = {"kind": "added", "type": "beeps", "t": 0.5, "tEnd": 2.0, "text": "beeps · e2e bad", "role": "danger", **bad}
         assert "422" in str(post(body)), bad
     assert "422" in str(post({"kind": "added", "type": "speech", "t": 0.5, "tEnd": 2.0, "text": "x"}))
@@ -800,10 +807,20 @@ def test_classes_panel_renders_and_checkbox_hides_pixels(page, cls_run, display_
     assert page.locator("#clsClasses tr:not([hidden])").count() == 48
 
 
+def level_colour(run, mapping, level):
+    """The colour the overlay paints the safety level with: the server-saved view's, else the mapping's default."""
+    saved = api(f"/api/display/{mapping}")["saved"]["levels"].get(str(level), {})
+    return saved.get("color") or next(v["color"] for v in api(f"/api/runs/{run}/classes")["levels"] if v["level"] == level)
+
+
 def test_level_colour_opacity_and_class_level(page, cls_run, display_guard):
     prepare_lab(page, cls_run)
     p = class_probe(page, cls_run)
-    wait_px(page, p, "a[3] > 0")
+    # v26.5.4 flake fix: "some alpha" (a[3] > 0) is also true while the canvas still shows the mask of a neighbouring analysed frame
+    # (the overlay draws the nearest earlier loaded mask, up to 0.5 s old, until the playhead's own mask has arrived; slow under load).
+    # `before` must be the probe frame's own mask: wait for the colour its level has, not for any pixel.
+    r, g, b = level_colour(cls_run, display_guard, p["level"])
+    wait_px(page, p, f"a[0] === {r} && a[1] === {g} && a[2] === {b} && a[3] === 255")
     before = px(page, p)
     page.fill(f'#clsLevels input[type=color][data-level="{p["level"]}"]', "#12ab34")
     wait_px(page, p, "a[0] === 18 && a[1] === 171 && a[2] === 52 && a[3] === 255")
@@ -920,10 +937,10 @@ def test_resolution_select_and_run_badge(page):
     known = {r["id"] for r in api("/api/runs")}
     page.select_option("#profileSel", "576p")
     page.fill("#rangeEnd", "6")          # a few seconds: the short recording is minutes long now
-    page.click("#analyseBtn")
-    page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('1024×576')", timeout=scaled(120_000))
-    run_id = next(r["id"] for r in api("/api/runs") if r["id"] not in known)
     try:
+        page.click("#analyseBtn")
+        page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('1024×576')", timeout=scaled(120_000))
+        run_id = next(r["id"] for r in api("/api/runs") if r["id"] not in known)
         run = api(f"/api/runs/{run_id}")
         assert run["request"]["profile"] == "576p" and run["inputSpec"]["w"] == 1024 and run["inputSpec"]["h"] == 576
         assert "1024×576" in page.inner_text("#runList")
@@ -933,9 +950,11 @@ def test_resolution_select_and_run_badge(page):
         page.wait_for_function("() => document.querySelector('#runBadge').textContent.includes('run ')")
         assert page.input_value("#profileSel") == "576p"
     finally:
-        path = os.path.join(LAB_DIR_MOUNT, "runs", run_id) if LAB_DIR_MOUNT else ""
-        if path and os.path.isdir(path):
-            shutil.rmtree(path)
+        # v26.5.13: every new run goes, also after a timeout (a leftover 0014 run stopped the cron re-analysing it)
+        for rid in {r["id"] for r in api("/api/runs") if r["request"].get("profile") == "576p"} - known:
+            path = os.path.join(LAB_DIR_MOUNT, "runs", rid) if LAB_DIR_MOUNT else ""
+            if path and os.path.isdir(path):
+                shutil.rmtree(path)
 
 
 # ---- v26.2: panel auto-scroll, quarter clocks, depth ------------------------------------------------------------
@@ -1006,9 +1025,9 @@ def test_depth_run_toggle_and_image(page):
     open_lab(page, SHORT_REC)
     labels = page.eval_on_selector_all("#depthSel option", "os => os.map(o => [o.value, o.textContent])")
     assert labels[0] == ["none", "Off"] and ["da3-small", "DA3 Small"] in labels and ["da3-base", "DA3 Base"] in labels
-    assert ["da2-metric-outdoor-small", "DA2 Metric Outdoor S (default)"] in labels and ["unidepth-v2-s", "UniDepth v2 S"] in labels
-    assert not any(v == "da3-metric-large" for v, _ in labels)
-    assert page.input_value("#depthSel") == "da2-metric-outdoor-small"   # DA2 + initial anchor is the default
+    assert ["hkm", "HKM phone depth (default)"] in labels and ["unidepth-v2-s", "UniDepth v2 S"] in labels
+    assert not any(v in ("da3-metric-large", "da2-metric-outdoor-small", "hkm-depth", "hkm-depth-plane") for v, _ in labels)
+    assert page.input_value("#depthSel") == "hkm"   # the default since v26.5.21 (anchor plane-lidar)
     known = {r["id"] for r in api("/api/runs")}
     page.fill("#rangeStart", "0")
     page.fill("#rangeEnd", "6")
@@ -1047,15 +1066,16 @@ def test_body_settings_controls_persist_and_hint(page):
         page.fill("#userHeightInput", "1.78")
         page.select_option("#locSel", "chest")
         page.select_option("#sideSel", "center")
-        page.wait_for_function("() => document.querySelector('#camHeightInput').placeholder.startsWith('auto 1.28')")
-        assert not page.is_visible("#mountSel")
+        page.wait_for_function("() => document.querySelector('#bodyHint').textContent.startsWith('Camera 1.28')")
+        for gone in ("#mountSel", "#hfovInput", "#projSel"):  # v26.5.15: read-only now, not form inputs
+            assert page.locator(gone).count() == 0
         saved = api(f"/api/recordings/{SHORT_REC}/settings")
         assert (saved["userHeightM"], saved["cameraLocation"], saved["cameraSide"]) == (1.78, "chest", "center")
         assert abs(saved["resolved"]["cameraHeightM"] - 1.28) < 0.01
         page.reload()
         page.wait_for_function("() => document.querySelector('#locSel').value === 'chest'")
         assert page.input_value("#userHeightInput") == "1.78"
-        assert "1.28" in page.get_attribute("#camHeightInput", "placeholder")
+        assert "1.28" in page.text_content("#bodyHint")
     finally:
         api(f"/api/recordings/{SHORT_REC}/settings", "PUT",
             {k: before[k] for k in ("mount", "hfovDeg", "cameraHeightM", "stepLengthM", "projection", "distanceSource",
@@ -1529,7 +1549,7 @@ def test_portrait_left_run_window_overlay_and_label(page):
     ob, pb = page.locator("#orientSel").bounding_box(), page.locator("#profileSel").bounding_box()
     assert ob["y"] < pb["y"], "Orientation is above Resolution"
     assert page.eval_on_selector_all("#orientSel option", "os => os.map(o => o.value)") == ["landscape", "portrait"]
-    assert page.input_value("#orientSel") == "landscape" and page.input_value("#sideSel") == "center"   # from the name
+    assert page.input_value("#orientSel") == "landscape" and page.input_value("#sideSel") == before["cameraSide"]   # from the header / name
     known = {r["id"] for r in api("/api/runs")}
     run_id = None
     try:

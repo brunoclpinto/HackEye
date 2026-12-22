@@ -1,4 +1,4 @@
-# iPhone recording for the HackEye Lab (spec v1, 2026-11-29)
+# iPhone recording for the HackEye Lab (spec v1, 2026-11-29; platform-neutral spec v2: section 9)
 
 For the Claude Code session that works on `Apple/` in Xcode. This is what the HackEye Lab (the R&D rig in `RnD/`) needs from a walk recorded with the HackEye iOS app, so the footage can be:
 - analysed and reviewed in the Lab;
@@ -62,7 +62,7 @@ UTF-8, **one JSON object per line**, appended while recording (so a crash keeps 
  "device": {"model": "iPhone13,4", "marketing": "iPhone 12 Pro Max", "os": "iOS 27.2.1", "app": "HackEye 1.4 (123)"},
  "start": {"hostT": 123456.789, "utc": "2026-11-30T10:15:00.123Z"},
  "clocks": {"videoPts": "host", "motion": "host", "depth": "host", "checkedOnDevice": true},
- "mount": {"location": "chest", "side": "center", "userHeightM": 1.78, "notes": ""},
+ "mount": {"location": "chest", "side": "center", "userHeightM": 1.69, "notes": ""},
  "camera": {"deviceType": "builtInWideAngleCamera", "position": "back", "uniqueID": "...",
             "formatW": 1920, "formatH": 1080, "fieldOfViewDeg": 69.4, "geometricDistortionCorrection": true,
             "stabilization": "off", "zoom": 1.0, "hdr": false, "colorSpace": "sRGB",
@@ -74,6 +74,7 @@ UTF-8, **one JSON object per line**, appended while recording (so a crash keeps 
  "location": {"desiredAccuracy": "bestForNavigation", "activityType": "fitness"},
  "lidar": {"enabled": true, "file": "Chest-center-iphone-0001.lidar.bin"}}
 ```
+- `mount` (v26.5.12, the user answers only things they know): `location` is one of `waist`, `chest`, `eye`, `head`, `hand`; `userHeightM` is the user's height in metres (v26.5.14: the default user height is the `stature.json` value (`common/config/stature.json`, `heightM`) of the device region (ISO 3166-1 alpha-2, e.g. `Locale.current.region`), the `world` value (1.654 m) when the region is unknown; the user can still change it. Gender and step size are not asked (v26.5.14); the step length prior is 0.415 x height; a `mount.sex` / `mount.stepSize` key from an older app is ignored). The Lab reads these as defaults; a step length measured from GPS still overrides the step prior.
 - `video.w` / `video.h` are the pixel size **as written** (upright). `orientation` is `portrait` / `landscapeLeft` / `landscapeRight`.
 - `camera.fieldOfViewDeg` is `activeFormat.videoFieldOfView` (horizontal, sensor landscape).
 - `lensCalibration`: if `AVCameraCalibrationData` is available (it is with the LiDAR depth camera), write `intrinsicMatrix`, `intrinsicMatrixReferenceDimensions`, `lensDistortionCenter` and `lensDistortionLookupTable` (as a list) once here. It is the most useful single item for the Lab, which otherwise has to guess the lens.
@@ -185,7 +186,7 @@ then one record per depth frame:
 | `gps` | Path-length scale check of the reference; walk map. |
 | `frame` exposure / ISO | Motion-blur and low-light flags. |
 | `lidar` | Measured metric depth for 0–5 m: scores the student's and the reference's near range, checks the reference's scale on the ground, and can become near-range training labels. |
-| `mount.userHeightM`, `location`, `side` | Body-based calibration (camera height from user height and mount). |
+| `mount.userHeightM`, `location`, `side` | Body-based calibration (camera height and step length from the user's height (step length = 0.415 x height), and the mount). |
 
 ## 7. Before the first street walk: a 30 s test
 
@@ -203,5 +204,40 @@ then one record per depth frame:
 - Do not change the existing detection / speech behaviour of the app for this. Recording is a separate mode or a DevDebug option.
 - `DebugFrameSaver` (HEIC per frame) is not needed for Lab recordings; the video replaces it. Keep it for its current debug use.
 
+## 9. Spec v2: platform-neutral (2026-12-06)
+
+Spec v2 makes the recording format platform-neutral so an Android app can write the same three-file recording (`common/docs/android-recording.md`). **Everything above stays valid**: an iPhone file written to v1 (`spec: "hackeye-iphone-recording/1"`, no `platform`, `.lidar.bin`) is read as before, bit for bit, and the iOS app does not have to change. A v2 iOS writer may add the keys below; nothing in them is required of iOS.
+
+| Item | v1 (iPhone) | v2 (platform-neutral) |
+|---|---|---|
+| Header `spec` | `hackeye-iphone-recording/1` | `hackeye-recording/2` (iPhone files may keep v1) |
+| Header `platform` | absent = iOS | `"ios"` or `"android"` (the Lab reads absent as `"ios"`) |
+| Name | `<Location>-<side>-iphone-<NNNN>` | `<Location>-<side>-<iphone\|android\|meta>-<NNNN>` |
+| Folder at the Lab | `~/media/hackeye/iphone/<name>/` | `.../android/<name>/` |
+| Video | `.mov` | `.mp4` / `.mov` / `.mkv`; pixels written upright, rotation tags ignored |
+| Frame `t` / `video.firstFrameHostT` | host clock (`mach` time) | the **camera clock**; equals the host clock unless `camera.timestampSource` is `unknown` (Android), then `sync` lines map it |
+| IMU lines | `imu` (CoreMotion device motion, 100 Hz) | iOS: `imu`; Android: one line per sensor `accl` (m/s^2, with gravity, +g up at rest), `gyro` (+ `sensor`, `bias`), `grav`, `rotvec` (quaternion x y z w; ROTATION_VECTOR is absolute, GAME_ROTATION_VECTOR is not a compass) |
+| Display orientation | `video.orientation` (UIDeviceOrientation names) | the same names plus `video.displayRotation` (0 / 90 / 180 / 270, Android `Display.getRotation()`); the Lab's axis map is keyed by it |
+| GPS | `gps` (CoreLocation) | the same line; Android adds `provider`, `mock`, `altMsl`; missing values are -1 |
+| Lens | `K` per frame, `camera.lensCalibration` (AVCameraCalibrationData) | the same `K` and `intrinsicMatrix` (written pixels); Android keeps the Camera2 values under `lensCalibration.android` and `distortion.{coeffs, corrected}` |
+| Depth file | `<name>.lidar.bin`, header `spec: "hackeye-iphone-lidar/1"` | the same `HELIDAR1` container; Android `<name>.depth.bin`, header `spec: "hackeye-depth/2"` and a `sensor` field: `lidar` (default, iOS), `tof` (Camera2 `DEPTH16`), `arcore` (Raw Depth). Depth in metres, float16, upright, confidence 0 / 1 / 2 |
+| Header depth block | `lidar: {enabled, file}` | `depth: {enabled, sensor, file}` (the Lab reads either) |
+| New line type | | `sync` `{t, cam}`: a (host, camera) clock pair |
+
+**Clock rule for every platform:** sensor / location lines are on the host clock; frame lines, `firstFrameHostT` and depth records are on the camera clock. On iOS and on Android with `REALTIME` the two are the same clock.
+
+**What the Lab does (`RnD/src/engine/egosignals/mobile.py`):** `platform_of(header)` picks the reader (`iphone` or `android`), both return the same `extract()` keys, and the depth container is read by one `LidarReader`. The Lab's recording discovery marks a recording `source: "android"` from `platform`, an `android` spec string or an `-android-` name.
+
+**Open until a real Android recording exists:** the Android axis map and sign tests are synthetic; the camera-clock sync, the `K` transform and the depth sources are untested on a device (section 11 of the Android spec lists the checks).
+
 ## Changes
 - v1 (2026-11-29): first version.
+- v2 (2026-12-06): section 9, the platform-neutral spec v2 (Android). The iPhone v1 format is unchanged.
+
+## Future idea (parked 2026-12-20, not to implement yet)
+Record several **back** cameras at once (wide + ultra-wide, maybe telephoto) with `AVCaptureMultiCamSession`. The aim is more field-of-view variety for the depth model: the wide camera's LiDAR labels can be reprojected into the ultra-wide with the factory extrinsics. The front camera is **not** considered (user decision).
+
+Open questions for an on-device probe:
+- Can `builtInLiDARDepthCamera` be part of a multi-cam device set?
+- What are the maximum multi-cam formats? Expect ≤1920x1440, no 4K.
+- How does heat build up over a 15-minute walk?

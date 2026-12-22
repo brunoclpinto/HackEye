@@ -24,27 +24,40 @@ DEPTH_MODELS = (
     "none",
     "da3-small",
     "da3-base",
-    "da2-metric-outdoor-small",
     "unidepth-v2-s",
     "student",
     "student-plane",
+    "hkm",
 )
+# v26.5.21: depth variant names that no longer exist. A stored run (and its collision re-runs) that names one keeps
+# working through ``canonical_depth``; a NEW request naming one is rejected with 422 (lab.store.requests). DA2
+# (removed, user decision 2026-12-22) has no successor: its stored runs keep the base config values (no profile).
+LEGACY_DEPTH = {"hkm-depth": "hkm", "hkm-depth-plane": "hkm"}
+REMOVED_DEPTH = ("da2-metric-outdoor-small",)
+DEFAULT_DEPTH = "hkm"
+
+
+def canonical_depth(variant: str) -> str:
+    """The current name of a depth variant (``hkm-depth`` / ``hkm-depth-plane`` -> ``hkm``); other names unchanged."""
+    return LEGACY_DEPTH.get(variant, variant)
+
+
 # anchor mode of each depth variant (collision.run_collision depth["anchor"])
 DEPTH_ANCHOR = {
     "da3-small": "per-frame",
     "da3-base": "per-frame",
-    "da2-metric-outdoor-small": "plane",
     "unidepth-v2-s": "none",
     "student": "none",
     "student-plane": "plane",
+    "hkm": "plane-lidar",  # v26.5.21: plane + LiDAR when a LiDAR is read, else plain metric metres (engine setup)
 }
+# v26.5.19: the HKM26.1 phone depth student (engine.infer.depth.hkm): planar-z metres; analysis passes it the frame's
+# focal length and the camera height / pitch (lab.stages.depthcond).
+HKM_DEPTH = ("hkm",)
 # Depth variants served by the perception student (engine.infer.student): metric ray range, one forward with its seg.
 STUDENT_DEPTH = ("student", "student-plane")
-# One-off: DA2 runs analysed before the default became "plane" stored anchor "initial" in depth.npz.
-# The npz value normally beats the variant table, but these superseded values are ignored so a
-# collision re-run of an old DA2 run uses the current default.
-SUPERSEDED_ANCHORS = {"da2-metric-outdoor-small": {"initial"}}
 DEPTH_W, DEPTH_H = 120, 68  # stored depth map size (CONTRACTS depth.npz)
+MOBILE_RESAMPLE = "area"  # v26.5.8: phone 4K -> input downscale ("area" / "linear"); GoPro always "linear"
 DEPTH_MIN_REL = 1e-3  # floor for relative depth (non-finite / <= 0 become nan)
 DEPTH_MIN_M, DEPTH_MAX_M = 0.1, 200.0  # clip range for metric depth (metres)
 DEFAULT_MODEL = os.environ.get("HACKEYE_LAB_DEFAULT_MODEL", "Yolo26m-sem-HackEye26.1-48-1280.pt")

@@ -190,7 +190,9 @@ def passing_close(it: Item, cfg: dict[str, Any]) -> bool:
     sound (``proximity``) until it has passed (its distance stops closing). Static items outside the lane never do."""
     return (
         it.group == "moving"
-        and not it.coasting
+        and (
+            not it.coasting or it.held == "side"
+        )  # v26.5.3: a mover held from memory after it left a side of the picture
         and not it.ghost
         and it.moving is True
         and not it.receding

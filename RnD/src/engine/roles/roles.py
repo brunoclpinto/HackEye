@@ -11,11 +11,13 @@ if TYPE_CHECKING:
     from engine.core.types import Item
 
 __all__ = [
+    "approach_in_zone",
     "assign_role",
     "course",
     "fast_warning",
     "image_course",
     "is_static_like",
+    "is_tall_thin",
     "not_approaching",
     "on_collision_course",
     "pole_like",
@@ -35,6 +37,15 @@ def speed_witness(it: Item) -> bool:
 def pole_like(it: Item) -> bool:
     """Static, tall and thin, not clipped, not running along the path (also the depth-scale witnesses)."""
     if it.group != "static" or it.clipped or it.along_path or it.lane_part:
+        return False
+    w, h = it.bbox[2] - it.bbox[0], it.bbox[3] - it.bbox[1]
+    return h >= POINT_ASPECT * w
+
+
+def is_tall_thin(it: Item) -> bool:
+    """A static, thin-class (pole, sign, light) item that is tall and narrow in the picture and not cut by the
+    bottom edge (``pole_like`` without the ``along_path`` condition: v26.5.8)."""
+    if it.group != "static" or not it.thin or it.clipped or it.lane_part:
         return False
     w, h = it.bbox[2] - it.bbox[0], it.bbox[3] - it.bbox[1]
     return h >= POINT_ASPECT * w
@@ -128,6 +139,23 @@ def on_collision_course(it: Item, roles: dict[str, Any]) -> bool:
     return m is not None and m[0] <= roles.get("courseMaxSeconds", 8.0) and abs(m[1]) <= roles.get("beepLateralM", 0.9)
 
 
+def approach_in_zone(it: Item, roles: dict[str, Any], lane_half_m: float) -> bool:
+    """v26.5.11 (``motion.robust``): a mover with an established robust approach that meets us within
+    ``approachMeetMaxS`` s at a lateral within ``approachLateralM``: a danger up to ``approachDangerSteps``, and never
+    "beside the path" (``_people_beside``)."""
+    if it.robust != "approach":
+        return False
+    c = it.closing
+    if c is None or c < roles.get("courseMinClosingMps", 0.2):
+        return False
+    # the steady fitted distance and the median lateral of the window, not the contact row / one frame that jump
+    t_meet = (it.robust_m if it.robust_m is not None else it.distance_m) / c
+    lat = it.robust_lat if it.robust_lat is not None else it.lateral_m
+    return t_meet <= float(roles.get("approachMeetMaxS", 12.0)) and abs(
+        lat + sideways_mps(it, roles) * t_meet
+    ) <= roles.get("approachLateralM", roles.get("peopleSpeakLateralM", lane_half_m))
+
+
 def fast_warning(it: Item, roles: dict[str, Any]) -> bool:
     """A rider / vehicle measured approaching on or near our path is announced as early as possible (v26.1.13, review
     6, 191.5 and
@@ -154,18 +182,28 @@ def assign_role(
     lane_half_m: float,
     step_length_m: float,
     stationary: bool = False,
+    thin_pole: bool = False,
 ) -> None:
     danger_steps, final_steps = roles["dangerSteps"], roles["finalSteps"]
     it.role, it.urgency, it.collision, it.summary_ok, it.proximity = "none", "none", False, False, False
     if it.group == "moving" and roles.get("courseSource", "image") == "world":
         it.course_src = "world" if it.wcourse is not None else "image"
     big_enough = it.area_m2 >= roles.get("minObstacleAreaM2", 0.0)  # a 15 px blip 4 m away is segmentation noise
+    along = it.along_path
+    if thin_pole and is_tall_thin(it):
+        # v26.5.8 (``roles.thinPole``, review 1 / 2, the pole at 67.5 / 69 s: "should also beep"): a tall thin thing is
+        # no boundary running along the path, and a pole is a few pixels wide (its area sat at 0.06-0.09 m2 around
+        # the 0.08 blip limit while ``along_path`` flickered every other frame, so its role never held for
+        # ``confirmFrames``)
+        tp = roles.get("thinPole") or {}
+        big_enough = it.area_m2 >= float(tp.get("minAreaM2", 0.0))
+        along = False
     if is_static_like(it):
         # v26.1.11 (review 4, 39.0 s): a vehicle whose motion is not measured yet (a new track: a moving car
         # re-detected in
         # fragments has no closing speed for ~0.75 s) is no static danger while we CAN measure motion; it waits
         unmeasured_mover = it.group == "moving" and it.moving is None and it.ego_known
-        in_lane = it.map_cells > 0 if it.map_judged else (it.lane_hit and not it.along_path) or it.map_cells > 0
+        in_lane = it.map_cells > 0 if it.map_judged else (it.lane_hit and not along) or it.map_cells > 0
         if big_enough and in_lane and it.steps <= danger_steps and not unmeasured_mover:
             it.role, it.collision = "danger", True
         elif (
@@ -198,7 +236,13 @@ def assign_role(
         # (as before: only what is near the path NOW; a car crossing in the distance has cleared it by the time we get
         # there)
         now_reach = roles.get("movingLaneHalfWidthM", lane_half_m + 1.0) if it.people else lane_half_m + 1.0
-        if it.fast and it.moving is True and in_span and big_enough and lat <= now_reach and fast_warning(it, roles):
+        if it.robust == "recede":
+            # v26.5.11 (review 5, 137.2 s cyclist "moving away, came from behind, nothing to notify about"): a mover the
+            # robust fit (``motion.robust``) measures moving away from us is no danger, whatever its lateral or where it
+            # came from: no phrase, no beeps (it comes back as soon as the verdict ends: it turned back, or stopped in
+            # the path)
+            pass
+        elif it.fast and it.moving is True and in_span and big_enough and lat <= now_reach and fast_warning(it, roles):
             # v26.1.13 (review 6, 191.5 / 445.3 s): a rider / vehicle approaching on or near the path is announced as
             # early as
             # possible, with no step limit; it beeps only on a real collision course
@@ -219,8 +263,24 @@ def assign_role(
             else:
                 course = lat <= roles.get("beepLateralM", lane_half_m)
             near_steps = it.steps < roles.get("peopleSpeakMinSteps", 0.0)
-            if big_enough and in_span and it.steps <= roles.get("movingDangerSteps", danger_steps):
-                if not near_steps and lat <= roles.get("peopleSpeakLateralM", lane_half_m):
+            limit = movingd = float(roles.get("movingDangerSteps", danger_steps))
+            # v26.5.11 (review 5, 239 s / 142 s person: "20 steps isn't that far when both are moving towards each
+            # other"): a mover with an established approach (``motion.robust``) whose predicted lateral at the meeting
+            # is within ``approachLateralM`` is a danger up to ``approachDangerSteps``; the phrase (predictive number)
+            # is said and finished before 10 steps. Others keep ``movingDangerSteps``.
+            if (
+                it.robust == "approach"
+                and float(roles.get("approachDangerSteps", 0.0)) > limit
+                and approach_in_zone(it, roles, lane_half_m)
+            ):
+                limit = float(roles["approachDangerSteps"])
+            steps_lim = it.steps
+            if it.robust == "approach" and it.robust_m is not None:
+                # (the steady fitted distance: the contact-row distance jumps)
+                steps_lim = min(steps_lim, it.robust_m / max(step_length_m, 1e-6))
+            if big_enough and in_span and steps_lim <= limit:
+                extended = limit > movingd and it.robust == "approach"  # (lateral judged by ``approach_in_zone``)
+                if not near_steps and (lat <= roles.get("peopleSpeakLateralM", lane_half_m) or extended):
                     it.role, it.collision = "danger", course
                 elif near_steps and course:
                     it.role, it.collision, it.speak = (

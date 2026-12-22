@@ -10,6 +10,7 @@ import numpy.typing as npt
 
 from engine.core import groundgeom
 from engine.worldmap.config import KIND_OBJECT, KIND_SURFACE, UNKNOWN
+from engine.worldmap.traffic import Traffic
 
 if TYPE_CHECKING:
     from engine.worldmap.observer import Observer
@@ -21,7 +22,13 @@ class Fusion:
     """World-frame decayed class votes (0.10 m cells, ``windowM`` square, recentred), plus an observation count."""
 
     def __init__(
-        self, cfg: dict[str, Any], kind: npt.NDArray[Any], present: npt.NDArray[Any], start_xy: tuple[float, float]
+        self,
+        cfg: dict[str, Any],
+        kind: npt.NDArray[Any],
+        present: npt.NDArray[Any],
+        start_xy: tuple[float, float],
+        names: list[str] | None = None,
+        traffic: bool = False,
     ):
         self.cfg = cfg
         self.cell = float(cfg["cellM"])
@@ -52,6 +59,32 @@ class Fusion:
         self.x0 = start_xy[0] - self.n * self.cell / 2.0  # world coordinates of the window's corner (cell 0,0)
         self.y0 = start_xy[1] - self.n * self.cell / 2.0
         self.t_base = 0.0
+        # v26.5.13: surfaces from observed traffic (a phone rig, ``worldmap.traffic.mode``); None = the layer is off
+        # and every read below is the v26.5.12 one
+        self.tr: Traffic | None = None
+        self.last_traffic: tuple[npt.NDArray[Any], npt.NDArray[Any]] | None = None
+        if traffic and names is not None and cfg.get("traffic"):
+            self.tr = Traffic(cfg["traffic"], self.n, self.cell, list(names))
+            self.names = list(names)
+            self._grp = self._groups(cfg["traffic"])
+            self._void = np.array([nm in set(cfg["traffic"].get("unsureClasses", ())) for nm in self.names])
+
+    def _groups(self, tcfg: dict[str, Any]) -> npt.NDArray[Any]:
+        """Group id of every class (-1 none): the walkable groups the 'split' test compares."""
+        grp = np.full(256, -1, dtype=np.int16)
+        for g, (_name, members) in enumerate((tcfg.get("groups") or {}).items()):
+            for m in members:
+                if m in self.names:
+                    grp[self.names.index(m)] = g
+        return grp
+
+    def traffic_update(self, t: float, rows: list[dict[str, Any]] | None, pose: tuple[float, float, float]) -> None:
+        """Deposit one frame's world tracks (placed from the map's ``pose``) and (every ``inferEveryS``) rebuild the
+        strips."""
+        if self.tr is None:
+            return
+        self.tr.deposit(t, rows, pose, self.x0, self.y0)
+        self.tr.infer(t, self.x0, self.y0)
 
     def _recentre(self, x: float, y: float, margin_m: float = 22.0) -> None:
         half = self.n * self.cell / 2.0
@@ -72,6 +105,8 @@ class Fusion:
         self.votes, self.count = new_v, new_c
         self.x0 += sx * self.cell
         self.y0 += sy * self.cell
+        if self.tr is not None:
+            self.tr.recentre(sy, sx)
 
     def _ego_to_world_idx(
         self, fwd: npt.NDArray[Any], right: npt.NDArray[Any], pose: tuple[float, float, float]
@@ -162,6 +197,98 @@ class Fusion:
                 )[None, :]
             self.votes[layers[:, None], i_[None, :], j_[None, :]] = v
 
+    def _replaceable(
+        self, v: npt.NDArray[Any], iy: npt.NDArray[Any], ix: npt.NDArray[Any], inside: npt.NDArray[Any], decay: Any
+    ) -> npt.NDArray[Any]:
+        """v26.5.13 authority: the cells (of the stacked votes ``v`` read at world cells iy, ix) where an inferred
+        surface may replace the map's. Only where the segmentation is unsure: its surface votes are below the floor,
+        the winning surface class holds less than ``maxShare`` of them (``strongMaxShare`` in a well-observed
+        strip), the winner is a class listed in ``unsureClasses`` (void ground), or the two leading classes belong to
+        different walkable groups. Never where the cell is an object / wall."""
+        tr = self.tr
+        assert tr is not None
+        c = tr.cfg
+        has = tr.inferred[iy, ix] != UNKNOWN
+        has &= inside
+        if not self.surf_layers.size:
+            return np.asarray(has)
+        sub = v[self.surf_layers]
+        raw = sub.sum(axis=0)
+        top = sub.argmax(axis=0)
+        top_v = np.take_along_axis(sub, top[None], 0)[0]
+        share = top_v / np.maximum(raw, 1e-12)
+        known = raw * decay > self.floor
+        cid = self.classes[self.surf_layers][top]
+        limit = np.where(tr.strong[iy, ix], float(c.get("strongMaxShare", 0.8)), float(c.get("maxShare", 0.6)))
+        unsure = ~known | (share < limit) | self._void[cid.astype(np.int64)]
+        if sub.shape[0] > 1:  # a split between walkable groups: the runner-up holds a quarter of the votes
+            second = np.partition(sub, -2, axis=0)[-2]
+            sec = np.where(sub == top_v[None], -1.0, sub).argmax(axis=0)
+            sec_cls = self.classes[self.surf_layers][sec]
+            g1, g2 = self._grp[cid.astype(np.int64)], self._grp[sec_cls.astype(np.int64)]
+            split = known & (g1 >= 0) & (g2 >= 0) & (g1 != g2) & (second >= float(c.get("splitShare", 0.25)) * raw)
+            unsure |= split
+        # v26.5.13 safety (Opus gate): a cell the segmentation reads as road-group (road, crosswalk, rail ...) is
+        # never turned into a walkable surface by traffic (people crossing a road do not make it a sidewalk);
+        # only an inferred road may replace it
+        keep = c.get("keepGroup")
+        if keep is not None and keep in (c.get("groups") or {}):
+            gid = list((c.get("groups") or {}).keys()).index(keep)
+            road_cls = self.names.index(c["classes"]["road"]) if c["classes"].get("road") in self.names else -1
+            unsure &= ~(known & (self._grp[cid.astype(np.int64)] == gid) & (tr.inferred[iy, ix] != road_cls))
+        return np.asarray(has & unsure)
+
+    def apply_traffic(
+        self,
+        v: npt.NDArray[Any],
+        iy: npt.NDArray[Any],
+        ix: npt.NDArray[Any],
+        inside: npt.NDArray[Any],
+        decay: Any,
+        classes: npt.NDArray[Any],
+        conf: Any,
+        surf: npt.NDArray[Any] | None,
+        observer: Observer,
+    ) -> tuple[npt.NDArray[Any], Any, npt.NDArray[Any] | None, npt.NDArray[Any]]:
+        """Replace the unsure surface cells by the inferred ones in the combined classes, the confidence (at least
+        ``inferredConf``) and the surface layer; returns them and the boolean mask of the replaced cells."""
+        tr = self.tr
+        assert tr is not None
+        rep = self._replaceable(v, iy, ix, inside, decay)
+        rep &= observer.kind[classes] != KIND_OBJECT  # an object / wall is never overwritten (an unknown cell is not)
+        if not rep.any():
+            return classes, conf, surf, rep
+        inf = tr.inferred[iy, ix]
+        classes = np.where(rep, inf, classes).astype(np.uint8)
+        conf = np.where(rep, np.maximum(conf, 255.0 * float(tr.cfg.get("inferredConf", 0.6))), conf)
+        if surf is not None:
+            surf = np.where(rep, inf, surf).astype(np.uint8)
+        return classes, conf, surf, rep
+
+    def traffic_layer(
+        self, iy: npt.NDArray[Any], ix: npt.NDArray[Any], inside: npt.NDArray[Any], rep: Any
+    ) -> tuple[Any, Any]:
+        """The ego-frame traffic layer: (packed uint8 grid, strip table (15, 5) uint8), see ``Traffic``. Packed = the
+        dominant family (bits 0-1: 1 person, 2 cyclist, 3 vehicle) | strip index << 2 (15 = none) | replaced << 6.
+        Table row per strip: people, bikes, vehicles (distinct tracks), class id, seconds."""
+        tr = self.tr
+        assert tr is not None
+        dom = tr.dominant()[iy, ix] * inside
+        st = tr.strip[iy, ix].astype(np.int64)
+        st = np.where(inside & (st >= 0), st, 15)
+        packed = (dom | (st << 2) | (rep.astype(np.uint8) << 6)).astype(np.uint8)
+        table = np.zeros((15, 5), dtype=np.uint8)
+        for k, info in enumerate(tr.strips[:15]):
+            cn = info["counts"]
+            table[k] = (
+                min(cn["person"], 255),
+                min(cn["cyclist"], 255),
+                min(cn["vehicle"], 255),
+                tr.cls_of.get(info["surface"], 255),
+                min(int(info["seconds"]), 255),
+            )
+        return packed, table
+
     def surface_at(
         self,
         pose: tuple[float, float, float],
@@ -169,9 +296,11 @@ class Fusion:
         right: npt.NDArray[Any],
         t: float,
         min_votes: float,
+        inferred: bool = False,
     ) -> npt.NDArray[Any]:
         """v26.2.10: the stored winning surface class (UNKNOWN where the map has none with at least ``min_votes``) at
-        ego points seen from ``pose``."""
+        ego points seen from ``pose``. ``inferred`` (v26.5.13): where the traffic layer may replace it (unsure
+        segmentation), the inferred class; the pose alignment never asks for it (it compares OBSERVED surfaces)."""
         iy, ix = self._ego_to_world_idx(fwd, right, pose)
         inside = (iy >= 0) & (iy < self.n) & (ix >= 0) & (ix < self.n)
         iy, ix = np.clip(iy, 0, self.n - 1), np.clip(ix, 0, self.n - 1)
@@ -179,7 +308,11 @@ class Fusion:
             return np.full(fwd.shape, UNKNOWN, dtype=np.uint8)
         v = self.votes[self.surf_layers[:, None], iy[None, :], ix[None, :]]
         known = inside & (v.sum(axis=0) * np.float32(self._decay(t)) > min_votes)
-        return np.where(known, self.classes[self.surf_layers][v.argmax(axis=0)], UNKNOWN).astype(np.uint8)
+        out = np.where(known, self.classes[self.surf_layers][v.argmax(axis=0)], UNKNOWN).astype(np.uint8)
+        if inferred and self.tr is not None:
+            rep = self._replaceable(self.votes[:, iy, ix], iy, ix, inside, np.float32(self._decay(t)))
+            out = np.where(rep, self.tr.inferred[iy, ix], out).astype(np.uint8)
+        return out
 
     def _clear_stale_objects(
         self,
@@ -299,6 +432,19 @@ class Fusion:
             classes, conf = classes.copy(), np.asarray(conf, dtype=np.float64).copy()
             classes.ravel()[gap[0]] = gap[1]
             conf.ravel()[gap[0]] = gap[2]
+        surf_inf: npt.NDArray[Any] | None = None
+        if self.tr is not None:  # v26.5.13: the inferred surface where the segmentation is unsure
+            surf_base = None
+            if layers and self.is_surface.any():
+                sub0 = v[self.is_surface]
+                ok0 = inside & (sub0.sum(axis=0) * decay > self.floor)
+                surf_base = np.where(ok0, self.classes[self.is_surface][sub0.argmax(axis=0)], UNKNOWN).astype(np.uint8)
+            elif layers:
+                surf_base = np.full(classes.shape, UNKNOWN, dtype=np.uint8)
+            classes, conf, surf_inf, rep = self.apply_traffic(
+                v, iy, ix, inside, decay, classes, conf, surf_base, observer
+            )
+            self.last_traffic = self.traffic_layer(iy, ix, inside, rep)
         if not layers:
             return classes, conf.astype(np.uint8)
         out = []
@@ -311,6 +457,8 @@ class Fusion:
             out.append(np.where(ok, self.classes[sel][sub.argmax(axis=0)], UNKNOWN).astype(np.uint8))
         if gap is not None:
             out[1].ravel()[gap[0]] = gap[1]  # the closed gap is a face in the object layer too
+        if surf_inf is not None:
+            out[0] = surf_inf
         return classes, conf.astype(np.uint8), out[0], out[1]
 
     @staticmethod

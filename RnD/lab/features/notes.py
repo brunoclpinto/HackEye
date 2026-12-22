@@ -1,6 +1,6 @@
 """The Lab-wide notes box (v26.2.4 follow-up): one freeform document for reviews, remarks and fix requests.
 
-`LAB_DIR/notes.json` = {"text", "updatedAt"}. It sits outside runs/ and reviews/, so version wipes leave it alone.
+`LAB_DIR/notes.json` = {"text", "updatedAt"}. A version change removes it (v26.5.8).
 Before each save the
 previous file is copied to `notes.prev.json` (one generation). A save carries `baseUpdatedAt`; when it differs from
 the stored value the

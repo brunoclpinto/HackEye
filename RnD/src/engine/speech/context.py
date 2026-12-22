@@ -24,6 +24,10 @@ class ContextMixin:
     world: ObjectMemory | None
     surface_pending: tuple[str, str] | None
     context_speak: set[str]
+    samewall_on: bool
+    samewall_s: float
+    wall_spots: list[tuple[float, float, float, float, float]]
+    known_classes: frozenset[str]
 
     def clear_context(self, t: float | None = None) -> None:
         """Forget what was said (a turn): the next context phrase is a fresh summary of the new view."""
@@ -66,6 +70,11 @@ class ContextMixin:
         danger: bool = False,
     ) -> None:
         """Remember an announced object so that neither its fragments nor a later view of it are announced again."""
+        if (
+            named and self.samewall_on and it.class_name in self.known_classes
+        ):  # v26.5.9: where a wall was said (``_same_wall``)
+            self.wall_spots = [w for w in self.wall_spots if t - w[0] <= self.samewall_s]
+            self.wall_spots.append((t, it.wx, it.wy, it.steps, float(it.clock_q or 0)))
         if not self._mem:
             return
         if it.mem_id is None:

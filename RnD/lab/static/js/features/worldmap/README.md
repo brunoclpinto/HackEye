@@ -12,7 +12,7 @@ The rules below used to be sections of the Lab contract. Section references (`§
 
 ### v26.4.5: the "Refined" toggle
 
-`#wmRefined` (a checkbox in `#wmRefinedLabel` under the map, hidden unless `GET /api/runs/{id}/birdseye` says the layer exists) switches the canvas to the
+`#wmRefined` (a checkbox in `#wmRefinedLabel`, in its own toggle bar (`.wm-toggles`) below the info and status lines, kept out of text selection so copying the cell readout and info lines does not pick up "Refined"; hidden unless `GET /api/runs/{id}/birdseye` says the layer exists) switches the canvas to the
 bird's-eye refiner's layer of the snapshot at the playhead (`GET /api/runs/{id}/worldmap/birdseye/{i}.png`, surface blue / object orange, unknown
 not drawn). While it is on, regions and wall lines (which read class ids) are off, the cell readout is the class map's, and `#wmCanvas` carries
 `data-refined="1"`. The layer is shown and scored only; the collision rules do not read it. E2E: `test_refined_toggle_shows_a_different_image`.

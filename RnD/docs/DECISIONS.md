@@ -2,19 +2,24 @@
 
 One entry per version: what prompted it (usually the user's review in the Lab), the decisions made with the user, the implementation choices and deviations workers made, known limitations, and the measured result. The current rules live in [`../lab/CONTRACTS.md`](../lab/CONTRACTS.md); this file explains **why** they are what they are.
 
-**Ground truth.** The user's Lab reviews are kept as regression fixtures in [`../tests/fixtures/`](../tests/fixtures/) (`4929_review1`–`6`, `chest0002_crosswalk`, `chest0004_review7`, `chest0004_review8`, `chest0004_review9`; `.npz` + `.json` each) and replayed by `tests/test_collision_regression.py` and the per-version tests. A version bump wipes the Lab, so the fixtures are the permanent record.
+**Ground truth.** The user's Lab reviews are kept as regression fixtures in [`../tests/fixtures/`](../tests/fixtures/) (`4929_review1`–`6`, `chest0002_crosswalk`, `chest0004_review7`, `chest0004_review8`, `chest0004_review9`, `iphone0014_review1` (v26.5.7: the first iPhone review, with the phone's sensors and LiDAR), `iphone0014_review2` (v26.5.8: the second iPhone review, 29 annotations; `chest0004_review10` / `11` are in the folder too); `.npz` + `.json` each) and replayed by `tests/test_collision_regression.py` and the per-version tests. A version bump wipes the Lab, so the fixtures are the permanent record.
 
 **How we work** (user decisions, standing):
 - **Versioning:** `v<YY>.<major>.<minor>`, with the minor dropped when 0. v26.1 is collision detection, and v26.1.x are improvements within it. `RnD/VERSION` holds the current version.
-- **Fresh Lab per version:** a version change wipes Lab runs and reviews (no archive). Video proxies and per-recording settings are kept. Reviews are therefore saved as fixtures *before* bumping.
-- **Roles:** the main session (Opus) plans, writes contracts, reviews and verifies. Implementation is done by Sonnet subagent workers; every plan states a worker recommendation. When the user asks for a version ("bump version, commit, push, mail"), the delivery is: tests (unit + E2E) → DECISIONS + CONTRACTS → bump → Lab restart (never while an analysis runs) → commit on the milestone branch → push → a summary mail to the user.
+- **Fresh Lab per version:** a version change wipes Lab runs, reviews and the notes (no archive; notes since 2026-12-08). Video proxies and per-recording settings are kept. Reviews are therefore saved as fixtures, and the notes copied into the next plan's Input, *before* bumping.
+- **Roles:** the main session (Opus) plans, writes contracts, reviews and verifies. Implementation is done by Sonnet subagent workers; every plan states a worker recommendation. When the user asks for a version ("bump version, commit, push, mail"), the delivery is: tests (unit + E2E) → DECISIONS + CONTRACTS → bump → Lab restart (never while an analysis runs) → commit on the milestone branch → push → cleanup (`tools/leftovers.sh` exits 0) → a summary mail to the user. The E2E step runs on the staging Lab (`tools/staging.sh`, :8775) before the bump; after the commit, update the milestone's *Status and next steps* and the fixture list above.
 - **Don't block on results** (user rule, 2026-10-25): when a measurement misses expectations (a ✓ lost, a ✗ back, a target missed), ship the best measured variant anyway and list every miss in the entry's **Known / possible issues** section; offer alternatives in the mail. Only destructive or irreversible steps wait for the user.
 - **Questions by mail:** when the user is away, blocking questions go by email; the done-mail states how a terse answer was interpreted.
-- **Branches:** one branch per milestone (`v26.2`); after it is squash-merged into `main`, the branch is deleted locally and remotely.
+- **Branches:** one branch per milestone; after it is squash-merged into `main`, the branch is deleted locally and remotely.
+- **Project prefixes** (user rule, 2026-12-08): branches and new model files carry the project's prefix: **HKA** HackEye Apple (iOS app, `Apple/`), **HKD** HackEye Android, **HKL** HackEye Lab (`RnD/`), **HKM** HackEye-Models (training), **HKML** the Models Lab (HackEye-Models `lab/`). Branch = `<prefix><YY>.<major>` (this milestone: `HKL26.5`, renamed from `v26.5`). Model file = `<Model>-<prefix><version>[-<classes>][-<train res>]`, the prefix and version of the project that trained it (`Student-HKM26.1.0-48-736.pt`). Earlier branches (`v26.x`, `HK26.1`, `lab26.1`) and released files (`*-HackEye26.x*`) keep their names; version strings (`RnD/VERSION`) are unchanged.
+- **Closed on merge** (user rule, 2026-12-08): once a milestone is merged into `main`, its versions are **closed**. Nothing is changed on them any more: no commits on that branch, no edits to their plans or DECISIONS entries except a pointer forward. Follow-ups, fixes and reopened issues go into a new version on the current milestone branch.
+- **GPU alongside gaming** (user rule, 2026-12-17: "the gpu should have enough space and power to handle both at the same time"): Lab analysis / collision runs, E2E and GPU tests run on the GPU even while steam-headless is up or the user is gaming; check `nvidia-smi` VRAM first; ask before training-scale jobs. Replaces the 2026-11-30 hold-while-gaming practice.
+- **A/B against the default run** (user rule, 2026-12-18: "our default collision settings are the truth (which is best behaviour)"): to judge a feature, run the variants WITHOUT the helper under test (e.g. LiDAR off) and score each by its deviation from the default collision run (LiDAR on), paired per object (same frame + track) with a bootstrap 95 % CI, plus the phrases that match the default run; no improvement or a CI containing 0 = statistically zero → drop the feature (first use: v26.5.14 gender, `tools/ab/gender_ab.py`).
+- **Clean up when done** (user rule, 2026-12-08): before a task or a worker is reported done, everything it started is stopped and removed: background shells and wait loops, one-off containers, the staging Lab (`tools/staging.sh down`), the Playwright image, scratch processes. **`tools/leftovers.sh` must exit 0** (`--kill` stops leftover shells and one-off containers; the Lab, the Models Lab and the auto-analysis cron are expected). Workers run it before their report, and Opus runs it on each worker's return and at the end of a delivery. Never wait with `until ! pgrep -f "<cmd>"`: the loop matches its own command line and never ends (three such loops ran for 15 h on 2026-12-08); wait for the background task's own notification instead.
 - **Less is more:** context first, then only potential dangers. Every addition to speech must earn its place.
 - **Planning first:** features and changes are planned and approved before being built. Plans are kept in [`plans/`](plans/) (from v26.1.7 on).
 
-**Where we are:** the milestone status, the open issues and the next steps are kept in [`plans/v26.2.md`](plans/v26.2.md) (section *Status and next steps*); each version's own known issues are at the end of its entry below.
+**Where we are:** the current milestone's status, open issues and next steps are kept in [`plans/v26.5.md`](plans/v26.5.md) (section *Status and next steps*); earlier milestones keep theirs ([`plans/v26.2.md`](plans/v26.2.md) for v26.2). Each version's own known issues are at the end of its entry below.
 
 ---
 
@@ -1440,6 +1445,7 @@ The output had to stay identical.
 
 **Repo.**
 - `v26.2` was squashed into `main` (dcdc527, the same tree as `v26.2`, user 2026-11-17).
+- `HKL26.5` (v26.5.0 – v26.5.21 + HKA26.1) was squashed into `main` on 2026-12-22 (same tree as `HKL26.5`; user) and deleted locally and on GitHub. The squash keeps the branch's tree: everything `main` held that the branch lacks was removed on purpose there (old v26.5 plan files, the retired `depth_*` lens tools); the iOS commits from `main` were already cherry-picked.
 - `modular` becomes `v26.3`.
 
 ### Known / possible issues (unchanged by v26.3.0)
@@ -2018,3 +2024,719 @@ Head-center-0001 has no true real-course episode (0 frames): I and W 0.34 false 
 2. **Cross-repo coupling.** HackEye-Models tools depend on the HackEye engine API at a given commit; a breaking engine change needs `learned/test.sh` re-run. The course helper copies in `tools/course/` can drift from `learned/tracking`.
 3. **Student `.pt` (58 MB) is now tracked** in HackEye-Models, per that repo's rule (releases tracked); GitHub warns above 50 MB.
 4. **Student epochs:** the v26.4.9 plan says the release had 4 epochs; DECISIONS v26.4.2 and the run log say 8. The model README uses 8.
+
+## v26.5.0 — the Lab on iPhone footage: host IMU, lens from K, optional LiDAR (plan [`plans/v26.5.0.md`](plans/v26.5.0.md); 2026-12-05; branch `v26.5`; collision v26.2.14, worldmap unchanged, 0 drift on GoPro)
+**Prompt.** User, 2026-12-05: production runs on mobile devices (iOS and Android), with the iPhone 12 Pro Max as the device for now. "from this point onward mobile device IMU is a given, even if an external device is being used and supplies its own IMU, the IMU from the mobile device hosting the app will always be present and taken into consideration." "take into account that lidar may not be present". "first order of business is adapting hackeye lab to the new footage + sensors." The GoPro library was removed from `~/media/hackeye` by the user; the first real recording is `Chest-left-iphone-0014`:
+- 15 min, 3840x2160 HEVC at 30 fps, landscapeLeft, chest, left side;
+- 27,219 frames, 0 drops;
+- IMU at 100 Hz, 906 GPS fixes;
+- 12,767 LiDAR frames at 320x180.
+
+The recordings come from the iOS app's Capture feed (`Apple/` v26.1.1, now in `main`).
+
+**Decisions (current rules, in `lab/CONTRACTS.md`):**
+1. **The host IMU is always there.** Body signals (cadence, stationary, heading, walking speed) come from the phone hosting the app. Camera tilt comes from the camera's own IMU when it has one, from the host when the phone is the camera, and otherwise from the image. `collision.json` `resolved.egoSources` records which; GoPro runs add nothing.
+2. **LiDAR is optional.** It is an extra (score, overlay); a run without LiDAR has `lidar: null`.
+3. **The lens comes from the recording.** `hfovDeg` comes from the first frame's `K` (68.9° on the iPhone 12 Pro Max wide), with fallbacks to `lensCalibration` and then `fieldOfViewDeg`; the projection is rectilinear. Manual settings still override.
+4. **Folder recordings:** `<media>/<name>/` or `<media>/iphone/<name>/`. Loose files keep the old layout.
+5. **Parts:** a recording split at an orientation change is a chain of Lab recordings (`segment`), shown as "part k of n" with prev / next links. No stitching yet.
+
+**Implementation:**
+- **`engine.egosignals.iphone`** (W1): telemetry reader. `extract` returns the GPMF keys in video time.
+  - Raw accel is `-(acc + grav)·g`, mapped per orientation into the GoPro channel order (up, right, back): portrait (y, x, z), portraitUpsideDown (-y, -x, z), landscapeLeft (x, -y, z), landscapeRight (-x, y, z).
+  - `gyro_bias_corrected`: CoreMotion has already removed the gyro bias, so `heading_series` skips `estimate_bias` (source "device"). Before this, the Lab's own bias removal injected 17° per 60 s.
+- **`engine.egosignals.lidar`:** `HELIDAR1` reader with lazy offset reads and nearest-frame lookup by video time (within 70 ms).
+- **Lab** (W2):
+  - folder discovery, recording extras (`source`, `device`, `telemetry`, `lidar`, `segment`, `headerDefaults`), settings defaults from the header with a "from recording" tag;
+  - `sensors_for` dispatch and cache (extras kept as JSON);
+  - a native portrait file is always the full frame (`profiles.camera_window`);
+  - `gps_at` gives NaN speed as `null` (it broke `hazards.json`);
+  - E2E runs on `Chest-left-iphone-0014`.
+- **LiDAR stage** (W3): `runs/<id>/lidar_score.json` scores the raw `depth.npz` (`basis: raw`) and the depth as the collision pass uses it (`scaled`: × per-frame `ego.depthScale` of the newest collision run). Also `GET /api/runs/<id>/lidar`, a run-panel line, and a "LiDAR" overlay layer (off by default).
+- **`tools/iphone_check.py`:** the importer gates on a real recording.
+
+**Verification** (`Chest-left-iphone-0014`):
+- **Importer gates:**
+
+  | gate | result |
+  |---|---|
+  | (a) accel vs CoreMotion gravity | 2.94° median |
+  | (b) 60 s heading change vs CoreMotion | 5.74° median, target 5, **missed**; whole walk −119.5 vs −119.5° |
+  | (b2) heading vs GPS course | 10.5° median (information) |
+  | (c) cadence in band | 95.4% of moving time, 1.86 Hz median |
+  | (d) chest pitch within ±25° | 99.2% (−7.4° median) |
+  | (e) LiDAR | 4.96 m median centre depth; every frame within 70 ms |
+
+- **Gate Lab run `2502efafebe6`** (0–450 s, 6 fps, 736p, M-1280 + DA2 metric):
+  - 2,700 frames in 10.4 min;
+  - hfov 68.9° rectilinear; egoSources host / host; heading and cadence from the IMU;
+  - cadence 1.89 Hz, speed 1.31 m/s vs GPS 1.23;
+  - 70 speech lines and beeps in 450 s;
+  - LiDAR matched on all 2,700 frames.
+- **First measured depth check.** Raw DA2 metric reads 1.86× the LiDAR (0–5 m bias +2.9 m). The gait / ground-plane depth scale (0.518) brings it to 9% median error at 0–5 m (bias −3%; 7–9% from 2 to 8 m). So the body-based calibration holds on a new camera. Below 2 m the scaled depth still reads 0.7–1.0 m too far (DA2 compresses the near range).
+- 0 drift on the GoPro corpus (`test_equivalence_quick`, review fixtures). Unit suite, `tools/check.sh` and E2E: see the commit.
+
+**Known / possible issues:**
+1. **Heading over 60 s:** gyro heading vs CoreMotion is 5.74° median (p90 16°), against GPS course 10.5°. The phone's fused attitude (CoreMotion, Android rotation vector) could be the heading source on mobile (v26.5 analysis).
+2. **External cameras:** the tilt label says "image", but the engine still takes pitch / roll from the host IMU's gravity (one sensor stream). That's wrong for Meta glasses or a head camera with the phone on the body. No such footage yet.
+3. **Rules tuned on a 118° fisheye:** side limits, reach and the step thresholds were tuned on GoPro HERO5 footage; on a 69° rectilinear lens the field is narrower and the items are larger. Unreviewed on iPhone.
+4. **Near range below 2 m:** the scaled DA2 depth is +0.7 to +1.0 m too far. LiDAR could anchor it where present (v26.5.x).
+5. **Student depth:** `kind=range` assumes an equidistant lens; on a rectilinear iPhone, the student's `range_to_z` is approximate.
+6. **Meta glasses:** VFR (about 7 fps) is analysed as CFR; no K and no LiDAR. Portrait recordings without `K` get no hfov default.
+7. **E2E:** the iPhone recording has few danger phrases in its first 120 s, so the E2E speech tests fall back to any speech event. The GoPro crosswalk assertions are guarded (`GOPRO_CROSSWALK_REC`).
+8. **GoPro media is gone:** the GoPro media tests skip, and the GoPro review fixtures still run (they are self-contained).
+
+**Process note (after the ship, 2026-12-05):**
+- Merging `main` into `v26.5` failed with add/add conflicts: `main` holds squash commits, so it shares no history with the milestone branch. The iOS commits were cherry-picked instead.
+- While the conflict was open, `RnD/VERSION` held conflict markers. The Lab's VersionWatcher took that as a version change and wiped the Lab (one fresh run lost, then re-created).
+- Rule from now on: cherry-pick between `main` and a milestone branch, never merge; and never leave `RnD/VERSION` mid-edit while the Lab is up.
+
+## v26.5.1 — rig, lens, time and the walking frame (plan [`plans/v26.5.1.md`](plans/v26.5.1.md); 2026-12-05; user "go for 26.5.1, 26.5.2 and 26.5.3 ... in order"; collision v26.2.14, 0 drift on GoPro)
+**Prompt.** Milestone [`v26.5.md`](plans/v26.5.md) §2.1/2.2/2.5/2.6 and the user's answers Q1 ("walking direction") and Q2 (the harness tilt and position vary per use).
+
+**Built** (W1, then W2, both Sonnet):
+- **`engine.core.lens.Lens`** (fx, fy, cx, cy, w, h, pinhole / equidistant) is used everywhere a ray or a bearing is made.
+  - The call sites: ground geometry, clock, lateral, map observer, plane anchor, items, world-track view edges, the gravity horizon, and `range_to_z` in the Lab stages.
+  - `from_hfov` reproduces the old math bit for bit (GoPro).
+  - The Lab builds the Lens from the median telemetry `K`, scaled to the grid. `resolved.lens` is written only when its source is `K`.
+  - The header hfov default now comes from the same median K (68.3° on 0014, was 68.9 from the first frame).
+- **Per-frame timestamps** from the telemetry (`frame_t`), with a fallback to index / fps.
+- **`ego.headingSource: "device"`**: the yaw about gravity from CoreMotion's fused attitude. `auto` stays on the gyro (`ego.autoHeading: "imu"`).
+- **Walking frame:** ψw is estimated from the GPS course minus the device heading (a causal 30 s circular median, ±25° clamp). It drives the lane centre and width, the map corridor, blocked-ahead, and the clock and pan of every item. Selectable with `ego.walkingFrame: auto`; **default `camera`** (see below).
+- **`ego.groundVisibleFromM`** per frame for mobile rigs: `H / tan(atan(yn_bottom) − pitch)`, from the live gravity pitch, the Lens and the camera height. v26.5.3 consumes it.
+- **Phone GPS course pull** `ego.gps.mobileCourse` (default false). The GoPro 36-fix rule assumed an 18 Hz GPS, so it never ran on 1 Hz phone GPS. A 4-fix rule exists when the key is turned on.
+
+**Measured** (`Chest-left-iphone-0014`):
+- **Heading over 60 s, scored against the GPS course (n = 640):** device 10.7° median (p90 29.9), gyro 10.5 (27.9), imu+gps 7.7 (30.5, but partly circular). The whole-walk turn is device −117.5°, gyro −119.5°, imu+gps −143.3°. The GPS pull injects about 24° → off on phones; device is no better than gyro → `auto` stays gyro.
+- **ψw** median +0.1°, IQR 17°, p10/p90 −15/+19°. It tracks heading drift and GPS course noise (courseAcc median 53°), not a harness yaw. With it on, 17 of 46 clocks changed (0–450 s), unverified → **default `camera`**. The walking frame stays the user's rule (Q1); a reliable estimator is v26.5.3 work (focus of expansion from optical flow, no heading needed).
+- **Defaults vs v26.5.0 with the Lens excluded:** 0 of 77,804 hazard clocks and 0 of 40 phrases differ.
+- **Gate run `2502efafebe6`** (0–450 s, 736p, 6 fps):
+  - lens source K: fx 176.96, cx 120.35 (grid 240x135);
+  - groundVisibleFromM median 2.45 m (p10 1.79, p90 2.86);
+  - 78 speech lines and beeps (v26.5.0: 70; the K lens moves bearings up to 0.4° at the edges, and the hfov changed from 68.9 to 68.3);
+  - LiDAR as used: 8.5% median at 0–5 m, bias −1.8% (v26.5.0: 9.0%, −3.4%).
+- **0 drift:** equivalence quick (the `labapi` corpus case updated by hand for the issue catalogue and the new config keys), the review fixtures, orientation, `tests/engine`, `tests/lab`.
+
+**Known / possible issues:**
+1. **Walking frame not reliable from heading + GPS** (ψw IQR 17°): default `camera`. O27 stays open; the FOE estimator goes in v26.5.3.
+2. **Heading:** device vs gyro is equal within noise. Every score is dominated by phone GPS course noise. O38 stays open.
+3. **Not yet in the walking frame:** `bearing`, `distance_m` and `lateral_m` and the metric lateral tests (roles, movers, tracking, map) are still in the camera frame (v26.5.3).
+4. **Square-pixel shortcuts:** `focal_px` and `ground_distance_m` use `fx`, and after the grid rounding `fy` differs by a hair.
+5. **Still on the scalar hfov:** the flow heading, keyframe propagation and `pan_shift`. The reference and student labels stay on the hfov path (v26.5.2).
+6. **Distortion:** the iPhone distortion table is stored, not applied (wide lens; the video's distortion correction state is not in the header).
+7. **Lab UI:** the heading select doesn't offer `device`; it works through a JSON override.
+8. **`tools/equivalence.py capture --only X`** rewrites `manifest.json` with only X. Patch the corpus by hand, or capture everything.
+
+## v26.5.2 — depth on the new base (plan [`plans/v26.5.2.md`](plans/v26.5.2.md); 2026-12-06; collision v26.2.14, 0 drift on GoPro)
+**Built** (W1 depth and W2 reference, Sonnet, in parallel on separate files):
+- **LiDAR scale anchor** (`engine.depthscale.lidar`, config `depth.lidar`). Per keyframe, `median(LiDAR / mono)` over the static pixels with LiDAR in 0.5–5 m (≥ 300 pixels; hold 3 s, then the plane scale), smoothed by a log-space EMA of 0.5 s. `ego.depthScaleSource` is `lidar | plane`.
+- **Near fusion:** `used = w·L + (1−w)·scale·mono`, with `w = clip((5 − L)/1, 0, 1)` (no step at the hand-over). It feeds items, the ground corrector and the live map. The engine receives LiDAR as an optional per-frame input (`lidar=`) and never reads files.
+- **Camera height and pitch from the LiDAR ground plane** (RANSAC + SVD on the walkable points): `ego.lidarHeightM`, `lidarPitchDeg`, `cameraHeightM` (10 s median) and its source. `groundVisibleFromM` uses the LiDAR height.
+- **Non-LiDAR tuning** (mobile and plane only): `depth.mobile.objectFactor` 0.75 on the plane-scaled mono depth of static-object pixels. Against LiDAR, ground pixels read 1.0–1.05 but objects 0.6–0.8 in both halves of the walk. A near correction based on depth alone can't fix 0–1 m, because the ground is first seen at about 2.4 m.
+- **Score v2:** `lidar_score.json` gains `used` and `used.heldOut`. `depth.lidar.holdOut` withholds every n-th LiDAR record (scoring only; default off).
+- **Reference library on iPhone:** `engine.reference.rectify` and `engine.student.labels` go through the `Lens` (pinhole K: rectify is the identity apart from the window; the GoPro path is bit-identical). The stage uses telemetry times and the host-IMU gait (`sensors_for`), and `tools/reference_check.py` is new. A reference of `Chest-left-iphone-0014` 0–450 s is in `/media/reference`.
+
+**Measured** (`Chest-left-iphone-0014`, collisions on run `e7680c2e2761`):
+
+| Measure | v26.5.1 | v26.5.2 |
+|---|---|---|
+| LiDAR on, held-out 0–450 s, 0–5 m | 8.5% / −1.8% | 5.8% / −0.3% |
+| LiDAR on, held-out 0–450 s, 0–1 m | +1.05 m | +0.58 m |
+| LiDAR on, held-out 0–450 s, 1–2 m | +0.78 m | +0.18 m |
+| LiDAR on, held-out 0–450 s, 3–5 m | 8.6% | 5.4% |
+| LiDAR on, held-out 450–907 s, 0–5 m | 26.6% / +26.3% | 9.4% / +0.7% |
+| Scale source | — | LiDAR on 99.5% of frames |
+| LiDAR off, tuned 0–450 s (fit), 0–5 m | 8.5% | 8.3% |
+| LiDAR off, tuned 0–450 s (fit), 1–2 m | +0.78 m | +0.43 m |
+| LiDAR off, tuned 450–907 s (check), 0–5 m | 26.6% / +26.3% | 17.2% / +13.1% |
+| LiDAR off, tuned 450–907 s (check), 1–2 m | +0.96 m | +0.46 m |
+
+- **Camera height** from LiDAR: 1.41 m median (p10–p90 1.33–1.53), against the 1.28 m body setting (1.78 m × the chest ratio, about 9% low; the setting is unchanged). LiDAR pitch vs gravity pitch: +0.16° median difference, MAD 1.3°, correlation 0.93. Visible ground: 2.69 m.
+- **Reference vs LiDAR:** 5.6–7.1% median relative error at 0–8 m. Path vs GPS ratio 0.935, with minutes 1–7 at 0.94–1.12 and an rms of 1–2.5 m. The first minute is GPS warm-up.
+- **Speech, full walk vs v26.5.1** (c1: 114 speech lines, 116 beeps): LiDAR on gives 123 / 169, LiDAR off tuned gives 114 / 176. There are more beeps because object distances shrink. Unreviewed.
+
+**Known / possible issues:**
+1. **The no-LiDAR scale level is still scene-driven:** the plane scale stays near 0.52 while the LiDAR-implied scale swings 0.38–0.57. That leaves +13% on 450–907 s; the gait does not track it.
+2. **0–1 m is still +0.4 to +0.6 m too far on held-out frames.** LiDAR fusion makes it exact where a record exists. O41 is partly addressed.
+3. **Unreviewed speech:** more beeps, from the shorter object distances.
+4. **Offline world map:** `lab/stages/worldmap.py` gets the LiDAR scale but not the near fusion. The live map does.
+5. **Collision re-runs don't refresh `lidar_score.json`.**
+6. **Library permissions:** `/media/reference` was root-owned and needed `chown 1000` (a fresh mount may repeat it). The library `run.json` says end 907 s for a 0–450 s reference.
+7. **The camera height setting (chest ratio) is about 9% low** vs LiDAR. When LiDAR is present the LiDAR height is used.
+
+## v26.5.3 — rules for a 69° camera (plan [`plans/v26.5.3.md`](plans/v26.5.3.md); 2026-12-06; every change gated to mobile rigs, 0 drift on GoPro)
+**Prompt.** Milestone §2.3 (a)–(c), the user's Q1 / Q2 answers and backlog 5–8 ("go with your picks"). No iPhone reviews exist yet, so the gates are objective (tracks, pose, fixtures) and every new phrase is listed for review.
+
+**Built** (W1, then W2, Sonnet):
+- **Near-zone hold** (`roles.nearHold`, `engine.tracking.hold`). A static in-lane danger that leaves the bottom edge (clipped, or nearer than `groundVisibleFromM` + 0.5 m) is held as a ghost at its world-track or last measured position, so it keeps the 0–2 step ladder.
+  - It ends as `passed`, `gone` (≥ 80% ground cells where it should be, for 2 keyframes), `rematch`, `expired` or `lost`.
+  - A mover with a track coasts `moverSeconds` (4 s).
+  - Output: `heldFromMemory` / `held`, `hazards.hold`.
+- **Side hold** (`roles.sideHold`). A tracked mover (age ≥ 1 s, believable speed) whose box touches a side edge, or is within 5° of it, coasts 4 s. Passing-close, "moved away" and "from left / right" read it, with the clock taken from the world position.
+- **Backlog 5** (`roles.peopleBeside`):
+  - a person more than half a lane + 0.7 m off the walking axis, who isn't closing laterally, on a collision course, or a rider, stays silent;
+  - catching up on a person ahead gives a beep, not a phrase.
+- **Backlog 6–8 kept** (checked on iPhone):
+  - rule 9b fired 6 times (buildings in danger runs; beeps carry them);
+  - the 2.0 m/s vehicle level (0.4 would add 3 vehicle phrases and churn);
+  - the 10-step reach (no person at 10–13 steps in the first 2 s).
+- **Grid cells → angles** (`engine.core.cells`). The config values are cells of the GoPro lens (0.4917°/cell). A mobile run scales lengths by `lin` = 0.4917 / its degrees per cell (1.519 on 0014) and areas by `lin²`. Ten keys are converted:
+  - `stationary.enterPx` / `leavePx`;
+  - `minRegionRows`, `passUnderRows`, `boundaryMarginPx`;
+  - `personSplit.valleyRows` / `minPiecePx`, `tree.gapRows`;
+  - `motionMinRowsBelowHorizon`, `groundDepth.minRowsBelowHorizon`.
+  - The flow heading, `pan_shift` and the keyframe box shift use the Lens. **`cells.skip` defaults to `minComponentFraction` and `distance.anchorMinCells`:** a noise filter and a sample count are cell-scale by nature (converting the filter lost 28% of item-frames).
+- **FOE walking frame** (`engine.core.foe`, `ego.walkingFrame: foe`). The focus of expansion is the least-squares point of the Farneback flow lines (weight = magnitude capped at 3 px), taken while the gyro turn rate is < 6°/s and the user is walking; then a causal 20 s median, ±25° clamp. `tools/foe_check.py`.
+
+**Measured** (`Chest-left-iphone-0014`, collisions on `e7680c2e2761`: c1 v26.5.2, c6 W1, c16 final):
+- **Speech / beeps / item-frames:** c1 123 / 169 / 78,044; c6 119 / 173 / 78,052; **c16 120 / 194 / 73,276**. 66 speech lines are identical between c6 and c16.
+- **Near hold:** 10 episodes (1 passed, 9 rematch). Propagated vs re-detected distance: median error 0.25 m. Pass-through pole at 694.5–695.7 s: the pose walked 1.63 m against a 1.60 m exit distance (the gait gave 1.19 m, 73%). It beeps at 695.2 s.
+- **Side hold:** 16 coasts. 5 of them, all people, matter, including a new beep at 147.7 s for a person passing at arm's length.
+- **People beside:** 11 person phrases removed (141.2, 160.0, 228.3, 238.3, 309.8, 453.3, 513.0, 606.0, 616.0, 681.3, 754.2 s), and catch-up beeps at 635.7 / 635.9 / 818.0 s.
+- **FOE ψw:** IQR 5.18° over the whole walk (GPS minus heading: 17.1°). The halves give 6.04° / 1.46°, with medians −4.45° / +0.28° (a step near 300 s). The stability test fails narrowly, so `ego.foe.auto` is false and the default stays `camera`. With `foe`, the clock changes on 50% / 14.5% of hazard-frames, e.g. 145.3 s 1:30 → 1:45.
+- **0 drift:** `cells.mode off` reproduces c6 on all 5,442 frames. The GoPro equivalence corpus, the fixtures and orientation pass (the labapi snapshot was re-captured for the new config keys).
+
+**Phrases for the user's review** (new or shifted against v26.5.2, all existing templates):
+- 145.2 "person at 1:15 in 3"
+- 230.8 "person moving away at 1:15 in 5"
+- 232.7 "person at 12:45 moved away"
+- 238.5 "person at 12:30 in 6"
+- 453.5 "person at 12:45 in 6"
+- 455.0 "cyclist at 12:45 in 4"
+- 456.0 "parked car at 12:30 started moving away" (suspect: a side effect of the people rule)
+- 606.0 "person at 11:30 in 6"
+- 616.7 "person at 11:15 in 4"
+- beeps at 147.7, 455.3, 635.7, 635.9, 695.2, 818.0 s
+
+The cell conversion adds about 21 beeps (c6 → c16), unreviewed.
+
+**Known / possible issues:**
+1. **Near hold has little field evidence:** 1 real pass-through. `gone` / clear-ground has unit tests only.
+2. **The gait distance is 73% of the pose distance** on that pass-through (one sample).
+3. **456.0 s "parked car … started moving away"** is suspect.
+4. **The cell conversion adds about 21 beeps** (+12%) and removes about 6% of item-frames. Unreviewed.
+5. **The FOE walking frame isn't the default** (a step in the first half; possibly a real harness shift). Turning it on is a one-flag change (`ego.foe.auto`).
+6. **Side-held vehicles are noisy line fits** with no effect yet.
+8. **E2E `test_level_colour_opacity_and_class_level`** failed once in the full run (an overlay pixel wait) and passed alone: a timing flake, watch it.
+
+## v26.5.4 — standard conditions hardening (plan [`plans/v26.5.4.md`](plans/v26.5.4.md); 2026-12-06; user "lets first tackle making it as close to perfect on standard conditions"; parts stitching deferred)
+**Built** (W1 audit, W2 no-LiDAR depth, W3 walking frame / Lab gaps; Sonnet, in parallel):
+- **`tools/speech_audit.py`:** every phrase and beep of a collision is labelled against LiDAR (depth inside the item's outline), confirmed tracks and the lane.
+  - Labels: real / wrong distance / phantom / beside / unknown / surface.
+  - `--config v26.5.1|2|3`, `--set`, `--compare`.
+- **Image range kept near** (`source.lidarNearM` 5, `lidarShortM` 0.3; mobile, LiDAR-scaled frames). An item within 5 m by image depth isn't placed more than 0.3 m nearer by the map, a world track or a solid snap. It's stretched back along its own ray, so the clock and role stay. Judged walls are excluded: clamping them lost real building beeps.
+  - Against LiDAR, map-placed statics had a p10 error of −0.92 m and track-placed movers a median of −0.48 m.
+- **No-LiDAR plane scale tracking** (`distance.planeTrack`; mobile, plane depth, no LiDAR): `scale = gain · (H/h) · (hRef/h)^(γ−1)`, where `h` is the 8 s log-EMA of the plane-fit height. Defaults γ 3.5, hRef 2.46, gain 1.069. The plane scale used to be frozen after the first 6 fits. The per-frame `H/h` predicts the ground-implied LiDAR scale at r = 0.78 (log-log slope about 3.6).
+- **The FOE walking frame is the default for mobile rigs** (`ego.walkingFrame: auto`, `ego.foe.auto: true`). A shift detector splits the walk at harness shifts (`shiftsS`, per-segment IQR).
+- **Offline world map:** LiDAR near fusion, like the live map.
+- **Per-collision LiDAR score:** `collisions/<cid>/lidar_score.json` (v3), refreshed by re-runs. `GET /api/runs/<id>/lidar?collision=cN`; the run panel shows the shown collision's score.
+- **E2E flake fixed:** the overlay test waited for any alpha, then read a neighbouring frame's mask colour. It now waits for the probe level's exact colour.
+
+**Measured** (`Chest-left-iphone-0014`, run `e7680c2e2761`):
+- **Audit, beeps** (real / wrong / phantom / beside / unknown):
+  - v26.5.3: 141 / 15 / 2 / 1 / 5;
+  - with the near-range fix: 144 / 6 / 2 / 1 / 5;
+  - 0 real events lost (each has a same-class event within 3 s).
+- **Audit, speech:** 64 → 66 real, 3 wrong, 2 phantom.
+- **No-LiDAR, 0–5 m vs LiDAR** (fit on 0–450 s, check on 450–907 s): 8.3% / −2.6% → **5.9% / +0.8%** on the first half, 17.3% / +13.2% → **10.5% / +4.9%** on the second. Stable across γ 2–4 and EMA 4–8 s. LiDAR-on output is identical (path not reached).
+- **0–1 m "bias" is regression to the mean,** not a depth error. Binned by the mono distance instead of the LiDAR distance, LiDAR/mono is 0.9–1.07 in every near bin. No change was made.
+- **FOE:** one shift detected at 309 s (5.9°). Segments 1–309 s (median −5.71°, IQR 3.17°) and 309–907 s (+0.22°, IQR 1.50°).
+  - LiDAR height (1.41 / 1.42 m), the pitch and the gravity roll don't move, and a plane can't see yaw. The street vanishing point in frames at 285 s and 315 s moves by about +5°, so it's most likely a phone yaw slip on the harness.
+  - Rule passed (IQR < 6° per segment).
+- **Audit with FOE vs the camera frame** (current defaults):
+  - speech 117 (59 real) vs 122 (66 real); beeps 203 (159 real, 7 wrong) vs 188 (144 real, 6 wrong);
+  - FOE adds 14 real beeps (mostly right-side buildings and poles at 1–3 m, which the walking-axis lane now includes) and drops 4 real beeps (buildings at 719–734 s, a pole at 765.7 s);
+  - 5 early phrases at 4–6 m drop (25.5, 452.2, 532.3, 578.3, 770.5 s), some replaced by beeps;
+  - no real obstacle is left without a warning.
+- **Offline map self-agreement** with fusion: 0.8577 vs 0.8576 (neutral).
+
+**Known / possible issues:**
+1. **The FOE default changes clocks** on 49% / 17% of hazard-frames (halves); the user's review should judge it. `ego.walkingFrame: camera` restores the old frame.
+2. **The harness shift at 309 s is not sensor-verified** (yaw is invisible to the plane).
+3. **No-LiDAR γ / hRef / gain are fitted on one recording and one mount.** The gain absorbs the camera-height setting being about 9% low.
+4. **Object factor 0.75 differs by half** (about 0.8 / 0.65).
+5. **Remaining wrong beeps:**
+   - judged-building map distances 0.8–1.0 m off (10.2, 573.5, 611.8 s);
+   - mono 1–1.5 m off (596.8, 621.8, 628.7, 730.7, 746.2 s).
+6. **Phantom cyclists** with tracks under 1 s at 168.7 and 323.2 s (2 samples).
+7. **c1's `worldmap.npz` / `birdseye.npz`** need a rebuild after the offline fusion (the recreated review run has them).
+
+## v26.5.5 — remaining false warnings, body calibration, recording spec v2 (plan [`plans/v26.5.5.md`](plans/v26.5.5.md); 2026-12-06; user "lets make the project advance as much as possible before i start devoting my time into reviews"; 0 drift on GoPro)
+**Built** (W1, W2 and W3, Sonnet, in parallel):
+- **Wall faces pulled to the image depth** (`source.lidarFarM` 0.3; mobile, LiDAR-scaled frames, image within 5 m). The face / edge test spoke the nearest protruding face cell, 0.8–2.9 m farther than the wall, while image depth and LiDAR agree on the wall (median 0.0 m). It can only move a face nearer.
+- **LiDAR under static items** (`depth.lidar.item*`; mobile, LiDAR-scaled frames): the LiDAR pixels under the mask's lowest rows (≤ 5.5 m, ≥ 3 pixels, ≥ 25% of the selection). Thin masks (≤ 8 depth columns) read the 5th percentile, their near edge.
+  - Two causes:
+    - between 4 and 5 m the fusion fades out the LiDAR, and the object-factor mono read 0.91 of LiDAR, with 16% more than 1 m off;
+    - a pole's LiDAR pixels are a minority of its mask, and parallax shifts the mask 2–3 columns.
+  - Movers are excluded: it reordered track roles and lost real events.
+- **Mobile camera-height prior** (`heightRatioMobile` chest 0.79, from the LiDAR height 1.408 m over the walk / 1.78 m). It applies to mobile rigs without LiDAR and without a typed height; LiDAR runs use their measured height and GoPro keeps 0.72. The no-LiDAR `planeTrack.gain` moves from 1.069 to 0.96 (the height change predicts 0.974): the old gain was absorbing the wrong height.
+- **Recording spec v2** (`common/docs/iphone-recording.md` §9, new `common/docs/android-recording.md` with an Android Studio prompt and a 30 s device test):
+  - header `platform: ios | android`, Camera2 intrinsics / distortion, `SENSOR_TIMESTAMP` source plus `sync` lines, Android sensor lines, depth container `sensor: lidar | tof | arcore`;
+  - v1 iPhone files stay valid;
+  - `engine.egosignals.mobile` (dispatch) and `engine.egosignals.android` (axis map per `displayRotation`, reusing the iPhone map; `rotationVector` → heading, `gameRotationVector` never used as heading; the uncalibrated gyro's bias is applied only when present);
+  - Lab source detection for Android folders.
+
+**Measured** (`Chest-left-iphone-0014`, offline passes on `e7680c2e2761`; the review collision c1 is untouched):
+- **Audit, beeps:** 203 (real 159 / wrong 7 / phantom 2) → **199 (160 / 2 / 2)**; LiDAR-backed real 127 → 131.
+- **Audit, speech:** 117 (59 / 2 / 2) → **117 (60 / 1 / 2)**.
+- **Recall:** two beeps for one pole at 721.0 / 721.5 s are gone. The first rested on a wrong 2.5 m (LiDAR 4.0 m), and the pole is still announced "in 5" at 727.5 s, so the user didn't reach it there. A third real beep (730.5 s) is still present but now audited as wrong.
+- **Phantom cyclists at 168.7 / 323.2 s are real:** they overtake from the left edge with tracks of about 0.5 s, and LiDAR confirms an object there. The audit's 1 s confirmation is the limit. No change.
+- **No-LiDAR bands, 0–5 m** (half 1 / half 2): 5.9% / 10.5% → 6.0% / 10.4%; 3–5 m bias −0.2% on the check half. Object factor kept at 0.75: no no-LiDAR predictor was found; the band score prefers 0.65, but the factor also feeds LiDAR runs.
+- **LiDAR-on output** with and without the height prior is identical.
+- **Android reader:** 35 synthetic tests; the iPhone path is bit-identical (`mobile.extract == iphone.extract`).
+
+**Known / possible issues:**
+1. **Still wrong:**
+   - 534.4 s (no LiDAR return on the pole itself);
+   - 619.3 s (a dark or glass wall with no return);
+   - 698.2 s (mono wall depth 1.2 m too far, with no LiDAR fallback);
+   - 238.5 s (a person at 5.5 m, beyond fusion).
+2. **The 0.79 chest ratio comes from one recording and one mount.**
+3. **No-LiDAR 1–2 m still reads 14–18% too far** (objects).
+4. **Android is untested on a device:** axis signs, camera clock, the K transform, gyro bias, upright video, ToF / ARCore depth and `rotationVector` heading accuracy.
+5. **An optional no-LiDAR-only object factor (0.65)** is open.
+
+## v26.5.6 — the Lab ready for iPhone reviews, plus no-LiDAR objects (plan [`plans/v26.5.6.md`](plans/v26.5.6.md); 2026-12-06; 0 drift on GoPro; the iPhone engine output is unchanged)
+**Built** (W1 Lab UI, W2 no-LiDAR objects, Sonnet, in parallel):
+- **Audit in the Lab:** `GET /api/runs/<id>/collisions/<cid>/audit`. It is read-only (the collision directory is never written, as a test checks). The cache is `runs/<id>/audit/<cid>.json`, keyed on the hazards / events / LiDAR / VERSION signature, and is removed with its collision. The labelling moved to `lab.stages.audit`, and `tools/speech_audit.py` re-exports it.
+  - The review panel has a "Label events" button that puts a badge on every event: real / wrong / phantom / beside / unknown / surface, or "no LiDAR".
+  - The tooltip gives the reason: said distance, LiDAR distance and error, track, lane.
+  - A filter offers All / Suspect / one class, and a summary line gives the counts.
+  - On the 15-minute review run the endpoint takes 2.5 s.
+- **HUD on phones:** ψw and its source, the FOE shifts, `groundVisibleFromM`, camera height and its source, and `depthScaleSource`; GoPro is unchanged.
+- **Settings:** the heading select gains `device`, and a walking-frame select is added (auto / camera / foe / gps).
+- **Recording line:** the platform, the depth sensor and LiDAR yes / no for every mobile source (`platform` and `depthSensor` added to the recording dict).
+- **`depth.mobile.objectFactorNoLidar`:** an optional key, absent by default.
+- **`tools/speech_audit.py`:** a repeated `--set` used to drop every group but the last. That is fixed and tested.
+
+**Measured** (`Chest-left-iphone-0014`):
+- **No-LiDAR object factor** (band score = the mean of 1–2, 2–3 and 3–5 m; half 1 / half 2):
+  - 0.75: 0.0943 / 0.1259;
+  - 0.70: 0.0887 / 0.1126;
+  - **0.65: 0.0859 / 0.1070**, with the 1–2 m bias at +7.7% / +6.1% against +14.2% / +18.0%.
+- **But the audit with LiDAR off rejects it:**
+  - beeps 159 (real 101, wrong 23) at 0.75;
+  - 186 (117, 32) at 0.70, with 13 real events lost;
+  - 192 (102, 47) at 0.65, with 21 lost.
+  - **The factor stays at 0.75.** The depth score alone is not a valid tuning target for speech.
+- **Why objects read too far at 1–2 m without LiDAR:** binned by mono distance, the object LiDAR/mono ratio is flat at 0.65–0.83 from 1.25 to 8 m. The 1–2 m excess is regression to the mean, as at 0–1 m (v26.5.4); there is no clipping or class effect.
+  - The ground under the base is 29–41% too far at 1–2 m, because the ground isn't visible below about 2.4 m.
+  - Ground contact is better at 2–5 m (median 11–15% vs 14%) but wasn't shipped.
+
+**Known / possible issues:**
+1. **No-LiDAR objects read about 0.7 of their true distance at every range**, so they come out too near, while the 0.75 object factor shrinks them further. The audit prefers today's balance; review will tell.
+2. **Untested levers:** ground contact for objects from 2 m out, a near-range per-class correction, and an object factor of 0.78–0.80.
+3. **The audit's first request on a run computes it** (seconds); after that it is cached.
+4. **Timeline badges:** only the review list carries them, not the timeline strip.
+
+
+## v26.5.7 — the phone's ground geometry: the tilted, wobbly camera (plan [`plans/v26.5.7.md`](plans/v26.5.7.md); 2026-12-07; 0 drift on GoPro; first iPhone review fixture `iphone0014_review1`)
+**Why.** The user's first iPhone review (`Chest-left-iphone-0014`, run `e7680c2e2761`, c1): "the map and the semantic detection overshoot the known space" (a sidewalk behind a building wall) and step counts +3 to +5 (14.67 s "crosswalk at 12 in 14", the user's truth 8; 68.0 s about +3). Cause (Opus, confirmed here): a rectilinear run takes the level-camera pinhole `H f / (y - horizon)`, and the phone's horizon came from the slow image estimate (clamped to [0.25, 0.75], at most 0.004 per frame) although the phone looks 3-22 deg down (median 7.4 deg) and wobbles 1.6 deg per frame.
+
+**Built** (W1, Sonnet; all of it gated on the mobile rig, `s.mobile` = a host IMU on a pinhole lens; a GoPro run never reaches it):
+- **The absolute gravity horizon** (`horizon.mobileSource` "absolute", default; `engine.surface.horizon.HorizonAbsolute`): the row is `(cy + fy tan(pitch + horizon.mobilePitchOffsetDeg)) / gh` of the K lens and the IMU pitch at the frame's own instant: no image level, no EMA, no max step, **no clamp**. It is negative when the phone looks more than ~21 deg down and > 1 when it looks up. `horizonSource` "absolute" in `hazards.json settings`; `horizonEstimated` is true on every frame.
+  - **Readers audited for a horizon < 0:** `frame_geometry.below` (every row is ground), the lane (`half_px`, `lane_polygon`, whose far end is clipped to the image), `minRowsBelowHorizon` (`anchors`, `scale`, `distfuse`, `observer`: rows below the horizon, fine for < 0), the plane anchor (fixed `anchorHorizon`, unaffected), `velocity.closing_mps`, `HorizonSigma` / the ground fusion (off with `objectDistance` depth), `observer` surfaces / faces / bases, `fusion._clear_stale_objects`, the Lab overlay (the line is off the canvas; nothing clips at it). `estimate_horizon` and `HorizonGravity` are untouched (the GoPro path).
+  - **Closing speed:** a track's contact rows were re-projected through the CURRENT horizon (right for a slow horizon). With a horizon that moves with the wobble each row is stored relative to its own frame's horizon (`contact_y_raw - horizon`), so the pitch cancels.
+- **Wobble, first class** (`ego.imu`):
+  - **Pitch / roll from the phone's own gravity vector** (`mobilePitchSource` "grav": CoreMotion `gravity`, `imu.gravity_angles_device`; "accl" = the 0.5 s low-passed accelerometer of v26.5.6), at the frame's instant by linear interpolation (the old code took the sample before). `ego.pitchRateDegS` (central difference over +-50 ms) is in every mobile ego block.
+  - **IMU / video clock offset** `mobileTimeOffsetS` -0.025 s (the video frame at t shows what the IMU felt at t - 25 ms).
+  - **Roll** `ego.mobileRollCorrect` true: the ground geometry (items, map surfaces, bases) undoes the camera roll; `ego.rollCorrect` (all rigs) stays false.
+  - **Map wobble weight** (`worldmap.wobbleDegPerS`, `wobbleFreeDegPerS`; `Observer.wobble_confidence`): built, measured, **off** (0 = off).
+- **The tilted pinhole ground geometry** (`horizon.mobileTilt` true; a rectilinear K run with depth distances): `frame_geometry(tilt=True)` builds the lens `Geometry` of the K lens for it, so `ground_dist` / `lateral_of` / `ground_point` / `ground_pixel` / `lateral_at` use the pitch the horizon implies; `FrameGeo.tilt`. It uses the LiDAR plane's camera height (`_camera_height_m`), **not times the gait scale k** (k was 0.5-0.7 here: it had been fitted to make the 1.3-5 x too far distances close at the walking speed). The lane is exact (`cos(phi)` times the level formula's half width: before, with `H k`, it was about 1.7 x too wide on the phone), `lane_polygon` follows. The world map reads `settings.groundGeometry` "tilt" (written by the collision pass; forwarded by `settings_from_hazards`): surfaces by `ground_pixel`, object bases' depth turned into the forward distance `z (cos phi - yn sin phi)`, wall faces at the ground contact of their base row (`faceGroundContact`, now on for the phone too), the frame's LiDAR camera height. Round trip `ground_pixel(ground_point(.))` < 0.01 px, also with the horizon above the image (tests).
+- **Ground features on the ground** (`distance.mobileFeatureGround` true): a crosswalk / curb / pothole keeps its tilted ground distance; the mono depth (`depthM`) still reads far ground 10-20 % too far beyond the LiDAR's 5 m.
+- **Tools:** `tools/ground_lidar_check.py` (new; the table below), `tools/offline_pass.py` (new; the collision + map pass in memory and a scratch directory: no id is allocated, `run.json` is not touched; `speech_audit.py --set` uses it now), `speech_audit.py --dir DIR` / `--lost a.json b.json` (the real events one audit does not repeat), `make_fixture.py --lidar`, `worldmap_metrics.ray_scan` returns the number of face rays.
+- **Fixture `iphone0014_review1`** (saved BEFORE the version bump): the 12 annotations (8 correct, 4 incorrect), two cold-start windows 0-30 s and 55-85 s with depth, the recording's LiDAR per frame, the phone's sensors (gravity, attitude, K), the motion FOE; `tests/replay.py` rebuilds the K lens and the LiDAR provider. 7.4 MB.
+
+**Measured** (`Chest-left-iphone-0014`, 0-907 s, run `e7680c2e2761`; before = the stored v26.5.6 c1, after = the shipped config; `ground_lidar_check`: the forward distance the geometry puts a surface-class pixel at, vs the LiDAR-scaled depth (the map's near fusion x `depthScale`) rotated by the frame's LiDAR plane pitch; 0.99 M pixels; median error, p90 of the magnitude in brackets):
+
+| band | overall before | after | left third before / after | right third before / after | low wobble before / after | high wobble before / after |
+|---|---|---|---|---|---|---|
+| 1-2 m | +93% (142) | **+0% (18)** | +83 / +0 | +102 / +0 | +90 / -0 | +96 / +0 |
+| 2-3 m | +33% (152) | **+1% (14)** | +33 / +1 | +32 / +1 | +34 / +0 | +32 / +1 |
+| 3-5 m | +2% (75) | **+2% (14)** | -2 / +3 | +7 / +2 | +3 / +2 | +2 / +2 |
+| 5-8 m | +4% (76) | **+2% (20)** | -2 / +7 | +8 / -3 | +4 / +2 | +2 / +2 |
+| 8-12 m | +4% (99) | +2% (29) | -5 / +7 | +17 / -5 | +6 / +2 | +3 / +1 |
+| 12-20 m | +6% (188) | -1% (44) | -8 / +4 | +30 / -4 | +9 / +0 | +4 / -2 |
+
+- The whole run's medians were already near 0 at 3-20 m, because the bias comes in bursts (the image horizon lags the pitch): the p90 of the error falls from 75-190 % to 14-44 %, and the 1-3 m bands from +93 / +33 % to 0 / +1 %. **At the three review moments** (14.67, 68.2, 76 s, +-1 s, 9568 pixels) it is: 1-2 m +58 (p90 73) -> +1 (6), 2-3 m +40 (78) -> -0 (7), 3-5 m +57 (134) -> -2 (8), 5-8 m +136 (486) -> -11 (20), 8-12 m +317 (1965) -> -13 (27), 12-20 m +544 -> -13 (42). The -11 to -13 % beyond the LiDAR's 5 m is the mono depth reading far ground too far, not the geometry (the next bullet).
+- **Gate "within +-10 % median at 2-8 m on both wobble halves": met** (+1 % low half, +2 % high half; before +7 / +7 over the run, +64 / +44 % at the review moments). **Gate "high-wobble half not worse than 1.5 x the low half": met** (p90 19 / 14 / 14 / 20 % at 1-2 / 2-3 / 3-5 / 5-8 m high vs 16 / 14 / 15 / 20 low).
+- **Lateral |error|** (median m at 2-3 / 3-5 / 5-8 m): left 0.24 / 0.19 / 0.38 -> 0.06 / 0.11 / 0.24, centre 0.05 / 0.04 / 0.07 -> 0.04 / 0.06 / 0.06, right 0.27 / 0.14 / 0.30 -> 0.06 / 0.08 / 0.18.
+- **Pitch against the LiDAR ground plane** (IMU - LiDAR, 4985 frames): accelerometer (v26.5.6) median -0.16 deg, p95 4.34; gravity vector median +0.30 deg, p95 3.29; with the clock offset median +0.25 deg, p95 2.88. **Mount offset:** the median is < 0.5 deg: `horizon.mobilePitchOffsetDeg` stays 0.
+- **Clock offset:** cross-correlating the gravity pitch with the LiDAR plane pitch, the MAD of the difference over the lag (s): -0.30 1.92 deg, -0.15 1.45, -0.10 1.11, -0.05 0.82, **-0.025 0.79**, 0 0.93, +0.05 1.36, +0.15 1.84. The minimum is at -0.025 s (same for the low- and high-wobble halves: 0.79 / 0.78), 25 ms = 2.5 IMU samples, under one video frame (33 ms): applied (`mobileTimeOffsetS` -0.025). The accelerometer pitch (0.5 s low-pass) has its minimum at +0.05 s with MAD 1.35.
+- **Roll A/B** (the same run, roll off -> on; forward error by third, 1-5 m): left -3 / -3 / -3 % -> +0 / +1 / +3, right +7 / +8 / +7 -> +0 / +1 / +2; p90 23 / 19 / 17 % -> 18 / 14 / 14 %. **Kept on for the phone** (`ego.mobileRollCorrect`). At 5-12 m the thirds are +7 / -3 % (the mono truth carries the picture's own tilt there), and the roll swings 7 deg within 0.3 s, which moves far ground near the horizon (a crosswalk 8 m away: 7.5 m without, 8.1 m with it at 14.67 s, 9.2 m at 14.17 s).
+- **Map wobble weight** (surfaces of a frame x `1 / (1 + (max(0, rate - free) / s)^2)`, pooled through-rays share / map self-agreement, tilt map of the shipped config): off 0.59 / 0.860; s 4, free 6 deg/s 0.51 / 0.66; s 8, free 6 0.54 / 0.72; s 4, free 10 0.54 / 0.72; s 6, free 5 0.53 / 0.68. The through share falls a little, but the map's agreement with its own frames falls from 0.86 to 0.66-0.73 (the weights shrink the vote mass the alignment and the confidence work on): **not kept** (`worldmap.wobbleDegPerS` 0). The cheap per-frame weight does not help; a fix would normalise the vote mass.
+- **World map: surfaces behind wall faces** (share of the rays from the user that meet a wall-face cell and then continue to surface cells within 3 m; 2 deg rays; the run's snapshots every 30th frame; at 14.67 / 25 / 68 / 76 s the counts are through / face rays):
+
+| | before | after | GoPro Chest-0004 0-240 s (`chest0004_review11`, same code) |
+|---|---|---|---|
+| 14.67 s | 105 / 162 | 65 / 155 | |
+| 25 s | 195 / 201 | 57 / 190 | |
+| 68 s | 34 / 34 | 97 / 109 | |
+| 76 s | 24 / 25 | 155 / 165 | |
+| pooled over the run | 4750 / 6641 = **0.715** | 4572 / 7730 = **0.59** | 890 / 2414 = **0.37** |
+| map self-agreement | 0.8577 | 0.8604 | |
+
+  **The gate "near zero, below the GoPro figure" is NOT met.** At 14.67 and 25 s it improves (65 vs 105, 57 vs 195), at 68 and 76 s the faces are seen more often now (109 vs 34 and 165 vs 25 face rays) and the surface cells beyond them stay (the crosswalk and the road beyond the wall at 76 s, see Known issues). `faceGroundContact` off changes the share by 0.003 (0.628 vs 0.631): it is not the cause.
+- **Speech audit** (`tools/speech_audit.py`, LiDAR labels; before = c1, after = the shipped config; the offline pass of 6 min):
+
+| | before | after |
+|---|---|---|
+| speech total / real / wrong / phantom / beside / unknown / surface | 117 / 60 / 1 / 2 / 3 / 12 / 39 | 138 / 73 / 2 / 3 / 10 / 9 / 41 |
+| beeps total / real / wrong / phantom / beside / unknown / surface | 199 / 160 / 2 / 2 / 1 / 4 / 30 | 211 / 170 / 4 / 3 / 1 / 3 / 30 |
+
+  **The gate "no real event lost" is NOT met as stated, and cannot be measured that way on this run:** 26 of the 60 real phrases and 32 of the 160 real beeps of c1 have no event about the same thing within 1 s in the new run (new wrong / phantom / beside: 7 phrases, 4 beeps), but the pass is chaotic: **switching every phone change off except the pitch sampling (the sample before the frame -> linear interpolation: at most 0.9 deg) already loses 14 phrases and 36 beeps** (and adds 1 and 1). With every switch off and the old sampling the new code reproduces c1 exactly (316 / 316 events and every frame's horizon, pitch and scale identical). The real count does not fall: phrases 60 -> 73, beeps 160 -> 170. What changes on purpose: the danger lane is now really +-0.6 m (it was about +-1.0 m on the phone, because `H k` shrank the camera height of the lane formula), so walls and poles 1-1.7 m to the side that beeped as "in the lane" at 1-2 steps no longer do (the audit's own lane tolerance is +0.7 m: it still calls most of them "real"); the beeps lost are mostly those: `building at 12:45 . 2 steps` and similar at 520-900 s. Per variant (all switches off except the named one; speech real / wrong / phantom / beside, beeps real / wrong / phantom): tilt off, absolute horizon only 84 / 1 / 2 / 7, 159 / 3 / 4; + tilt 85 / 2 / 2 / 7, 152 / 7 / 0; + tilt + roll 74 / 2 / 2 / 10, 170 / 4 / 3; + tilt + feature ground 86 / 2 / 2 / 7, 152 / 7 / 0; shipped (tilt + roll + feature ground) 73 / 2 / 3 / 10, 170 / 4 / 3.
+- **Review fixture, the user's annotations** (full-run offline pass, then the fixture replay; both cold windows differ by a phrase or two from the full run):
+  - 3.83 s pole beep, 9.17 s building beep, 10.17 s building beep, 28.67 s obstacle beep (all "correct" in the review) are all still there (clock / steps move by one quarter-hour or step); the 70.67 s crosswalk-in tone is identical, the 79.67 s crosswalk-out tone moves to 79.97 s.
+  - **14.67 s crosswalk:** v26.5.6 "at 11:45 in 11", stepsNow 14. Now the phrase is spoken at 14.17 s, "at 11:45 in 11", stepsNow 14; at 14.67 s the crosswalk's near edge is 8.1 m (12 steps of 0.67 m) instead of 9.1 m (13.6); without the roll correction 7.45 m (11 steps). **The user's 8 steps (8 +-1) is NOT reached.**
+  - **68.0 s crosswalk:** v26.5.6 "at 11:45 and 12:15 in 6", stepsNow 8. Now the nearest crosswalk reads 5.26 m (7.8 steps) vs 5.14 m (7.7): about 0 steps nearer. **The expected "3 steps nearer" is NOT reached.** The phrase now comes at 65.17 s ("at 12:15 in 11").
+  - **69.0 s pole at 3 steps:** the phrase moved to 67.5 s ("pole at 12 in 5"); still no beep (not in this version's scope).
+  - 76.67 s "crosswalk blocked at 12, continues 1" -> 78.0 s "crosswalk blocked at 12" (not in scope).
+- **Both reviewed numbers fit a counted step of 0.9 m.** The geometry puts the 14.67 s crosswalk at 7.2-8.1 m (8.1 / 0.9 = 9.0) and the 68.0 s one at 4.5-5.3 m (5.3 / 0.9 = 5.9); the run's step length is 0.67 m (GPS, 818 s of fixes; p10 0.44, p90 0.80; cadence 1.79 Hz, 1.2 m/s). The video (frames 14.67-22.5 s) shows the user passing the crosswalk's near edge 5-6 s later at 1.2 m/s, i.e. 6-7 m or 9-10 steps of 0.67 m. So the remaining gap to "8" and "5" is probably what a counted step is (0.9 m) rather than a distance error; to be asked.
+- **Tests:** unit suite **2527 passed, 7 skipped, 3 xfailed** (2484 before; new `tests/test_collision_v26507.py`, 18 tests: the absolute horizon incl. above the image, the pinhole `ground_pixel` round trip < 0.01 px at five horizons, the closed form, the gating, the lane, `Observer.ground_xy`, the wobble weight, the fixture); `tools/check.sh` (ruff, mypy --strict, eslint, `node --test`) green; E2E is Opus's. GoPro: `tests/test_collision_regression.py`, every fixture and the quick and full equivalence corpus (200 cases) all 0 drift; only the Lab API snapshot changed (`labapi.json.xz` re-captured: the new config keys, the three new open issues); the phone fixture is not an equivalence case (`tools/equivalence.py` skips fixtures with `sensorsExtras`: they need `tests/replay.py`). With every phone switch off (and the old pitch sampling) the iPhone run reproduces c1 exactly, 316 / 316 events.
+
+**Known / possible issues:**
+0. **Step counts decided (user, 2026-12-07):** "my count is an estimate, so lets keep yours". The measured step length (GPS, 0.67 m) stays and O46 is closed; the reviewed step numbers (8, 5) are not a target. The distances are the target, and they match the LiDAR.
+1. **The review's targets are missed** (14.67 s 8 +-1 steps: now 11-14; 68.0 s 3 steps nearer: now about 0; surfaces behind walls near zero: 0.59 against 0.37 on the GoPro; no real event lost: not decidable on this chaotic pass). The distances are right against the LiDAR to 2 % at 1-5 m; what is left is probably the step length (0.9 m counted vs 0.67 m measured) and, for the walls, the map's memory (below). Opus decides on the user's answer.
+2. **Surfaces behind wall faces (0.59):** the faces now meet the ground, so the remaining through-rays are cells the map kept from other frames or poses (the persistent map, `surfaceHiddenFactor` 0.3 cuts only 70 % of what a face hides), roads seen past the end of a wall, and at 76 s the crosswalk / road cells beyond the wall ("the wall's distance is missing", next version). The wobble weight lowers it to 0.51 but breaks the map's self-agreement.
+3. **Roll correction moves far ground near the horizon** (the 8 m crosswalk +-0.7 m with the roll's 7 deg swings); it is right at 1-5 m against the LiDAR (+-3 % each side) and unproven beyond it.
+4. **Far ground by geometry vs the mono depth:** features use the geometry (-11 to -13 % against the LiDAR-scaled mono at 5-20 m, where the mono depth reads far ground too far on this run); poles, people, cars and walls keep the depth.
+5. **The danger lane is narrower** (+-0.6 m really): walls 1-1.7 m beside the path no longer beep as "ahead"; if the user wants the old reach, `roles` / `geometry.laneHalfWidthM` is the lever, not the camera height.
+6. **A speech pass is chaotic at the near range:** a 5 ms change of the pitch sampling alone reshuffles 14 phrases and 36 beeps of 316 events (hysteresis, the gait scale k, the keyframe memory); compare passes by counts and by the audit, not by event identity. The gait scale k (0.5-1.0 on the phone) still scales the row-based closing speeds.
+7. **Not in this version** (user's review, next): the 69 s pole beep at 3 steps, 76.7 s "continues 1" and the wall's distance, "notify earlier" at 68 s.
+
+## v26.5.8 — review 2 on the phone: blockage phrases, silence for what can't hit you, pole beeps, map behind walls, phone input (plan [`plans/v26.5.8.md`](plans/v26.5.8.md); 2026-12-07; fixture `iphone0014_review2`; GoPro changes = the blockage wording only)
+Full worker write-ups: [W1](plans/v26.5.8-W1-results.md) (map), [W2](plans/v26.5.8-W2-results.md) (speech), [W3](plans/v26.5.8-W3-results.md) (detection). Workers W1-W3 Sonnet in parallel, no commits; Opus merged, gated and committed.
+
+**Input.** Review 2 of `Chest-left-iphone-0014` (Lab v26.5.7, run `e7680c2e2761` c1): 29 annotations (22 ✓, 2 ✗, 4 remove; the plan said five removes, the fixture has four) and a note on detection; saved as `iphone0014_review2` (windows 0-32 s and 55-110 s, LiDAR, sensors) before the bump. Step counts: the user's counts are estimates, the measured 0.67 m step stays (O46 closed, v26.5.7 docs).
+
+**Built**
+- **Blockage phrase** (W2, `worldmap/blocked.py`, `SpeechPolicy.blocked_text`, `blocked.templates` / `blockerLabels` / `walkwayBlockers`): the phrase names the blocker and its distance (steps at speaking time, not predicted) and the free direction: "wall blocking at 12 in 8, continues 11:15"; an obstacle standing on the walkway: "sidewalk blocked at 11:45 in 7, continues 12:45". The walkway is named only when the blockage stands on it (a crosswalk that ends before the wall is not "blocked"). **All rigs** (the user asked for the distance; GoPro too). Phone only (`blocked.mobile`): the free ray needs the near edge + `passDepthM` 1.5 m (was the far edge + 0.5 m; the phone's evidence is 4.5-6.5 m deep and the map's walkable run beyond 5 m is patchy, which is why the free direction vanished at 26.0 s) and waits up to `freeWaitS` 1 s for a free direction.
+- **Phone-only speech rules** (`"mobile"` gated): `speech.blockedDup` (an item within `sameSpotM` of a said blockage is not said again while it holds), `speech.silent` (a mover receding / not closing, no collision, outside lane + 0.7 m; a static obstacle-class context item beyond 1.5 m lateral), `speech.away.startMinMps` 0.5 ("started moving away" needs a trusted world-track speed), `roles.thinPole` (a tall thin static item ignores `along_path` and uses `minAreaM2` 0.03: the pole's area was 0.06-0.09 m² against the 0.08 blip limit and `along_path` flickered, so the role never held 2 frames), `speech.thinDefer` (no thin notice one frame before the same pole's danger phrase). Forced on for GoPro they would change 7 implicit ✓ of `chest0004_review11`, so they stay phone-only.
+- **Map behind walls** (W1, O47; `worldmap/observer.py` `hiddenBandM`, `map.py`): a phone reads the `worldmap.json` `tilt` block: occluders building + barrier wall, `surfaceHiddenFactor` 0, `hiddenThicknessM` 0, `hiddenBandM` 20 m: behind a face the frame sees, its own ground labels yield and the stored surface votes are cut; bearings the face does not span keep their ground (a road past a wall's end stays). `tools/worldmap_through.py` classifies the through-rays.
+- **Phone input** (W3): a recording with telemetry is downscaled with `INTER_AREA` (`lab/store/constants.MOBILE_RESAMPLE`, `inputSpec.resample`); GoPro keeps bilinear (bit-identical, `tests/test_mobile_resample.py`). Needs a new analysis run (~+0.5 min on 0014). Tools: `lidar_flat.py`, `domain_gap.py`, `spot_candidates.py`, `input_ab.py`.
+
+**Measured** (0014)
+- Review 2 gate (fixture replay): the four removes silent (21.5, 79.17, 91.84 + its 93.34 s repeat, 107.0 s); 26.0 s -> "sidewalk blocked at 11:45 in 7, continues 12:45"; 78.0 s -> "wall blocking at 12 in 8"; the pole said at 66.84 s and **beeping at 69.17 s** (review 1's 69 s too). Every matched ✓ of reviews 1-2 kept (26, 0 lost); step drift: pole 5 -> 6, 27.67 s building 5 -> 4.
+- `speech_audit` (offline pass): speech 152 -> 143 (real 87 -> 78; 6 of the 14 lost real phrases are the intended silences, the poles are now beeps or said at another time, the rest chaotic, O48; 0 new bad); beeps 221 -> 231 (real 177 -> 188, wrong 9 -> 8).
+- Map: through-ray share 0.59 -> **0.435** (gate 0.37 missed); 76 s 0.94 -> 0.26, 68 s 0.89 -> 0.39; self-agreement 0.860 -> 0.851; `ground_lidar_check` unchanged. Of the old through-rays 82 % were stored votes the frame did not hide ("barrier wall" was no occluder), 16 % ground seen past the face, 2 % what the 0.3 factor left.
+- Detection: LiDAR-flat ground with a ground class 92.9 % over the run (void 4.1 %): the gap is a few stretches, not general. The user's spot is almost certainly 60-66 s (a rubberised plaza labelled void ground). Input A/B, coverage / void on sample A (0-110 s) and B (330-480 s): bilinear .912/.048, .927/.065; **INTER_AREA .935/.030, .951/.041** (flicker -6 % / -2 %, curb unchanged); GoPro px/deg fails B (.876/.112); 1920x1088 .952/.018, .975/.017 (2x model time, curb +40 % fragments). Plaza void 0.54 -> 0.33 (1920: 0.12). The decode (full-range bt709) is already right.
+- Speech timing (O19): 24 utterances of the user's session (rate 1.25): browser start latency 0.024 s; 0.2 s / 2.8 w/s is 0.32 s fast (RMSE 0.58), best 0.05 / 2.1 (RMSE 0.45). Not applied (little spread of word counts; `maxAdvanceM` caps the effect).
+- GoPro: equivalence corpus (200 cases) differs only in the blockage phrases (123 event texts: " in N", wall / fence / crosswalk labels; same times) and the new config keys / issues in the Lab API snapshot; re-captured. Unit suite 2587 passed before the re-capture (4 failures: the corpus, and two frozen key lists that lacked W1's new key, fixed). After: unit 2591 passed; `check.sh` OK on the version's 31 files (the default file set, everything changed since v26.2, stops at old pyflakes leftovers in untouched tests); E2E 109/113 in the full run, the 4 failures (`test_classes_settings_persist_across_reload`, `test_body_settings_controls_persist_and_hint`, both `test_v2656_audit` badge tests) pass on a re-run alone: timing flakes under load, watch them. Lab run `e7680c2e2761` re-analysed with `resample: area`; c1: speech 125, beeps 241; at the reviewed moments: 21.5 / 91.8 / 107 s silent, 26.0 s "sidewalk blocked at 11:45 in 7, continues 1", 78.67 s "wall blocking at 12 in 9" (no obstacle phrase before it), pole said 66.84 s and beeping 69.17 s.
+
+**Known / possible issues**
+1. O47 left at 0.435: ~0.10 ground seen past a wall's end (kept), ~0.33 map memory from earlier poses outside the view; removing it needs map-side occlusion by persisted faces, an inference the facts-only rule forbids: user decision.
+2. O49: an obstacle phrase can come before the wall blockage it belongs to (78.0 s replay).
+3. The free direction flips side between frames on a patchy map (12:45 / 11:15 within a second).
+4. `speech.silent.movers` also silences a far-off mover outside the lane that is not closing (not only receding).
+5. O50: the plaza is still 0.33 void; fine-tuning on phone frames is the real fix. "Red area read as sidewalk" is not measured by LiDAR coverage: check on the new run.
+6. Wording questions for the user: one word "wall" for every solid blocker (today fence / guard rail / divider / barrier say their own); the blockage clock from the evidence centre ("12" where the user wrote "12:15"); predicted vs current steps for the blockage distance.
+
+## v26.5.8 follow-up — notes wiped on a version bump, the only collision run can be deleted (no version bump; plan [`plans/v26.5.8-followup-notes-delete.md`](plans/v26.5.8-followup-notes-delete.md), results [`…-results.md`](plans/v26.5.8-followup-notes-delete-results.md))
+- **User (2026-12-08):** "on this hkl, without bumping, 2 bugs: 1. notes are not deleted after version bump 2. i'm unable to delete collision".
+- **Causes:** the version wipe covered only `runs/` and `reviews/` (CONTRACTS listed the notes as kept); the only collision run of a run was protected (409, Delete disabled with the reason in a tooltip only), and every run has just `c1`.
+- **Built (W1 Sonnet):** the wipe removes `notes.json` / `notes.prev.json` (`notesRemoved` in the result and the log line); any finished collision run can be deleted, reviews still block it with a toast; a run with zero collisions answers 404 / `{"exists": false}` and the player fetches nothing (`hazards.js` no longer retries without a collision); a re-run after it takes the next id. Process: the notes are copied into the next plan's Input before a bump.
+- **Tests:** full unit suite; `check.sh` on the changed files 0 / 0; E2E on staging `-k collision_runs` 9 passed (new: delete the only collision run from the UI, the run stays playable, Re-run gives `c2`). Also registered `tools/model_ab.py` in `tests/test_tools_imports.py` (missing since it was added).
+
+## v26.5.8 follow-up (no bump): danger lane keeps its 4 m angle (plan [`plans/v26.5.8-followup-danger-cone.md`](plans/v26.5.8-followup-danger-cone.md), results [`…-results.md`](plans/v26.5.8-followup-danger-cone-results.md))
+- **User (2026-12-09):** "increase danger area to 11:30-12:30", refined to "only adjustment needed, without version bump, from 4 m same danger angle 11:45-12:15".
+- **Rule:** danger-lane half width at distance `d` = `laneHalfWidthM * max(1, d / dangerConeFromM)`, `geometry.dangerConeFromM` 4.0 (null / 0 = the old fixed lane). +-0.6 m up to 4 m, then +-8.5 deg (1.0 m at 6.7 m).
+- **Scope:** image lane mask, static map corridor of the face/edge judgment, drawn lane polygon. Unchanged: `beepLateralM`, `movingLaneHalfWidthM`, world tracks, `blocked_ahead`, movers, hold. One helper: `core.groundgeom.danger_half_m`.
+- **No bump:** `RnD/VERSION` and the config `version` fields untouched; old-version goldens are pinned to the fixed lane in `tests/conftest.py`; the equivalence corpus was re-captured.
+- **Known / possible issues:** (1) on iphone0014 the user-confirmed `crosswalk at 12 in 12` at 86.0 s is now said 1.7 s earlier (84.34 s, the wider far lane sees it sooner; Opus review: not lost, `test_collision_v26508` runs on the cone with a 2 s early window for it). Opus review fix: `lane_cover` is a share of the FIXED lane width (cover × half(d) / laneHalfWidthM), so `featureMinLaneCover` keeps its metres meaning and features are not diluted by the cone; (2) the user-marked "out of collision range" cases are only partly cleared: the 28.7 building phrase, the 81.7 beep and vegetation phrase and the 88.8 crosswalk phrase are gone, but the 28.7 / 88.8 beeps and `obstacle at 1:30 in 3` at 52.7 remain (they are not caused by the lane width); 135.2 / 180.2 are movers, out of scope; (3) the lane mask is exact for a level camera; on the tilted pinhole the distance of a row is approximated by the level formula (small error past 4 m); (4) the full effect on the speech / beep counts (speech 125 -> 140, beeps 241 -> 222) has not been reviewed by the user.
+
+## v26.5.8 follow-up (no bump): delete a reviewed collision run with its reviews
+
+**What.** The user tried to delete the obsolete c1 of run `e7680c2e2761` (after c3 "danger cone 4 m") and it stayed: the API refuses a collision run that reviews reference (409, 45 reviews) and the UI only showed a short toast. Now the refusal opens a second confirm naming the count ("c1 has 45 reviews ... delete them together with c1?"); yes calls `DELETE .../collisions/{cid}?withReviews=true`, which deletes those reviews (`reviews.delete_for_collision`) and then the run. Without the flag the 409 stays (nothing is lost by a single click).
+**Before:** review 3 (45 annotations on c1, unaddressed) saved as fixture `tests/fixtures/iphone0014_review3.{json,npz}` (windows 0-32, 50-92, 132-140, 177-188, 226-235; LiDAR), so v26.5.9 keeps its ground truth after the delete.
+**Tests:** `test_collision_runs.py::test_delete_with_reviews_when_asked`; `tools/check.sh` on the changed files OK.
+- **Known / possible issues:** deleting a reviewed run is irreversible in the Lab (the export no longer carries those reviews); the fixture is the record.
+
+## v26.5.9 — reviews 3 + 4 on the phone: far distances, merged people, mover direction, speech composition (plan [`plans/v26.5.9.md`](plans/v26.5.9.md); results W1 / W2 / W3 [`…-W1-results.md`](plans/v26.5.9-W1-results.md), [`…-W2-results.md`](plans/v26.5.9-W2-results.md), [`…-W3-results.md`](plans/v26.5.9-W3-results.md); 2026-12-10; fixtures `iphone0014_review3`, `iphone0014_review4`; GoPro: only the crosswalk fixed lane)
+
+**Why.** Review 3 (c1, 45 annotations) and review 4 (c3 after the danger cone, 26 annotations to 136 s), plus the user's check at 142.0 s: a jogger merged with two far walkers into one box said at 12.6 m (truth ~8.7-9 m). The user asked for a new version with an in-depth plan instead of another no-bump fix.
+
+**What** (rules in CONTRACTS §7.3k; everything phone-only except the crosswalk lane):
+- W1: ground-contact cross-check beyond 5 m (DA2 × LiDAR anchor reads ~1.37× long past the anchor's reach; median of 6085 replaced item-frames) and a raw-depth split of people / riders. 142.0 s: jogger alone, 12.64 → 8.47 m; walker 13.0 → 9.31 m.
+- W2: mover trust (robust slope + loom + jump), track re-link, one notification per object. 135.17 / 136.34 / 184.34 / 180.18 silent, 230.01 no "approaching".
+- W3: crosswalks on the fixed lane (84.34 silent), blockage taken over at 24.83 ("sidewalk blocked at 12:15 in 9"), same-wall dedupe (52.67 silent), no mid-sentence cut / merge (the pole after the crosswalk phrase), side-building beep (33.67).
+
+**Gate (Opus).** Review 4 fixture: 17 / 17 ✓ kept; review 3: 20 kept, 2 lost (below). Unit suite 2670 passed; equivalence corpus re-captured; GoPro: crosswalk-lane differences only (no ✓ lost, W3 results), every other rule gated `mobile`. Full-run audits per worker in the results files.
+
+**Known / possible issues**
+1. Review 3 ✓ 26.0 "sidewalk blocked …, continues 1" is now said at 24.83 without "continues": the map has no free ray yet at first sight (O52). "Continues 1" is right from 25.67 s.
+2. Review 3 ✓ 136.34 / 170.18 "cyclist moved away" are dropped (`away.neverWarned`, review 4 removes the same case; false brings 136.3 back).
+3. 88.84 "vehicle at 12:30" beep is STILL there on the Lab run (e7e456d28792 c2; W1 measured it silent on its full-run pass): a new track inheriting a closing then coasting on merged far cars (O55). Also new on the Lab run: 137.2 "cyclist at 11:45 in 7", probably the same passing cyclist (O54).
+4. 180.5 "person at 1:30 in 2" + beep remain for the review-3 person (the user accepts a beep; the phrase is an open question).
+5. Ground cross-check: 9 real phrases / 6 real beeps lost in the full-run A/B through track cascades, not attributable; truth beyond 9 m is thin (one track + the user's 142 s) (O51).
+6. `noCut` delays (≤ 1.5 s) or merges phrases in dense stretches; new beeps 70.3-71.2 s for the crosswalk cyclist / walker (re-link history), unreviewed (O53).
+7. E2E on CPU (steam-headless up): 112 passed, 2 failed then fixed and re-passed: the reviewed-delete test now expects the second confirm (21109cf behaviour), and the world-map marker test skips the first second (its pick moved to t 0.0, where a seek draws no frame).
+8. After the bump `tools/auto_analyse.sh` (cron, every 10 min) re-analysed all four recordings on the GPU at 00:50 although steam-headless was up, and 0014's camera side came back as `center` (was `left`): its collision was re-run as c2 with `left` and c1 deleted. Lab: 0014 `e7e456d28792` c2, 0018 / 0019 / 0021 c1.
+9. Lab run 0014 c2 against reviews 3 + 4: 24.8 blockage ✓, 33.0 soft building beep, 52.7 / 84.3 / 135.2 / 184.3 / 230.0 silent, the pole at 67.6 after the crosswalk phrase (65.7; not merged), 142.0 no phrase.
+
+## v26.5.10 — the user's answers A-L (plan [`plans/v26.5.10.md`](plans/v26.5.10.md); results [`…-W1-results.md`](plans/v26.5.10-W1-results.md); 2026-12-10)
+
+**Answers (user, 2026-12-10).** A: map memory behind walls looks cleaner, O47 closed. B: keep the specific blocker names (fence / guard rail / divider / barrier / obstacle blocking). C: blockage clock from the centre is OK. D: "when I type a hard value distance it might be wrong due to typo, my perception or similar… re-check your math and go with what you calculate". E: no retraining on iPhone frames yet. F: wait for the free direction. G: drop "moved away only after a warning" ("I will review and if needed it will pop up again"). H: dropped (comes back in a review if needed). I: one merged phrase. J: the no-cut wait is OK. K: thin items beside the path stay silent (O25 closed). L: GoPro-era O31 / O33 / O34 / O36 closed.
+
+**What** (phone only, `blocked.mobile`, `speech.noCut`):
+- D: the blockage number = the near edge of its evidence, advanced to the moment the number is spoken with the same predictive arithmetic as every other phrase (0014 78.7 s wall: "in 8" → "in 5"; LiDAR at that moment ~4 steps; the shared 1.5 m advance cap costs about one step).
+- F: a blockage whose phrase takes its blocker is said 1.0 s after first sight with that moment's free direction (0014: one phrase at 25.83 "sidewalk blocked at 12 in 4, continues 1:15"; the first free ray at 25.5 s was the lone wrong-side one).
+- G: `speech.away.neverWarned` false.
+- I: a danger due while a feature phrase is spoken joins that phrase (0014 65.67 "crosswalk at 11:45 and 12:30 in 10, pole at 12 in 6"). **Device port:** the pole's words come after the moment it was due, so the app must append to the utterance being spoken (the Lab writes the merged text at the feature's time).
+
+**Gate.** Review 4: 17 / 17 ✓; review 3: 26.0 back; GoPro fixtures 0 changed events; `speech_audit` 0014: no new wrong / phantom / beside, 4 speech "lost" = merged.
+
+**Known / possible issues**
+1. G has no audible effect on 0014: the v26.5.9 trust / re-link rules silence the passing cyclist before the away gate (136.34 / 170.18 stay silent) — left for the next review as the user asked.
+2. The 28.5 s "building at 1 in 4" ✓ (reviews 2 / 3) is lost: F's 1 s wait shifts the 2.5 s global gap onto a danger beep.
+3. F says "continues 1:15" where the user said 1 (one quarter).
+4. Walls first seen at 1-2 m now say "in 1 step" in places (predicted advance).
+5. Review 2's 67.5 pole phrase is now inside the crosswalk phrase (the user's answer I).
+
+## v26.5.11 — review 5: approaching movers from 20 steps, receding silence, warned cuts; Refined checkbox moved (plan [`plans/v26.5.11.md`](plans/v26.5.11.md); results [`…-W1-results.md`](plans/v26.5.11-W1-results.md); 2026-12-17)
+
+**Input.** Review 5 on 0014 (Lab v26.5.10, run e7e456d28792 c1; 44 annotations to 239.5 s: 41 ✓ incl. auto, 2 ✗, 1 remove; fixture `iphone0014_review5`, windows 0-32 / 50-97 / 130-146 / 225-241 s) + the Notes of 2026-12-17 (items 1-4). Items 3 (calibration) and 4 (surfaces from traffic) are v26.5.12 / v26.5.13.
+
+**Answers (user, 2026-12-17).** 20 steps for approaching movers only (standing / crossing far / receding keep 10); silence any mover moving away, wherever it came from; gender Male / Female / Not set (v26.5.12); traffic-inferred surfaces override unsure segmentation only (v26.5.13). GPU work runs alongside gaming ("How we work").
+
+**Analysis.** 137.2 cyclist: receding from first sight at 3 m, spoken through the people branch ("whatever their direction"). 239 person: the same person seen from ~234.5 s at ~18 m through image tracks that churn every 0.5-1 s in a crowd, contact-row distance jumping ±4 m, closing unmeasured until 238.35 s; first phrase 238.51 "in 6", beeps 4→2, then "cutting in front" with no check of the earlier warning.
+
+**What** (phone only: `motion.robust`, `tracking.relink`, `speech.away.warnedGate` "mobile"):
+- Robust approach (`motion/approach.py` `RobustMover`): Theil-Sen closing over 1.5 s of a track's samples (fragments inherit them; jumps are outliers, not resets), looming cross-check, 3 keyframes. `person` re-links (`aliveM` 0.6 m).
+- Approaching persons are a danger up to `roles.approachDangerSteps` 20 when the predicted lateral at the meeting is within `roles.approachLateralM` 1.8 m (2.75 brought back review 3's 180.18 ✗); the step test and the spoken number use the fitted distance (`robust_m`), predicted to the moment it is spoken. 239 person: one phrase at 235.68 "person at 12:30 in 16" (was 238.51 "in 6").
+- Receding (person / rider, closing ≤ −max(0.3, σ) for 0.8 s): no phrase, no beeps; re-armed when the closing turns positive (turned back / stopped in the path). 137.2 silent; O54 closed.
+- `motion.cut.warnedS` 6: no "cutting in front" for an object (incl. re-linked fragments) warned within 6 s. 239.51 gone.
+- Lab: the "Refined" checkbox sits in its own bar below the world-map info / status lines, out of text selection (Notes item 1).
+- `tools/check.sh` diffs against the upstream branch (the v26.2 base is gone and main is a squash).
+
+**Gate.** Equivalence corpus: 0 drift in 199 pipeline cases (GoPro unchanged), re-captured for the new keys. Review 5: 30 / 31 replayable ✓ (238.51 replaced by the earlier phrase); review 4 17 / 17; reviews 1-3 unchanged. `speech_audit` 0014: speech 113 → 124 (real 63 → 70, beside 2 → 7, wrong 2 → 2 with one new), beeps 259 → 261; mover phrases in 222-239 s: 1 → 1.
+
+**Known / possible issues**
+1. 142 s: the person the user pointed at (2853, 13.9 m) is never measured approaching (distance 14 ↔ 27 m); 142.01 "person approaching at 12:15 in 10" is for the persons just behind him (O59).
+2. Early approach phrases the audit calls "beside" (5) and one wrong (161.2) (O56).
+3. A false "recede" on a noisy far person silences it while it lasts (140.01 s, O57).
+4. The 144.0 soft obstacle beep (review 5 ✓) is lost inside the 142.01 phrase (O58).
+
+**Process lesson (bump).** The VERSION wipe does not reload the engine (imported once at Lab start, see the v26.4.8 "Lab gotcha"): the cron re-analysis right after this bump produced c1 with the v26.5.10 pipeline. Fixed by a Lab restart, collision re-runs (c2, label "v26.5.11") and deleting the stale c1. From now on the gate restarts `rnd-lab-1` right after the bump, before the cron re-analyses.
+
+## v26.5.12 — simple calibration: height, gender, step size (plan [`plans/v26.5.12.md`](plans/v26.5.12.md); results [`…-W1-results.md`](plans/v26.5.12-W1-results.md); research [`research/body-ratios.md`](research/body-ratios.md); 2026-12-18)
+
+**Input.** Notes item 3 (2026-12-17): only easy calibration inputs (height, step length short / medium / long, gender), ratios from averaged anthropometry. Answer: gender Male / Female / Not set.
+
+**What.**
+- The user answers height, gender and step size; camera height and the step prior derive from ratios per `body.sex` (ANSUR II): chest male 0.728 / female 0.712 / unset 0.72 (mobile prior 0.79 / 0.799 / 0.781); step ratio 0.415 / 0.413 / 0.415 (Hoeger 2008; sex not significant once height is known, so the step answer does the work). `body.stepSize` ×0.90 / 1.00 / 1.11 (this user's GPS steps were 0.91× (0014, phone) and 1.11-1.16× (GoPro) the prior; O18).
+- Not set + medium = the v26.5.11 constants: 0 drift (0014 offline pass = Lab c2: 913 events, same phrases, GPS step 0.67 m).
+- A GPS-measured step still replaces the prior; typed camera height / step length leave the form (hidden API overrides).
+- `hand` is a camera location (0.65·H: a phone held out to walk with sits just above elbow height, ≈ 0.63·H). Judgement, no measurement.
+- `reference.json gait.stepPerHeight` removed: the gait check uses the run's own step prior.
+- Recording header `mount.sex` / `mount.stepSize` (iOS + Android spec); Lab default height 1.78 m (iOS still 1.70: the Xcode prompt asks the user).
+
+**Gate.** Equivalence re-captured for the new keys (worker: 0 value drift, 416 key-only violations). Unit suite + E2E after the bump.
+
+**Known / possible issues**
+1. `hand` 0.65 is not measured; first hand-held recording should check it against LiDAR.
+2. A stored typed `cameraHeightM` / `stepLengthM` can only be cleared through the API (`PUT null`).
+3. The Android spec describes the fields; Android code is not in this repo.
+
+**Process lesson (E2E settings).** A full E2E run left 0014's stored side on `center` (a test restored a value read after another test changed it): an offline pass then differed from the Lab's c2. The E2E session now snapshots both test recordings' settings and puts them back at the end (`tests/e2e/conftest.py`).
+
+## v26.5.13 — surfaces from observed traffic (plan [`plans/v26.5.13.md`](plans/v26.5.13.md); results [`…-W1-results.md`](plans/v26.5.13-W1-results.md); 2026-12-18)
+
+**Input.** Notes item 4 (2026-12-17): a continuous lane used only by people (+ bikes) is a sidewalk, even if detection is unsure; mostly bikes = bike lane; mostly cars = road; "be smart". Answer: the inferred surface overrides unsure segmentation only.
+
+**What.** A traffic layer in the world map (phone only) deposits moving world tracks; continuous, well-observed strips imply sidewalk / bike lane / road and replace unsure surface cells (rules in CONTRACTS §7.3n). Track places come from the map pose (the world-memory frame drifts tens of metres offline); no `trusted` requirement (crowded-street tracks rarely are). Lab "Traffic" layer + cell readout.
+
+**Safety guard (Opus gate).** W1 turned ~22k road-led cells on 0014 into sidewalk (people crossing). For a blind user calling a road a sidewalk is the dangerous error, so a road-group cell is never turned walkable (`keepGroup` "road"); an inferred road may still settle it.
+
+**Gate.** Equivalence 0 drift in 199 pipeline cases (re-captured for the new config key). W1: traffic off vs on gave identical event lists on 0019 (67) and 0014 (913): the change is on the map (0014: 467 / 5444 frames, mostly void / unknown → sidewalk), not in speech yet.
+
+**Known / possible issues**
+1. O50 (0014 60-66 s plaza = void) is not fixed: almost no traffic is observed in the first minute.
+2. The road strips on 0014 (433-714 s) are unverified against the video.
+3. The spoken-surface path never fired on these runs (no unit test).
+4. Offline map pass of 0014 135 s → ~195 s; online inference ~75 ms per second of video.
+
+**Process lesson (E2E vs the cron, 2026-12-18).** E2E started right after the bump ran against the cron's re-analysis: 11 tests timed out waiting behind the queue (all pass on an idle Lab: 114 / 114), and one timed-out test left its 576p 0014 run, so the cron skipped 0014. Run E2E after the cron re-analysis finishes; the resolution test now removes every new run in its `finally`.
+
+## v26.5.14 — calibration = height only: gender dropped by A/B, step size dropped; phone default height from the user's country (plan [`plans/v26.5.14.md`](plans/v26.5.14.md); results [`…-W1-results.md`](plans/v26.5.14-W1-results.md); 2026-12-18)
+
+**Input (user).** A/B: A = gender "not set", B = "male", both WITHOUT LiDAR, scored by deviation from the truth = our default collision run (LiDAR on: anchor + near fusion + LiDAR camera height); drop the selector if B doesn't improve or the difference is statistically zero. The iPhone defaults the height to the average of the user's location.
+
+**A/B** (`tools/ab/gender_ab.py`, 4 phone recordings, 3465 paired objects): mean deviation B − A +0.12 / +0.13 / +0.17 / −0.02 m (0014 / 0018 / 0019 / 0021), every bootstrap 95 % CI contains 0; camera-height prior further from LiDAR on all 4 (B 1.422 vs A 1.406 vs LiDAR 1.31-1.41 m); phrases matching the truth never more with B (0018: 9 vs 5). **Verdict: no improvement → gender dropped** (config, engine, Lab form, header field). Ratios = the former "not set" values: 0 drift.
+
+**Step size dropped (user, 2026-12-18).** "Drop the step size 3 options, simple calculated from height": step prior = 0.415 x height (the former Medium, 0 drift); a GPS-measured step still replaces it.
+
+**Default height.** `common/config/stature.json`: NCD-RisC (eLife 2016) mean height at 18 of the 1996 cohort, 200 countries, one value per country = mean of men and women (gender is not asked); `world` 1.654 m (unweighted country mean) when the device has no region. The Lab default stays 1.78 m (the one user).
+
+**Gate.** Unit 2725 passed; equivalence re-captured (key changes only; 0014 offline = Lab c1: 913 events, identical); E2E 111 / 114 in the full run, the 3 failures pass alone (O63, an order dependency seen in v26.5.11 too).
+
+**Side finding.** Without LiDAR the phone's object distances deviate 2.9-5.5 m mean (median 0.7-3.6 m) from the LiDAR run: the no-LiDAR path, not the calibration, dominates the error (O62).
+
+## v26.5.15 — sensor-loss harness + Note 1 form (master plan [`plans/v26.5-sensor-loss.md`](plans/v26.5-sensor-loss.md); results [`plans/v26.5.15-results.md`](plans/v26.5.15-results.md); 2026-12-19)
+
+**Input (user, 2026-12-18).** "Calibrate ratios and rules for collisions without LiDAR, GPS and/or IMU by adjusting correction deltas or formulas on the current default … multiple approaches, drop the ones that fail, multi-version." Answers: all 7 combinations; score = paired per-object distance deviation from the truth (default c1 run, LiDAR + GPS + IMU) with a bootstrap CI + speech/beep guard; phones only (0014 / 0018 / 0019 / 0021), GoPro 0 drift. Note 1: "every element calculated through ratio or retrieved from recording should be removed from collision form" → only height, camera side and camera location are user inputs.
+
+**What.**
+1. `ego.simulate.drop` (`lidar` / `gps` / `imu`): `lab.stages.collision.mask_sensors` drops the key groups from a copy of the recording's sensors (never the `sensors_for` cache); `lidar` = `depth.lidar.mode: off`. Recorded as `simulate` in the hazards settings / collision doc.
+2. Engine: a phone without IMU arrays stays a phone (`s.mobile` no longer needs the IMU series); the absolute horizon, roll and the foe / GPS walking frame need the series and fall back to the image / flow paths. Full-sensor and GoPro runs: 0 drift (equivalence 199 cases).
+3. `tools/ab/sensor_ab.py`: the case runner + scorer (paired deviation, bias bins, CI, clock, camera height, step, speech / beep match within 0.7 s, audit; LORO helper for fits).
+4. Lab form (Note 1): HFOV, Lens and Mount left Collision settings (header / lens K, else defaults; API unchanged; the form sends the stored values); the resolved lens / HFOV join the read-only derived line. Method switches stay.
+
+**Baseline (uncorrected; pooled mean deviation m, truth speech 203 / beeps 404 matched):** L 4.39 (47 / 233), G 3.54 (74 / 301), I 5.70 (3 / 168), LG 4.10 (41 / 240), LI 6.59 (3 / 157); GI = I and LGI = LI exactly (without the IMU nothing reads the GPS). Without LiDAR the bias is a compression: +2…+3.4 m at 0-10 m, −2.1 m at 10-20 m; camera-height prior 1.41 m vs LiDAR 1.31-1.41. Without GPS the step prior is 0.74 m vs GPS 0.67-0.73.
+
+**Known / possible issues**
+1. Pairing by (frame, track id) breaks without the IMU (5-199 pairs per recording): the I / LI numbers come from a small subset; v26.5.17 pairs by class + bearing / overlap before judging IMU corrections.
+2. Without the IMU the flow heading deviates 30-90° from the gyro heading: heading deviation is not a usable metric for those cases.
+3. Dropping GPS alone moves distances 3.5 m mean (median 1.1): the GPS reaches distances through the speed scale / step / map source; v26.5.17 explains it.
+4. Without the IMU the GPS is unused (step-from-GPS needs the IMU cadence; the image cadence could feed it — candidate for v26.5.17).
+
+**Gate.** Unit 2741 passed; equivalence 0 value drift (199 cases; labapi re-captured for the new key); E2E 114 / 114.
+
+**Process lesson (workers vs the live Lab, 2026-12-19).** v26.5.16 workers edited the engine while the cron re-analysed after the bump: the Lab half-loaded working-tree code (`mobile_height_prior` signature) and all 4 c1 passes failed. Opus restarted the Lab and recreated the truth as **c2** (identical: 0014 L variant 4.41 m on 3824 objects as before). Engine workers start after the cron re-analysis, and every save keeps the engine importable.
+
+## v26.5.16 — −LiDAR calibration: five approaches, all dropped (plan [`plans/v26.5.16.md`](plans/v26.5.16.md); results [`…-W1-results.md`](plans/v26.5.16-W1-results.md), [`…-W2-results.md`](plans/v26.5.16-W2-results.md); 2026-12-19)
+
+**Input.** Master plan [`plans/v26.5-sensor-loss.md`](plans/v26.5-sensor-loss.md), case L (phone without LiDAR). Bar = the v26.5.15 uncorrected L variant (pooled 4.39 m; speech match 47 / 203, beeps 233 / 404, audit wrong speech 5, wrong beeps 63). Truth = c2 (= the old c1, identical).
+
+**Ship rule.** Leave-one-recording-out (fit on 3, score the 4th, 4 folds), pooled bootstrap 95 % CI of (corrected − uncorrected) entirely < 0, and the guard: speech / beep match vs the truth not lower, audit wrong not higher.
+
+| approach | keys (dormant, default off) | LORO Δ mean dev [95 % CI] | guard | verdict |
+|---|---|---|---|---|
+| A1 distance curve (by mono distance) | `depth.mobile.noLidar.curve` | −0.09 [−0.18, +0.00] (4 knots) | speech 37, wrong beeps 89 | dropped (CI, guard) |
+| A2 planeTrack / objectFactorNoLidar refit | (existing keys) | +0.04 [−0.06, +0.14] | — | dropped (no gain; surface flat, default within noise) |
+| A3 camera-height scale (LiDAR-fitted) | `calibration.noLidar.{heightScale, heightOffsetM}` | −0.12 [−0.33, +0.08] | — | dropped (CI; non-monotonic) |
+| A4 near ground blend (`w50r`: 2.5-8 m, ratio 1.10, weight 0.5) | `distance.groundCheck.noLidar.*` | **−0.12 [−0.19, −0.04]** | wrong speech 5 → 8 | dropped (guard) |
+| A5 warning margin 0.15 (`widen_roles`) | `calibration.noLidar.stepMargin` | timing cost −0.21 [−0.36, −0.05] (fewer missed warnings) | speech 47 → 40, wrong beeps 64, extra warnings +20 % | dropped (guard) |
+
+**Finding.** The v26.5.15 "compression" (near too far, far too near, binned by the truth distance) is mostly regression to the mean of a noisy estimate, not a bias: conditioned on the variant's own distance, near objects read too NEAR, so any distance-conditioned correction trades bands against each other. The no-LiDAR error is variance (scatter), which a calibration of ratios / formulas cannot remove; A4 and A5 are the only real gains and both cost speech.
+
+**Open with the user.** A4 `w50r` (−0.12 m, +3 wrong phrases of ~197) and A5 margin 0.15 (fewer missed warnings, −7 matching phrases) can be switched on if the guard is relaxed for them.
+
+**Decided by the user (2026-12-21).** A4 `w50r` is **closed**: no re-check, not even with the new depth model. A5 margin 0.15 is **deferred to HKM26.1 D5**: it stays off and is re-scored once on 0021, with the new no-LiDAR depth model, under the same ship rule and guard. If it passes it goes back to the user with numbers; otherwise it is closed. Reason: A5 patches the symptom (bad no-LiDAR distances) that the new depth model targets at its cause.
+
+**Tools.** `tools/ab/fit_nolidar_curve.py`, `grid_nolidar.py`, `grid_loro.py`, `warn_loro.py`, `warn_timing.py`, `guard.py`; `sensor_ab.py --truth <cid>` (default: the latest done collision). Warning pairing is by label + first-warning time within 4 s (event track ids drift between passes: 9 / 187 shared on 0014).
+
+**Gate.** Unit 2751 passed; E2E 114 / 114; equivalence 0 drift (200 cases; labapi re-captured for the new keys); `test_lidar_run` helper drops the now-explicit `objectFactorNoLidar` when a test sets `objectFactor` (shipped value unchanged 0.75).
+
+## v26.5.17 — −GPS and −IMU calibration: six approaches, all dropped (plan [`plans/v26.5.17.md`](plans/v26.5.17.md); results [`…-W1-results.md`](plans/v26.5.17-W1-results.md), [`…-W2-results.md`](plans/v26.5.17-W2-results.md); 2026-12-19)
+
+**Input.** Master plan [`plans/v26.5-sensor-loss.md`](plans/v26.5-sensor-loss.md), cases G (phone without GPS), I (without IMU), LG / LI. Truth = c1 of 0014 / 0018 / 0019 / 0021 (re-created after the v26.5.16 bump). Same ship rule as v26.5.16 (LORO 4 folds, pooled CI < 0, guard not worse).
+
+**Harness.** `sensor_ab.py --pair geom`: without the IMU the track ids diverge, so objects are paired per frame by class + bearing (8°) + box overlap, greedy one-to-one, distance not in the cost. I goes from 290 pairs (5.70 m, v26.5.15, unreliable) to 65,002 pairs: **I = 1.72 m mean** (median 0.18), LI 2.00 m. Case `N` (nothing dropped) = determinism floor: exactly 0.00 m on 130,649 pairs, 203 / 203 speech, 404 / 404 beeps. `tools/ab/compare.py` (one table: paired dev + CI, clock, warning timing, guard), `gps_attr.py`, `nogps_loro.py`.
+
+**Attribution (G).** The whole no-GPS drift is the step length: typing the GPS-measured step back in reproduces c1 bit-exactly on all 4 recordings; speed scale, walking frame, map pose and GPS course contribute zero. The response to the step is chaotic: a 0.5 % step error already costs 1.7-3.4 m of paired deviation (track re-pairing), so a generic ratio wins only where it lands within ~0.2 % of a walker's own step.
+
+| approach | keys (dormant) | LORO Δ mean dev [95 % CI] | guard | verdict |
+|---|---|---|---|---|
+| G-a no-GPS step ratio (0.408 vs prior 0.415) | `calibration.noGps.stepRatio` | −0.64 [−0.70, −0.56] (G); LG −0.01 [−0.07, +0.05] | G wrong speech 0 → 2, wrong beeps 7 → 10; LG speech 41 → 30 | dropped (guard; gain is landing luck, 0019 worse) |
+| G-b cadence-dependent step | `noGps.{cadenceSlope, cadenceRefHz}` | +0.15 [+0.08, +0.22] | — | dropped (worse) |
+| I-a GPS step from the image cadence | `noImu.gpsStep` | +0.002 [−0.003, +0.007] | speech 3 → 2 | dropped (image cadence ≠ stride cadence: 0014 step 0.54 vs GPS 0.67) |
+| I-b image-horizon smoothing | `noImu.{horizonEma, horizonMaxStep}` | +0.07 [+0.05, +0.08] | — | dropped (worse) |
+| I-c flow-heading gain / low-pass | `noImu.{flowHeadingGain, flowHeadingTauS}` | +0.006 [+0.001, +0.011] | warnings 0.2-0.4 s later | dropped |
+| I-d image stationary thresholds | `noImu.stationary.*` | +0.0002 [−0.0002, +0.0009] | — | dropped (no effect) |
+
+**Finding.** On a phone the step length is the dominant lever for both G and I (prior 0.415 × height = 0.74 m vs measured 0.67-0.73 m, 8 % across walkers); no prior ratio, cadence model or image-side filter recovers it. A real −GPS / −IMU gain needs a metric step from another source (e.g. an audio / motion cadence plus a speed source), not a calibration ratio. The flow heading (30-90° off the gyro) hardly reaches distances.
+
+**Process lessons.** A parallel E2E changed 0014's stored settings during a W1 pass (pass discarded; `gps_attr.run_checked` / `nogps_loro` now compare the variant's settings with the truth's and re-run on a mismatch). `grid_loro` overrides must name leaf values (a section name gives 422). A power outage (2026-12-19 06:50) killed W2 mid-grid; resumed from the kept summaries.
+
+**Gate.** Unit 2766 passed; equivalence 0 value drift (200 cases; labapi re-captured for the new `calibration.noGps` / `noImu` keys). Note: `equivalence.py capture --only` rewrites `manifest.json` with only the selected cases; the labapi entry was merged back by hand (README updated). After the bump + cron re-analysis (4 × c1 done): E2E 111 / 114 in the full run; the 3 failures (`test_body_settings_controls_persist_and_hint`, `test_audit_badges_and_the_suspect_filter`, `test_audit_badge_says_when_there_is_no_lidar`) pass alone (O63); the body-settings test also failed once in 3 alone runs (`#bodyHint` wait timing), so O63 now covers a plain flake too. 0014 settings intact (side left).
+
+**Effect on v26.5.18.** Nothing shipped in v26.5.16-17, so there is nothing to stack: v26.5.18 becomes the final 7-case table plus the open A4 / A5 decision ([`plans/v26.5.18.md`](plans/v26.5.18.md)).
+
+## v26.5.18 — final sensor-loss table; no correction shipped (plan [`plans/v26.5.18.md`](plans/v26.5.18.md); results [`plans/v26.5.18-W1-results.md`](plans/v26.5.18-W1-results.md); 2026-12-19)
+
+**Input.** Master plan `plans/v26.5-sensor-loss.md`; v26.5.16-17 shipped nothing, so there was nothing to stack. Final table of all 7 cases (+ the determinism floor N) on the v26.5.17 code, truth = c1, `sensor_ab.py --pair geom`.
+
+| case | n | mean / median dev m | clock hrs | speech | beeps | audit wrong sp / bp | warnings missed or re-timed (of 297) |
+|---|---|---|---|---|---|---|---|
+| N | 130649 | 0.00 / 0.00 | 0 | 203/203 | 404/404 | 3 / 8 | 0 |
+| L | 125772 | 0.70 / 0.40 | 0.01 | 47/203 | 233/404 | 5 / 63 | 85 |
+| G | 128765 | 0.07 / 0.00 | 0.00 | 74/203 | 301/404 | 0 / 7 | 41 |
+| I | 65002 | 1.72 / 0.18 | 0.05 | 3/203 | 168/404 | 4 / 3 | 161 |
+| LG | 125677 | 0.70 / 0.40 | 0.01 | 41/203 | 240/404 | 4 / 63 | 82 |
+| LI | 64812 | 2.00 / 0.68 | 0.05 | 3/203 | 157/404 | 7 / 34 | 163 |
+| GI | = I | | | | | | |
+| LGI | = LI | | | | | | |
+
+Old v26.5.15 track-id pairing, same passes: L 4.39 / 2.13 (n 7553), G 3.54 / 1.07 (28163), I 5.70 / 3.26 (290), LG 4.10 / 1.92 (7558), LI 6.59 / 5.14 (254). **Finding.** The track-id numbers measured the surviving tracks only; with geometric pairing the distance error is small (0.07-2.0 m) and the sensor loss shows in the events (speech recurrence 1-36 %, 29-55 % of warnings re-timed or lost for L / I). The step length is the one metric lever (G, I). **Open:** A4 `w50r` and A5 margin 0.15 stay off (guard; user decision pending). Their v26.5.16 numbers (A4 −0.12 m, +3 wrong phrases) were measured with track-id pairing; re-score with `--pair geom` before switching either on. The 3 new A4 wrong phrases (0014 429.5 s vehicle "in 2" vs LiDAR 4.8 m; 0014 664.3 s person "in 7" vs 2.1 m; 0021 217.5 s building "in 5" vs 6.7 m) were listed for the user on 2026-12-19; next research lead = a metric step source without GPS / IMU.
+
+**Correction to v26.5.15-17.** The headline distance numbers of those entries (L 4.39 m, G 3.54 m, I 5.70 m) came from track-id pairing and measure the surviving tracks, not the distances; with geometric pairing L is 0.70 m, G 0.07 m, I 1.72 m. Their verdicts stand (every approach also failed the guard or gained nothing on the event columns); the v26.5.17 G attribution (the step length is the only driver) stands, its 3.5 m magnitude does not. CONTRACTS now holds the current table (sensor loss: expected error floor).
+
+**Gate.** Docs only (no code since v26.5.17: unit / equivalence unchanged). After the bump + cron re-analysis (4 × c1): E2E 111 / 114, the same 3 O63 tests, all 3 pass alone; 0014 settings intact (side left). **The sensor-loss series v26.5.15-18 is closed.**
+
+**A4 / A5 re-score with geometric pairing (v26.5.18 follow-up, 2026-12-19, user request; [`plans/v26.5.18-A4A5-rescore.md`](plans/v26.5.18-A4A5-rescore.md)).** A4 `w50r`: L distance diff **+0.011 [+0.009, +0.013]** (was −0.12 m under track pairing: a pairing artefact), LG +0.010, LI −0.008 [−0.013, −0.004] (0021 +0.144); wrong speech L 5 → 8, LG 4 → 6; warning timing not significant. Fails the primary metric and the guard. A5 margin 0.15: L warning-timing cost −0.207 [−0.359, −0.048] (misses 85 → 74, extras 85 → 101), LI −0.026 (CI contains 0); speech match 47 → 40, wrong beeps 63 → 64; identical to v26.5.16. Fails the guard. **Both stay off.** A5 remains the only real gain (fewer missed warnings for more chatter); it is a user preference switch (`calibration.noLidar.stepMargin` 0.15), not a calibration win. Observation: at 0014 664 s the full-sensor run itself says "person … in 7" for a person LiDAR puts at 2.1 m (stale phrase timing, also in the truth).
+
+## v26.5.19 — HKM26.1 phone depth in the Lab, no-LiDAR A/B on 0021: no hkm variant ships, the default stays DA2 (plan [`plans/v26.5.19.md`](plans/v26.5.19.md); results [`plans/v26.5.19-results.md`](plans/v26.5.19-results.md); HKM26.1 D5; 2026-12-21)
+
+**Input.** User pick "phone" (HKM26.1.6 depth student). W1 added `hkm-depth` (anchor none) and `hkm-depth-plane` (anchor plane) to the engine and the Lab (6e352c3, bump fbe427c). W2: all 4 recordings analysed a second and third time (same settings, `depth` changed), `sensor_ab.py --runs` + `compare.py --recs` / missed-late counts, truth = c1 of the default DA2 runs, geometric pairing, paired bootstrap CIs, same guard as v26.5.16-18.
+
+**Finding 1 (map quality).** Raw hkm depth vs the iPhone LiDAR on 0021: median relative error 0.04-0.06 at 1-8 m with no scaling (DA2 raw 1.5; DA2 after the LiDAR scale 0.07), 10 ms per frame vs 70 ms.
+
+**Finding 2 (a bug-like limit, documented, not changed).** `hkm-depth-plane` without LiDAR goes through the v26.5.4 `planeTrack` mode, tuned for DA2 (gamma 3.5, gain 0.96, hRefUnits 2.46). On the metric hkm map the fitted height is 1.37 instead of ~2.85, so the scale is 4.1 instead of ~1.0 and L distances are 11 m off. With `distance.planeTrack.gamma = 1`, `gain = 1` (collision overrides, "hkp1") the scale is ~1.03. No default changed; with LiDAR (N) there is no difference.
+
+| 0021 case | variant | mean / median dev m | diff vs DA2 [CI] | warning-cost diff [CI] | missed / 49 | speech / beeps match (of 32 / 67) | audit wrong sp / bp |
+|---|---|---|---|---|---|---|---|
+| L | DA2 | 0.70 / 0.42 | | | 18 | 3 / 32 | 0 / 4 |
+| L | hkm-depth | 2.10 / 0.65 | +1.41 [+1.36, +1.47] | +0.03 [-0.71, +0.78] | 17 | 1 / 41 | 0 / 2 |
+| L | hkm-depth-plane | 11.07 / 1.30 | +10.47 [+10.18, +10.74] | +0.97 [+0.13, +1.76] | 27 | 5 / 31 | 1 / 3 |
+| L | hkm-depth-plane + planeTrack 1 / 1 | 1.50 / 0.64 | +0.80 [+0.76, +0.83] | -0.35 [-1.07, +0.33] | 14 | 3 / 40 | 0 / 0 |
+| LGI (= LI) | DA2 | 2.92 / 1.23 | | | 28 | 0 / 26 | 1 / 5 |
+| LGI | hkm-depth | 2.80 / 1.18 | -0.11 [-0.16, -0.06] | +0.38 [+0.06, +0.76] | 32 | 0 / 21 | 0 / 2 |
+| LGI | hkm-depth-plane | 5.56 / 4.37 | +2.65 [+2.55, +2.74] | +1.22 [+0.68, +1.75] | 42 | 0 / 10 | 4 / 3 |
+| LGI | hkm-depth-plane + planeTrack 1 / 1 | 2.78 / 1.16 | -0.13 [-0.18, -0.08] | +0.17 [-0.17, +0.55] | 30 | 0 / 22 | 1 / 5 |
+| N (all 4, vs DA2 c1) | hkm-depth | 1.85 / 0.77 | +1.85 [+1.84, +1.87] | +2.19 [+1.93, +2.44] | 113 / 297 | 18 / 236 (of 203 / 404) | 4 / 29 |
+| N (all 4) | hkm-depth-plane | 1.12 / 0.25 | +1.12 [+1.11, +1.13] | +1.64 [+1.39, +1.90] | 87 / 297 | 54 / 266 | 0 / 10 |
+
+**Ship-rule verdicts.** hkm-depth: L distance diff > 0, LGI misses 28 -> 32 and cost CI > 0, L speech match lower: **fail**. hkm-depth-plane as is: **fail** (mis-scaled). hkm-depth-plane + planeTrack 1 / 1: L distance +0.80 (CI > 0), LGI misses up, cost CIs include 0: **fail**, but it is the best hkm result (L misses 18 -> 14, wrong beeps 4 -> 0, beep match 32 -> 40). **The Lab default stays DA2; no setting changed.** Caveat: the truth is the DA2 c1, so a different depth model beyond the LiDAR reach (8 m) is scored as "different"; the LiDAR audit says hkm is not worse (N hkm-depth-plane wrong beeps 10 vs DA2 8, wrong speech 0 vs 3). A fair judge of the beyond-8 m objects needs a truth that does not inherit DA2. **Near-field check (truth <= 6 m, LiDAR-fused; results section 5b):** L diff vs DA2 shrinks to +0.18 [+0.16, +0.20] m (hkp1) and +0.30 [+0.27, +0.33] (hkm), 0-3 m medians equal DA2's, the extra error is at 3-6 m; warnings at <= 6 m (39 tracks) misses 13 -> 10 / 9, cost CIs include 0; the verdicts do not change.
+
+**A5 (stepMargin 0.15, on hkp1, 0021).** L cost diff -0.06 [-0.47, +0.32] (vs hkp1), misses 14 -> 13, beep match 40 -> 38; LI identical. Fails the rule, stays off. **A4 closed** (not run). **End to end for the user:** Lab run `e296419d86f0` (0021, hkm-depth-plane) collision `c2` "hkm phone depth, LiDAR dropped (v26.5.19 A/B)" = hkp1 L; the 3:37 phrase under it is "building at 11:30 in 6" at 217.3 s (the truth text, DA2 L says it at 215.5 s); the three 0014 A4 lines do not recur.
+
+**Gate.** Unit `tests/test_sensor_ab.py` 14 passed. E2E on an idle Lab (13 runs present): 111 / 114, the 3 O63 tests (`test_body_settings_controls_persist_and_hint`, `test_audit_badges_and_the_suspect_filter`, `test_audit_badge_says_when_there_is_no_lidar`) pass alone (3 / 3). The hkm Lab runs and the kept `p19-*` variants stay for v26.5.20.
+
+## v26.5.20 — per-depth-model calibration profiles; hkm depth calibrated against the LiDAR hindsight truth; the full sensor matrix: both hkm variants are closer to the LiDAR than DA2 without LiDAR, no variant passes the ship rule on warnings, the default stays DA2 (plan [`plans/v26.5.20.md`](plans/v26.5.20.md); results [`plans/v26.5.20-results.md`](plans/v26.5.20-results.md); steps 1-4 by W3, 2026-12-21)
+
+**Input (user, 2026-12-21).** "Each configuration should have its own set of calibration and correction rules"; "each video contains lidar for its entire length, use this in your favour ... nearfield of current frame and future frames to enforce and calculate correct distances"; all 8 sensor combinations on all 4 recordings, every calibrated profile, DA2 refitted the same way.
+
+**Profiles.** `common/config/collision.json` `depthProfiles` (per depth variant: `da2-metric-outdoor-small`, `hkm-depth`, `hkm-depth-plane`; key list in CONTRACTS 7.3o: planeTrack gain / gamma / hRefUnits, `depth.mobile.objectFactor(NoLidar)`, `noLidar.curve`, `calibration.noLidar.*`, `groundCheck.noLidar.*`), `depth.profile` (override naming a profile), `depth.anchor` (forces the anchor of a stored map, so one hkm analysis map serves both hkm variants). Precedence base < profile < run overrides, merged in `collision_pass`. **The DA2 profile restates today's values: the default pass of all four recordings is byte-identical to its stored c1** (`tools/ab/equiv_profile.py`); the equivalence corpus `labapi.json.xz` was re-recorded for the new config keys and `resolved.depthProfile` (`capture --only labapi`, manifest merged; the pipeline cases did not move).
+
+**Truth.** HKM26.1 D0 labels, per c1 hazard (`tools/ab/hindsight.py`): static = median of the lowest 25 % rows, tier 1 + tier 2 (valid frames); ground feature = horizontal ground distance; mover = tier 1 plus the same track's future tier-1 position back-propagated <= 3 s (constant-velocity fit, stable tracks only: 329 / 85 / 4 / 88 values). Time mapping verified (median |c1 - T| 0.02 m on tier-1 statics <= 5 m, 0.22+ m one label frame off). Coverage (share of c1 hazards with a value): to 6 m static 61-81 %, features 83-97 %, movers 48-61 %; 10-20 m static 16 %, features 26 %, movers 2 %. The decision stays where the truth is (bands to 20 m; 20-30 m reported only).
+
+**Calibration (LORO on 0014 / 0018 / 0019, 0021 held out; a stage is kept if the pooled held-out score drops >= 0.5 % and >= 2 of 3 held-out recordings improve).** da2-refit: **nothing kept** (planeTrack, objectFactor(NoLidar), curve all lost), so `da2-refit` = today's DA2. hkm-depth: `noLidar.curve` [[1, 1.0145], [3, 1.0], [6, 0.978], [10, 0.9449]] (3/3 held-out, -5.0 %). hkm-depth-plane: planeTrack gain 0.9449, gamma 0.021 (3/3, -2.6 %) + curve [[1, 1.0416], [3, 1.0302], [6, 1.0024], [10, 0.9692]] (3/3, -1.6 %); object factors stay 1.0 (rejected). Disclosed method changes after the first round: the 20-30 m band left the decision score (coverage 0-25 %, n 13-465) and the curve stops at 10 m (the first 5-knot curve fitted to 18 m was biased by the truth's coverage that decays with distance); all stages re-judged; a 0.5 % minimum gain.
+
+**Matrix (8 cases x current / da2-refit / hkm-depth / hkm-depth-plane x 4 recordings).** IMU-dropped cases of the hkm rows use `depthCond zeros` maps (runs `fd3a8193b7dd` 0014, `90e55554805c` 0018, `f093eb40fd57` 0019, `247412069615` 0021; the hkm-depth map serves both variants, anchor via `depth.anchor`). Verdict (vs da2-refit, hindsight distance + near field, warnings vs c1, guard):
+
+| distance / warnings | N | L | G | I | LG | LI | GI | LGI |
+|---|---|---|---|---|---|---|---|---|
+| hkm-depth, LORO pool | WORSE / WORSE | BETTER / WORSE | WORSE / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE |
+| hkm-depth-plane, LORO pool | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE |
+| hkm-depth, 0021 | WORSE / WORSE | BETTER / WORSE | WORSE / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE | BETTER / WORSE |
+| hkm-depth-plane, 0021 | WORSE / WORSE | BETTER / tie | WORSE / WORSE | tie / tie | BETTER / WORSE | BETTER / WORSE | tie / tie | BETTER / WORSE |
+
+Key numbers: L, hindsight mean |dev| DA2 1.85 m, hkm-depth 1.58 (-0.27 [-0.28, -0.25]), hkm-depth-plane 1.60 (-0.25 [-0.26, -0.23]); 0021 L 1.84 / 1.56 / 1.57 (-0.27 [-0.30, -0.23] / -0.26); near field -0.21 / -0.06; LI / LGI -0.27 / -0.17. Warnings vs c1: L missed 67 -> 89 / 82 (of 248; 0021 18 -> 16 / 17 of 49), cost diff +0.50 [+0.19, +0.83] / +0.30 [-0.01, +0.61] (LORO).
+
+**Decisions.** (1) **No hkm variant passes the ship rule; the Lab default stays DA2** (switching is the user's decision). The distance leg is passed where the LiDAR or IMU is dropped; the leg that fails is the warning timing, whose truth is DA2's own c1 (a list that differs from DA2's cannot beat it): flagged DA2-dependent; a hindsight warning truth would be the fair judge (not built). (2) DA2's constants are kept; the refit finds nothing that survives a held-out recording. (3) **`hkm-depth` (anchor none) never uses the LiDAR** (the engine reads LiDAR only with an anchored map): its N / G / I / GI cases are its no-LiDAR path, its near field is not LiDAR-fused (N near field +0.08 m worse than DA2); on a phone with LiDAR the plane variant is the one to use. (4) The hkm profiles are config, with the fitted values above; the plane tracking carries no signal on a metric map (gamma ~ 0). (5) Not fitted, neutral: `calibration.noLidar.*` (A3 / A5 closed), `groundCheck.noLidar.*` (A4 closed), `distance.groundDepth.*` (DA2's range-error prior curve).
+
+**Known issues.** Truth thin beyond 10 m (static 16 %) and for movers beyond 6 m (2-13 %); the L-case ground-feature error at 0-3 m (+0.7 m) is the camera-height prior, not the depth model; warnings have no LiDAR truth; the 0021 10-20 m band is 8-10 m off for both models.
+
+**Gate.** `tests/test_depth_profiles.py` 10 passed. `tools/check.sh --full`: 2781 passed, 5 failed: three tests of the v26.5.19 hkm variants (Lab store `DEPTH_MODELS` / `DEPTH_ANCHOR` lists, `test_config_router`) and the equivalence `labapi` snapshot (new config keys); all fixed (lists updated, `labapi` re-recorded with `capture --only labapi`, manifest merged), `tools/check.sh` green on the changed files + those tests (172 passed). E2E is Opus's step 7.
+
+## v26.5.20 addendum: decision framework for sensor / depth decisions (user, 2026-12-22; plan [`plans/v26.5.20-nearwarn.md`](plans/v26.5.20-nearwarn.md); results [`plans/v26.5.20-results.md`](plans/v26.5.20-results.md) section 8)
+
+**Rule (user).** The target is the best combination: the default all-sensor run c1 (DA2 + LiDAR + GPS + IMU). For each degraded sensor case report the gap to the target. The decision is among peers: within one sensor case the depth configurations (DA2, hkm-depth, hkm-depth-plane) are compared with each other and the smallest gap wins. This replaces "the variant must beat DA2 with CI < 0". Tie (no significant difference): **proposed** to go to the cheaper model (hkm 5 ms vs DA2 31 ms on the A14); the user has not confirmed this.
+
+**Near-range warnings.** Warnings follow from distance / step length; within c1's LiDAR reach (nearM 5 + blendM 1 = 6 m, read from c1's own settings; `hazards.json` has no per-object LiDAR flag) c1's distance is the phone's LiDAR, so near warnings are effectively LiDAR truth; beyond it c1 is DA2 and "missed vs c1" partly measures "differs from DA2". Scores are therefore reported near and far (`tools/ab/nearwarn.py`).
+
+**Result.** Distance: an hkm variant wins every case (hkm-plane with the LiDAR present, hkm-depth without). Warnings: DA2 wins outright in N and G, the peers tie in most degraded cases; hkm never wins on warnings. The L-case missed warnings (67 DA2 vs 82-89 hkm, LORO) are 55 / 70 / 64 near and 12 / 19 / 18 far: mostly re-timed or re-labelled warnings of the same tracks at 0-6 m (31 of 38 hkm-only misses warned elsewhere in time), not a distance threshold effect. The user's own review of 0014 (36 correct verdicts, ~160 s, one walk: indicative only) ties all peers; c1 reproduces 28 / 36 (the engine changed since v26.5.10). **No default change; the tie rule is a proposal awaiting the user.**
+
+## v26.5.21 — one `hkm` depth setup is the default, DA2 is removed (user, 2026-12-22; plan [`plans/v26.5.21.md`](plans/v26.5.21.md); results [`plans/v26.5.21-results.md`](plans/v26.5.21-results.md); steps 1-6 by W5)
+
+**User decision (2026-12-22).** "DA2 is out, you can actually delete it … HKM is statistically better overall", then "go for it" on one merged `hkm`: the LiDAR path of `hkm-depth-plane`, the no-plane path of `hkm-depth` without a LiDAR, one profile, one variant; the default depth model of the Lab and `tools/auto_analyse.sh`, and the target of the `tools/ab` harnesses (truth c1 = the default all-sensor `hkm` run). Later the same day the user added step 1b: a far-range curve on the LiDAR path.
+
+**Built.** (1) **Variant `hkm`**, anchor `plane-lidar`, resolved by the engine at setup (`engine.depthscale.nolidar.resolve_anchor`): the `plane` anchor + LiDAR fusion when a mobile rig reads a LiDAR, else `none` (the model's metres, `noLidar.curve`, no plane fit, no plane tracking, no gravity). One profile `depthProfiles.hkm` replaces DA2 / `hkm-depth` / `hkm-depth-plane`. (2) **No-LiDAR curve re-fitted from scratch** with the v26.5.20 LORO procedure on the new path (hindsight truth, 0021 held out): identical to the `hkm-depth` curve [[1, 1.0145], [3, 1.0], [6, 0.978], [10, 0.9449]]; the four no-LiDAR cases equal `hkm-depth` to the last digit. (3) **`depth.mobile.lidar.farCurve`** [[6, 0.9983], [8, 0.9735], [10, 0.9621]]: beyond the fusion blend (6 m) the LiDAR-scaled mono distance is multiplied by a fitted factor; kept (3 of 3 held-out recordings improve, pooled -3.6 %); N / G distance -0.05 m (LORO) / -0.03 m (0021) with CI < 0, warnings unchanged. (4) **Old names:** a new request naming `da2-metric-outdoor-small`, `hkm-depth` or `hkm-depth-plane` gets a 422 naming the successor (no alias); a stored run that names `hkm-depth` / `hkm-depth-plane` is read as `hkm` (`canonical_depth`); a stored DA2 run keeps its anchor and the base values.
+
+**Validation (8 cases x 4 recordings, `hkm` vs `hkm-depth` vs `hkm-depth-plane`).** `hkm` is the closest to the LiDAR truth with the LiDAR present (N, G), equals `hkm-depth` without it (L, LG, LI, LGI), and ties or beats both on warnings and on the 0014 review everywhere. **One case a peer is better:** IMU dropped with the LiDAR present (I, GI): `hkm-depth` is 0.04 m (LORO) / 0.05 m (0021) closer (CI < 0, ~2 %); the plan's Why named it (-0.07 vs -0.02 m on 0021) and accepted it for the LiDAR path's gains elsewhere.
+
+**Removed.** DA2: engine variant + loader, Lab constants / UI, profile, `transformers` pin, the three DA2-only one-off tools (`depth_lens_fit`, `depth_lens_diagnostic`, `depth_delta_calibration`), the DA2 tests, `THIRD_PARTY_LICENSES.md` rows (DA2, Virtual KITTI 2, `transformers`). **Kept:** the base values of `collision.json` (planeTrack 0.96 / 3.5 / 2.46, objectFactor 0.75, `groundDepth.priorCurve`) were tuned on DA2; `student-plane` (anchor `plane`) and every other variant read them, the GoPro / no-depth passes must not move, `hkm` overrides all of them; documented in CONTRACTS 7.3o. DA3 / UniDepth / student variants untouched. Re-recorded: only the equivalence `labapi` snapshot (profiles + config key); fixtures that embed DA2 depth maps are kept (they test the collision pass on stored depth).
+
+**Rules / process.** The Lab default and the `tools/ab` target are `hkm`; `sensor_ab.RUNS` picks the latest default `hkm` runs, falling back to the v26.5.20 DA2-era runs while the cron has not re-created them. The hindsight truth stays keyed to the old c1 hazards. Opus does the bump, the restart (the cron re-creates the four default runs with `hkm`), the E2E, the `~/models` cleanup, the Xcode prompt (`testDA2Timings`) and the mail.
+
+**Known issues.** I / GI trade-off above; the far curve is a 3-4 % correction on thin 6-10 m truth (flat beyond 10 m); warnings are scored against the DA2-era c1 until the new default runs exist; the gate files `stages.py`, `sensor_ab.py`, `nearwarn.py`, `reviewscore.py` carried baseline lint / mypy findings (fixed, behaviour unchanged).

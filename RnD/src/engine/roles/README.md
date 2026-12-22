@@ -90,3 +90,18 @@ The rules below used to be sections of the Lab contract. Section references (`§
 ### 7.11d v26.2.12 collision rules — passing close
 
 - **Passing close** (`beeps.passing`: `enabled`, `minClosingMps` 0.8, `lateralM` 1.5, `maxSteps` 4): a moving person / rider / vehicle approaching at >= `minClosingMps` within `lateralM` and `maxSteps`, outside the lane, gets the soft `proximity` episode (any of these classes, unlike `proximitySteps`).
+
+## v26.5.8 thin poles (`roles.thinPole`, `"mobile"`)
+
+`assign_role(..., thin_pole=False)`: a tall thin static item of a thin class (`is_tall_thin`) ignores `along_path` and uses `thinPole.minAreaM2` (0.03) instead of `minObstacleAreaM2` (0.08). On the phone a pole's area sat at 0.06-0.09 m2 and `along_path` flickered every other frame, so its role never held for `confirmFrames`: no beep (review 1: 69 s; review 2: 67.5 s). Tests: `tests/test_collision_v26508.py`.
+
+**Danger lane (v26.5.8 follow-up):** the static in-lane test is the image `lane_hit` / map cells, both built with the widening danger lane (`geometry.dangerConeFromM`, `core.groundgeom.danger_half_m`); `assign_role`'s own `lane_half_m` uses (movers, people) stay fixed.
+
+## v26.5.9: features keep the fixed lane (W3, wiring in `pipeline/stages.py`)
+
+`geometry.dangerConeFromM` (the danger lane's constant angle past 4 m) is for dangers only. With `geometry.featuresFixedLane` the feature items of `geometry.featuresFixedLaneClasses` (shipped: `crosswalk`; empty = every feature class) are detected again on a fixed-lane geometry (`_features_fixed_lane`: the feature classes only, the cone off, so `lane_cover` keeps its share of the fixed lane) and replace the cone's feature items. A feature's contact point is the lowest pixel inside the lane; in the cone a crosswalk across the road beside the promenade (ending at the solid line, 1.4 m off the path at 9.6 m) was "in the lane" (review 4, 84.34 s). `assign_role` itself is unchanged. Curbs keep the cone (review 4 confirmed "curb at 12 in 5" at 68.17 s under it).
+
+## v26.5.11: approaching movers from 20 steps, a receding mover is no danger (W1, `motion.robust`)
+
+- `roles.approachDangerSteps` (20), `approachMeetMaxS` (12 s), `approachLateralM` (1.8 m): a PERSON with an established robust approach (`Item.robust == "approach"`, `motion/approach.py`) whose predicted lateral at the meeting (`approach_in_zone`: world course, else the image course; `closing` is the robust closing speed) is within `approachLateralM` and who meets us within `approachMeetMaxS` is a danger up to `approachDangerSteps` (the step test uses the steady fitted distance `Item.robust_m`, not the contact-row distance that jumps); everyone else keeps `movingDangerSteps` (10). `approachLateralM` is tighter than `peopleSpeakLateralM` (2.75) on purpose (review 3, 180.18 s: a person passing at 2 m "out of collision range"); setting it to 2.75 restores the plan's wording. `_people_beside` (stages) leaves such a mover its role (no "beside the path" silence). Beeps are unchanged (course + <= 5 steps).
+- `Item.robust == "recede"` (person or rider robustly measured moving away): no role in the people branch (neither phrase nor beeps), whatever its lateral or origin (review 5, 137.2 s cyclist).

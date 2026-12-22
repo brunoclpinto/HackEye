@@ -12,6 +12,7 @@
   <h1>HackEye Lab</h1>
   <span id="verBadge" class="muted ver"></span>
   <span id="runBadge" class="muted"></span>
+  <span id="lidarLine" class="muted" hidden></span>
 </header>
 
 <div class="layout">
@@ -40,8 +41,11 @@
       <pre id="wmCell" class="wm-cell mono" aria-live="polite">Click the map to read a cell.</pre>
       <div class="wm-bar">
         <span id="wmInfo" class="hint" aria-live="polite"></span>
-        <label id="wmRefinedLabel" class="hint" hidden title="The bird's-eye refiner's layer (v26.4.5): surface (blue) and object (orange) as a small top-down network judges them from the last 2 s of the online map. Shown and scored only; the collision rules do not read it."><input type="checkbox" id="wmRefined"> Refined</label>
         <span id="wmStatus" class="hint mono"></span>
+      </div>
+      <div class="wm-bar wm-toggles">
+        <label id="wmRefinedLabel" class="hint" hidden title="The bird's-eye refiner's layer (v26.4.5): surface (blue) and object (orange) as a small top-down network judges them from the last 2 s of the online map. Shown and scored only; the collision rules do not read it."><input type="checkbox" id="wmRefined"> Refined</label>
+        <label id="wmTrafficLabel" class="hint" hidden title="Traffic (v26.5.13, phone runs): where people (teal), bikes (amber) and vehicles (magenta) were seen moving. A white outline marks the cells whose surface the map took from that traffic (a continuous strip of only people and bikes is a sidewalk, mostly bikes a bike lane, mostly vehicles a road) where the segmentation was unsure."><input type="checkbox" id="wmTraffic"> Traffic</label>
       </div>
     </section>
   </section>
@@ -90,26 +94,15 @@
         </div>
         <label>Camera location <select id="locSel"></select></label>
         <p id="bodyHint" class="hint"></p>
-        <label id="mountLbl">Mount <select id="mountSel"></select></label>
-        <label>HFOV (deg) <input id="hfovInput" type="number" min="10" max="179" step="1" placeholder="default"></label>
+        <label>Distance <select id="distSel">
+          <option value="ground">Ground</option><option value="depth">Depth</option></select></label>
         <div class="two">
-          <label>Camera height (m) <input id="camHeightInput" type="number" min="0.5" max="2.5" step="0.05" placeholder="preset"></label>
-          <label>Step length (m) <input id="stepLenInput" type="number" min="0.3" max="2" step="0.05" placeholder="auto"></label>
-        </div>
-        <div class="two">
-          <label>Lens <select id="projSel">
-            <option value="auto">Auto</option><option value="rectilinear">Rectilinear</option><option value="fisheye">Fisheye</option></select></label>
-          <label>Distance <select id="distSel">
-            <option value="ground">Ground</option><option value="depth">Depth</option></select></label>
-        </div>
-        <div class="two">
-          <label>Object distance <select id="objDistSel" title="How far a base on the ground is: DA2 depth, the ground ray, or the range-corrected depth fused with the ground ray">
+          <label>Object distance <select id="objDistSel" title="How far a base on the ground is: the depth model, the ground ray, or the range-corrected depth fused with the ground ray">
             <option value="depth">Depth</option><option value="ground-contact">Ground contact</option><option value="ground+depth">Ground + depth</option></select></label>
           <label>Horizon <select id="horizonSel" title="Off: no ground ray in any distance and the map is projected through the depth map">
             <option value="true">On</option><option value="false">Off</option></select></label>
         </div>
         <p id="objDistHint" class="hint" hidden>needs Use horizon: falls back to depth</p>
-        <p class="hint">Empty = preset / estimated from the footage.</p>
         <div class="two">
           <label>Collision source <select id="ovSource" data-key="source.mode" title="Where the items come from: the image (today) or the online world map (map statics, trusted world tracks, with the image safety net)">
             <option value="image">Image</option><option value="map">Map</option></select></label>
@@ -117,11 +110,13 @@
             <option value="on">On</option><option value="off">Off</option></select></label>
         </div>
         <div class="two">
-          <label>Heading <select id="ovHeading" data-key="ego.headingSource" title="Where the heading comes from: auto, the gyro (IMU) or the image flow">
-            <option value="auto">Auto</option><option value="imu">IMU</option><option value="flow">Flow</option></select></label>
+          <label>Heading <select id="ovHeading" data-key="ego.headingSource" title="Where the heading comes from: auto, the gyro (IMU), the phone's own fused attitude (device) or the image flow">
+            <option value="auto">Auto</option><option value="imu">IMU</option><option value="device">Device</option><option value="flow">Flow</option></select></label>
           <label>Horizon <select id="ovHorizon" data-key="horizon.source" title="Where the horizon row comes from: the image, gravity (IMU) or both fused">
             <option value="image">Image</option><option value="gravity">Gravity</option><option value="fused">Fused</option></select></label>
         </div>
+        <label>Walking frame <select id="ovWalking" data-key="ego.walkingFrame" title="What the lane, &quot;ahead&quot; and the spoken clock follow: auto, the camera axis, the focus of expansion (foe) or the GPS course (phones only; a GoPro always follows the camera)">
+          <option value="auto">Auto</option><option value="camera">Camera</option><option value="foe">FOE</option><option value="gps">GPS</option></select></label>
         <label>Cadence <select id="ovCadence" data-key="ego.cadenceSource" title="Where the step cadence comes from: auto, the IMU or the image">
           <option value="auto">Auto</option><option value="imu">IMU</option><option value="image">Image</option></select></label>
         <label>Config overrides (this re-run only)
@@ -159,6 +154,7 @@
         <label class="inline"><input type="checkbox" id="maskChk" checked> Mask</label>
         <label class="inline">Opacity <input id="maskOpacity" type="range" min="0" max="1" step="0.05" value="0.45"></label>
         <label class="inline" title="Depth map of the run (only for runs analysed with a depth model)"><input type="checkbox" id="depthChk" disabled> Depth</label>
+        <label class="inline" title="LiDAR depth of the recording at the nearest frame (only for recordings with a .lidar.bin)"><input type="checkbox" id="lidarChk" disabled> LiDAR</label>
         <label class="inline"><input type="checkbox" id="regionChk" checked> Region</label>
         <label class="inline"><input type="checkbox" id="laneChk" checked> Lane</label>
         <label class="inline"><input type="checkbox" id="horizonChk"> Horizon</label>
@@ -302,6 +298,11 @@
         </span>
         <button type="button" id="rvRetrain" title="Fine-tune the learned decision head (decision.model learned) on the reviews, fixtures and today's; CPU, a few minutes">Retrain</button>
         <a id="rvExport" href="#" download="notification-reviews.json" hidden>Export</a>
+      </div>
+      <div class="rv-audit">
+        <button type="button" id="rvAuditBtn" disabled title="Label every phrase and beep as real, wrong distance, phantom, beside the path or unknown (read-only: uses the recording's LiDAR when it has one, else the tracks and the lane)">Label events</button>
+        <select id="rvAuditFilter" aria-label="Show events by audit label" hidden></select>
+        <span id="rvAuditSum" class="hint" aria-live="polite"></span>
       </div>
       <div id="rvAddForm" class="rv-addform" hidden>
         <div class="row">

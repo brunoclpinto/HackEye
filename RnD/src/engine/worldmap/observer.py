@@ -10,6 +10,7 @@ import numpy.typing as npt
 
 from engine.core import distfuse, groundgeom
 from engine.core.geom import focal_px
+from engine.core.lens import Lens, lens_for
 from engine.worldmap.config import KIND_OBJECT, KIND_SURFACE, UNKNOWN
 
 __all__ = ["Observer"]
@@ -48,8 +49,14 @@ class Observer:
         self.object_mode = distfuse.resolved_mode(settings.get("objectDistance", "depth"), self.use_horizon)
         self.fisheye = settings.get("projection") == "fisheye"
         self.gd = gd_cfg if gd_cfg is not None else distfuse.settings({})
-        self.geo = groundgeom.Geometry(gh, gw, self.hfov, "fisheye" if self.fisheye else "rectilinear", self.cam_h)
-        self.f_px = focal_px(gw, self.hfov)
+        # v26.5.1: the run's calibrated lens (hazards settings ``lens``, a source K) or the hfov-only one
+        k_lens = settings.get("lens")
+        self.cam = lens_for(
+            Lens.from_dict(k_lens) if k_lens else None, self.hfov, "fisheye" if self.fisheye else "rectilinear", gw, gh
+        )
+        self.geo = groundgeom.Geometry.from_lens(self.cam, self.cam_h)
+        self.f_px = focal_px(gw, self.hfov, self.cam if k_lens else None)
+        self.cx_off = self.cam.cx - gw / 2.0  # principal point minus the image centre (0.0 without a calibrated lens)
         model = cfg.get("lateralModel", "collision")
         self.lens = model == "lens"
         # v26.2.7: "geometry" = the lens ground geometry (groundgeom.ground_point / ground_pixel / lateral_at) for the
@@ -58,6 +65,14 @@ class Observer:
         # pinhole formulas are exact
         # and stay; with ground distances the gait scale already absorbs the lens factor, see collision._frame_geometry)
         self.geometry = model == "geometry" and self.fisheye and self.depth_source
+        # v26.5.7 (``groundGeometry`` "tilt", written by the collision pass for a phone with depth distances): the
+        # TILTED pinhole ground geometry for the surfaces, the object bases' laterals and the wall faces (ground_pixel
+        # / ground_point / lateral_at on the K lens, with the pitch the frame's horizon implies; the horizon may lie
+        # above the image); the camera height is the LiDAR plane's when the frame has it
+        self.tilt = settings.get("groundGeometry") == "tilt" and not self.fisheye
+        self.wobble = float(cfg.get("wobbleDegPerS", 0.0))
+        self.wobble_free = float(cfg.get("wobbleFreeDegPerS", 0.0))
+        self.geometry = self.geometry or self.tilt
         self.range_w = float(cfg["rangeWeightM"])
         self.max_range = float(cfg["maxRangeM"])
         self.min_fwd = float(cfg["minForwardM"])
@@ -85,7 +100,9 @@ class Observer:
         self.face_thick_m = float(cfg.get("faceThicknessM", 0.3))  # ...apart from the cells a face writes
         # v26.2.7: faces at the ground contact of their base row, occluded faces scaled by the ratio, buildings that
         # hide what is behind them
-        self.face_ground = self.geometry and bool(cfg.get("faceGroundContact", False))
+        self.face_ground = self.geometry and bool(
+            cfg.get("faceGroundContact", False)
+        )  # v26.5.7: the tilted pinhole too
         self.face_scale_occ = bool(cfg.get("faceScaleOccluded", False))
         self.ratio_min = int(cfg.get("faceRatioMinBases", 10))
         self.ratio_clamp = tuple(float(x) for x in cfg.get("faceRatioClamp", (0.6, 1.5)))
@@ -94,6 +111,7 @@ class Observer:
             if cid < 256 and name in cfg.get("occluderClasses", ()):
                 self.occ_lut[cid] = True
         self.hidden_factor = float(cfg.get("surfaceHiddenFactor", 1.0))
+        self.band_m = float(cfg.get("hiddenBandM", 0.0))  # v26.5.8
         self.ray_hidden = None
         bin_deg = float(cfg.get("hiddenBinDeg", 0.5))
         self.hid_bin_deg = bin_deg
@@ -129,7 +147,42 @@ class Observer:
         caller."""
         if self.lens:
             return d * np.tan(np.radians((x - 0.5) * self.hfov))
-        return (x - 0.5) * self.gw * d / self.f_px
+        return ((x - 0.5) * self.gw - self.cx_off) * d / self.f_px
+
+    def ground_xy(
+        self, row_c: npt.NDArray[Any], col_c: npt.NDArray[Any], horizon: float, cam_h: float
+    ) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
+        """(forward m, camera-axis lateral m) of the floor point seen at grid position (``row_c`` row coordinate,
+        ``col_c`` column coordinate, floats) for a horizon at ``horizon`` and a camera ``cam_h`` m above the floor, by
+        the ground geometry of this run (the lens ground geometry on a fisheye or tilted-pinhole run, else the level
+        pinhole formula); nan above the horizon. The map's surface projection is the inverse of this
+        (``_ground_surfaces``); ``tools/ground_lidar_check.py`` measures it against LiDAR."""
+        row_c, col_c = np.asarray(row_c, dtype=np.float64), np.asarray(col_c, dtype=np.float64)
+        if self.geometry:
+            fwd = np.asarray(groundgeom.ground_point(self.geo, row_c, col_c, horizon, cam_h)[0])
+            return fwd, np.asarray(groundgeom.lateral_at(self.geo, row_c, col_c, fwd, horizon))
+        y = row_c / self.gh
+        with np.errstate(divide="ignore", invalid="ignore"):
+            fwd = np.where(y > horizon, cam_h * self.f_px / ((y - horizon) * self.gh), np.nan)
+        return fwd, self._lateral(col_c / self.gw, fwd)
+
+    def frame_cam_h(self, frame: dict[str, Any]) -> float:
+        """The camera height (m) the ground geometry of this frame uses: the LiDAR ground plane's
+        (``ego.cameraHeightM`` with source "lidar") on a tilted-pinhole run, else the setting x the ground scale."""
+        ego = frame.get("ego") or {}
+        if self.tilt and ego.get("cameraHeightSource") == "lidar" and ego.get("cameraHeightM"):
+            return float(ego["cameraHeightM"])
+        return self.cam_h * self.ground_scale(frame)
+
+    def wobble_confidence(self, frame: dict[str, Any]) -> float:
+        """v26.5.7 (``worldmap.wobbleDegPerS`` > 0, a phone): 1 / (1 + (max(0, r - free) / wobbleDegPerS)^2) with r =
+        the frame's ``ego.pitchRateDegS`` and ``free`` = ``wobbleFreeDegPerS`` (the walking wobble every frame has:
+        the weight is relative to it, so the votes of a typical frame are unchanged); a frame in the middle of a jolt
+        (rolling shutter, blur, the tilt moving under the exposure) votes its surfaces with less weight."""
+        rate = (frame.get("ego") or {}).get("pitchRateDegS")
+        if self.wobble <= 0.0 or rate is None:
+            return 1.0
+        return 1.0 / (1.0 + (max(0.0, float(rate) - self.wobble_free) / self.wobble) ** 2)
 
     def ground_scale(self, frame: dict[str, Any]) -> float:
         mode = self.cfg.get("groundScale", "auto")
@@ -203,7 +256,7 @@ class Observer:
         points to
         place an item's footprint on the map."""
         gh, gw = self.gh, self.gw
-        cam_h = self.cam_h * self.ground_scale(frame)
+        cam_h = self.frame_cam_h(frame)
         kgrid = self.kind[grid] if kgrid is None else kgrid
         rr, cc, below_surface = self._bases(grid, kgrid)
         empty = (rr[:0], cc[:0], np.zeros(0), np.zeros(0))
@@ -223,6 +276,12 @@ class Observer:
             return empty  # horizon off: depth is the only distance
         if has_depth:
             dist = float(frame["depthScale"]) * self._run_depth(grid, dmap, rr, cc)
+            # v26.5.7: depth is z along the optical axis; the map wants the forward distance z (cos phi - yn sin phi)
+            if self.tilt:
+                dist = dist * (
+                    math.cos(phi := groundgeom.pitch(self.geo, horizon))
+                    - (rr + 1.0 - self.cam.cy) / self.cam.fy * math.sin(phi)
+                )
             good = np.isfinite(dist) & (dist > 0)
             rep_ = frame.get("dcorr")
             if self.use_horizon and self.object_mode != "depth" and rep_ is not None and contact.any():
@@ -418,8 +477,17 @@ class Observer:
         r = np.where(
             np.isfinite(r), r, np.where(np.isfinite(left) & np.isfinite(right), np.maximum(left, right), np.inf)
         )
-        hidden = self.cell_range > (r + self.thick_m)[self.cell_bin]
-        hidden &= ~((self.kind[obs] == KIND_SURFACE) & (obs != UNKNOWN))
+        rb = r[self.cell_bin]
+        hidden = self.cell_range > (rb + self.thick_m)
+        sees_ground = (self.kind[obs] == KIND_SURFACE) & (obs != UNKNOWN)
+        if self.band_m > 0.0:
+            # v26.5.8 (O47): ground this frame labels behind the solid face it sees is not ground (the segmentation
+            # boundary / the base's depth bleeds a few decimetres past the wall base): within ``hiddenBandM`` behind the
+            # face the frame's own ground observation yields to the face (no vote, not seen); the stored votes are cut
+            band = hidden & (self.cell_range <= rb + self.thick_m + self.band_m) & sees_ground
+            obs[band] = UNKNOWN
+            sees_ground &= ~band
+        hidden &= ~sees_ground
         self.ray_hidden = hidden
 
     def _face_cells(self, grid: Any, rr: Any, cc: Any, dist: Any, lat_b: Any) -> Any:
@@ -469,7 +537,7 @@ class Observer:
         self.geo.roll = math.radians(
             float((frame.get("ego") or {}).get("rollCorrectDeg") or 0.0)
         )  # v26.2.11 (ego.rollCorrect)
-        cam_h = self.cam_h * self.ground_scale(frame)
+        cam_h = self.frame_cam_h(frame)
         kgrid = self.kind[grid]
         if not self.use_horizon and dmap is not None and frame.get("depthScale"):
             self._depth_surfaces(obs, grid, kgrid, frame, dmap)  # v26.2.3: surfaces through the depth map, no horizon
@@ -512,6 +580,9 @@ class Observer:
         gain = float(self.cfg.get("objectVoteGain", 1.0))  # an object base is one thin line among many surface cells
         if gain != 1.0:
             w[self.kind[obs] == KIND_OBJECT] *= np.float32(gain)
+        conf = self.wobble_confidence(frame)
+        if conf != 1.0:
+            w[self.kind[obs] == KIND_SURFACE] *= np.float32(conf)
         return obs, w
 
     def _ground_surfaces(
@@ -536,7 +607,7 @@ class Observer:
             if self.lens:
                 x = 0.5 + np.arctan2(lat, d) / math.radians(self.hfov)
             else:
-                x = 0.5 + lat * self.f_px / (d * gw)
+                x = 0.5 + lat * self.f_px / (d * gw) + self.cx_off / gw
             ri = np.floor(y * gh).astype(np.int64)
             ci = np.floor(x * gw).astype(np.int64)
         ok &= (ri >= 0) & (ri < gh) & (ci >= 0) & (ci < gw)
@@ -567,13 +638,13 @@ class Observer:
             np.minimum(dh - 1, ((rr + 0.5) / gh * dh).astype(int)),
             np.minimum(dw - 1, ((cc + 0.5) / gw * dw).astype(int)),
         ].astype(np.float64) * float(frame["depthScale"])
-        px, py = cc + 0.5 - gw / 2.0, rr + 0.5 - gh / 2.0
+        px, py = cc + 0.5 - self.cam.cx, rr + 0.5 - self.cam.cy
         if self.geo.roll:
             cr, sr = math.cos(self.geo.roll), math.sin(self.geo.roll)
             px, py = px * cr - py * sr, px * sr + py * cr
         if self.fisheye:
             r = np.hypot(px, py)
-            theta = r / (gw / math.radians(self.hfov))
+            theta = r / self.cam.fx
             c_t = np.cos(theta)
             with np.errstate(divide="ignore", invalid="ignore"):
                 k = np.where(r > 0, np.sin(theta) / np.maximum(r, 1e-12), 0.0) / c_t

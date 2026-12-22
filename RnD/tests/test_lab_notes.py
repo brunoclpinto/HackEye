@@ -1,4 +1,4 @@
-"""Lab notes box (v26.2.4 follow-up): GET / PUT /api/notes, stored in LAB_DIR/notes.json (survives version wipes), carried by the reviews export."""
+"""Lab notes box (v26.2.4 follow-up): GET / PUT /api/notes, stored in LAB_DIR/notes.json (removed by a version change), carried by the reviews export."""
 import json
 
 import pytest
@@ -62,7 +62,7 @@ def test_export_carries_the_notes(client):
     assert c.get("/api/reviews/export").json()["notes"] == a
 
 
-def test_notes_survive_a_version_wipe(client, tmp_path):
+def test_notes_are_removed_by_a_version_wipe(client, tmp_path):
     c, root = client
     c.put("/api/notes", json={"text": "keep me", "baseUpdatedAt": None})
     (root / "runs" / "abc").mkdir(parents=True)
@@ -72,4 +72,5 @@ def test_notes_survive_a_version_wipe(client, tmp_path):
     vf.write_text("v26.2.4\n")
     res = versioning.apply_version_policy(root, vf)
     assert res["wiped"] and not (root / "runs" / "abc").exists()
-    assert c.get("/api/notes").json()["text"] == "keep me"
+    assert res["notesRemoved"] is True and not (root / "notes.json").exists()
+    assert c.get("/api/notes").json()["text"] == ""

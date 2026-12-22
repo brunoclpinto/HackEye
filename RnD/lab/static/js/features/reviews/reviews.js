@@ -11,6 +11,7 @@
 import { $, fmtTime, parseTime, toast, lastAtOrBefore, ROLE_COLOR, ROLES, eventRole, beepRepeats } from "../../util/index.js";
 import { api } from "../../api.js";
 import { orderCandidates, fillFor } from "../../util/autofill.js";
+import { indexAudit, auditRow, badgeInfo, passes, summaryText, FILTERS } from "./audit.js";
 
 const VERDICTS = [["correct", "✓", "Correct (c)"], ["incorrect", "✗", "Incorrect (x)"], ["remove", "⊘", "Should not be said (r)"]];
 const ADD_ROLES = [...ROLES, "other"];
@@ -63,6 +64,7 @@ export class Reviews {
     this.endTouched = false; // the user set the beeps end by hand: stop deriving it from the start
     this.formEnd = null; // exact end of an added beeps entry while the end field still shows fmtTime(formEnd, 1)
     this.formT = null;   // exact (unrounded) time behind the add form's time field while it still shows fmtTime(formT, 1)
+    this.audit = null; this.auditFilter = "all"; this.auditToken = 0;   // v26.5.6: the audit labels of the loaded collision run
     this.list = $("#rvList"); this.empty = $("#rvEmpty");
     this._wire();
     this.render();
@@ -88,7 +90,34 @@ export class Reviews {
   /** run: run.json (needs id, collisionVersion) or null; notes: its speech + beeps events sorted by t. */
   setRun(run, notes, tones) {
     this.run = run; this.notes = notes ?? []; this.tones = tones ?? [];
+    this.audit = null; this.auditFilter = "all"; this.auditToken++;
+    this._auditUi();
     this._reindex(); this.render();
+  }
+
+  // ------------------------------------------------------------ audit labels (v26.5.6)
+  /** Label every event of the loaded collision run (GET .../collisions/<cid>/audit: read-only, cached on the server); a second click hides the labels. */
+  async toggleAudit() {
+    if (this.audit) { this.audit = null; this.auditFilter = "all"; this._auditUi(); this.render(); return; }
+    const run = this.run;
+    if (!run?.collisionId) return;
+    const tok = ++this.auditToken, btn = $("#rvAuditBtn");
+    btn.disabled = true; $("#rvAuditSum").textContent = "Labelling events…";
+    try {
+      const doc = await api(`/api/runs/${run.id}/collisions/${encodeURIComponent(run.collisionId)}/audit`);
+      if (tok !== this.auditToken) return;
+      this.audit = indexAudit(doc); this.auditFilter = "all";
+    } catch { /* api() has toasted the detail */ }
+    if (tok !== this.auditToken) return;
+    this._auditUi(); this.render();
+  }
+
+  _auditUi() {
+    const btn = $("#rvAuditBtn"), sel = $("#rvAuditFilter");
+    btn.disabled = !this.run?.collisionId;
+    btn.textContent = this.audit ? "Hide labels" : "Label events";
+    sel.hidden = !this.audit; sel.value = this.auditFilter;
+    $("#rvAuditSum").textContent = summaryText(this.audit);
   }
   setRoles(roles) { this.roles = roles; this.render(); }
 
@@ -135,11 +164,13 @@ export class Reviews {
     if (this.run) {
       for (const ev of this.notes) {
         if (!this.roles.has(eventRole(ev))) continue;
+        if (this.audit && !passes(auditRow(this.audit, ev), this.auditFilter)) continue;
         items.push({ rk: `ev:${this._evKey(ev)}`, t: ev.t, ev });
       }
     }
     for (const a of this.anns) {
       if (a.kind !== "added") continue;
+      if (this.audit && this.auditFilter !== "all") continue;   // an audit filter shows the labelled events only
       if (a.role !== "other" && !this.roles.has(a.role)) continue;
       items.push({ rk: `add:${a.id}`, t: a.t, ann: a });
     }
@@ -263,6 +294,13 @@ export class Reviews {
       tb.textContent = `said ${fmtTime(ev.t, 1)}`; tb.title = "Seek to when it was said";
       top.append(tb, mk, fb, badge);
     } else top.append(tb, badge);
+    const au = this.audit && auditRow(this.audit, ev);
+    if (au) {
+      const bi = badgeInfo(au, this.audit.lidar);
+      const b = el("span", `rv-audit-badge ${bi.cls}`, bi.text); b.title = bi.title;
+      li.dataset.audit = bi.cls;
+      top.append(b);
+    }
     top.append(this._toggles(a, (v) => this.toggleVerdict(ev, v)));
     const text = el("div", "rv-text" + (a?.verdict === "remove" ? " struck" : ""), ev.text);
     if (ev.predicted?.textNow) text.title = `Without prediction: ${ev.predicted.textNow}`;
@@ -626,6 +664,10 @@ export class Reviews {
     sel.value = "danger";
     $("#rvAddBtn").addEventListener("click", () => ($("#rvAddForm").hidden ? this.openAdd() : this.closeAdd()));
     $("#rvRetrain").addEventListener("click", () => this.retrain());
+    $("#rvAuditBtn").addEventListener("click", () => this.toggleAudit());
+    const fsel = $("#rvAuditFilter");
+    for (const [v, label] of FILTERS) fsel.add(new Option(label, v));
+    fsel.addEventListener("change", () => { this.auditFilter = fsel.value; this.render(); });
     $("#rvAddEnd").addEventListener("input", () => { this.endTouched = true; });
     $("#rvAddType").addEventListener("change", () => { this._typeUi(); if (this._addType() === "beeps") { this.followPlayhead = false; this._followUi(); } if (this._addType() === "beeps" && this.formEnd === null) this._resetEnd(); });
     $("#rvAddEndHead").addEventListener("click", () => { const v = this.h.getTime(); this.formEnd = v; this.endTouched = true; $("#rvAddEnd").value = fmtTime(v, 1); });

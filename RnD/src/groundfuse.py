@@ -1,6 +1,6 @@
 """v26.2.3: ground ray + depth for the distance of a base that stands on a surface (``distance.objectDistance``).
 
-DA2 metric depth is right in the near field and squashes beyond about 12 m (a building at 30 m reads 6-12 m). The ground ray of a
+Metric mono depth (measured on DA2, removed in v26.5.21) is right in the near field and squashes beyond about 12 m (a building at 30 m reads 6-12 m). The ground ray of a
 base row (``H f q / ((y - horizon) gh)``) has no such squashing, but it gets noisy near the horizon. This module holds the pieces
 both the collision pass (item distances) and the world map (object bases) use, so that the map reads exactly what the pass used:
 

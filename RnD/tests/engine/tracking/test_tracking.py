@@ -37,6 +37,16 @@ COAST_ATTRS: list[str] = [
     "last",
     "active",
     "episodes",
+    "side_s",
+    "near_s",
+    "edge_deg",
+    "near_m",
+    "edge_frac",
+    "min_speed",
+    "max_person_mps",
+    "max_mps",
+    "min_age_s",
+    "flag",
 ]
 
 

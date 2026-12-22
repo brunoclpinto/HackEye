@@ -217,10 +217,10 @@ def test_a_landscape_run_has_no_window_and_its_request_and_id_do_not_change(tmp_
     monkeypatch.setattr(recordings, "get_recording", lambda i: rec)
     monkeypatch.setattr(recordings, "LAB_DIR", tmp_path)
     monkeypatch.setattr(analysis, "list_models", lambda: [{"path": str(model), "name": "m", "default": True}])
-    base = {"recording": rec["id"], "start": 0, "end": 10, "fps": 6, "model": str(model), "profile": "736p", "depth": "da2-metric-outdoor-small"}
+    base = {"recording": rec["id"], "start": 0, "end": 10, "fps": 6, "model": str(model), "profile": "736p", "depth": "hkm"}
     land = analysis._normalise_request(base)
     assert land == {"recording": rec["id"], "start": 0.0, "end": 10.0, "model": str(model), "profile": "736p", "fps": 6.0,
-                    "depth": "da2-metric-outdoor-small"}
+                    "depth": "hkm"}
     # an explicit landscape and any side give the same request, hence the same id
     for extra in ({"orientation": "landscape"}, {"orientation": "landscape", "side": "left"}, {"side": "right"}):
         assert analysis._normalise_request({**base, **extra}) == land

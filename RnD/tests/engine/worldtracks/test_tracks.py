@@ -26,8 +26,8 @@ WT_SLOTS: list[str] = [
 ]  # fmt: skip
 
 WORLDTRACKS_ATTRS: list[str] = [
-    "cfg", "on", "half", "hfov", "skip", "extended", "dead", "_ctx", "tracks", "link", "next", "prev_pose", "prev_t",
-    "ego_speed", "ms", "head", "model_active", "fallback", "collect", "collect_pred", "pose_hist", "turn_dps",
+    "cfg", "on", "half", "hfov", "lens", "skip", "extended", "dead", "_ctx", "tracks", "link", "next", "prev_pose",
+    "prev_t", "ego_speed", "ms", "head", "model_active", "fallback", "collect", "collect_pred", "pose_hist", "turn_dps",
     "_track_state",
 ]  # fmt: skip
 

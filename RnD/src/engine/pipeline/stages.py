@@ -11,18 +11,25 @@ from __future__ import annotations
 import math
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from engine import worldmap as wmap
+from engine.core import cells as _cells
 from engine.core import distfuse, groundgeom
 from engine.core.classes import (
     resolve_class_ids,
 )
 from engine.core.clock import (
     bearing_deg,
+    clock_from_bearing,
+    clock_quarter,
+    pan_from_bearing,
+)
+from engine.core.clock import (
+    clock_text as _clock_text,
 )
 from engine.core.geom import (
     Box,
@@ -39,8 +46,12 @@ from engine.core.groundgeom import (
     ground_dist as _ground_dist,
 )
 from engine.core.groundgeom import (
+    ground_visible_from_m,
+)
+from engine.core.groundgeom import (
     walking_axis_offset_m as _walking_axis_offset_m,
 )
+from engine.core.lens import Lens, lens_for
 from engine.core.log import (
     log as _log,
 )
@@ -48,9 +59,11 @@ from engine.core.settings import (
     HORIZON_HOLD_S,
     MIN_TRACK_AGE_S,
     WARMUP_S,
+    mobile_height_prior,
 )
 from engine.core.types import (
     LANE_PART_ID_BASE,
+    Region,
 )
 from engine.core.types import (
     Track as _Track,
@@ -60,6 +73,7 @@ from engine.core.types import (
 )
 from engine.decision import features as decision_features
 from engine.decision import runtime as decision_mod
+from engine.depthscale import lidar as _lidar
 from engine.depthscale.anchors import (
     DepthAnchor as _DepthAnchor,
 )
@@ -75,8 +89,12 @@ from engine.depthscale.anchors import (
 from engine.depthscale.anchors import (
     plane_fit as _plane_fit,
 )
+from engine.depthscale.nolidar import curve_factor, far_factor, parse_curve, resolve_anchor
 from engine.depthscale.scale import (
     DepthScale as _DepthScale,
+)
+from engine.depthscale.scale import (
+    GroundCheck as _GroundCheck,
 )
 from engine.depthscale.scale import (
     ground_depth_distance as _ground_depth_distance,
@@ -87,13 +105,23 @@ from engine.depthscale.scale import (
 from engine.detection.items import (
     detect_items,
 )
+from engine.egosignals import foe as _foe
 from engine.egosignals import imu
 from engine.egosignals.cadence import hold_last
 from engine.egosignals.series import (
     auto_stationary as _auto_stationary,
 )
 from engine.egosignals.series import (
+    flow_heading_filter,
+)
+from engine.egosignals.series import (
     gps_at as _gps_at,
+)
+from engine.egosignals.series import (
+    heading_device as _heading_device,
+)
+from engine.egosignals.series import (
+    is_mobile as _is_mobile,
 )
 from engine.egosignals.series import (
     motion_series as _motion_series,
@@ -107,6 +135,8 @@ from engine.egosignals.series import (
 from engine.egostate.ego import (
     Ego as _Ego,
 )
+from engine.gait.nogps import median_cadence as _median_cadence
+from engine.gait.nogps import no_gps_step as _no_gps_step
 from engine.gait.scale import (
     GpsSpeedScale,
 )
@@ -158,6 +188,9 @@ from engine.pipeline.state import FrameState, RunState
 from engine.position import fuse as pos_fuse
 from engine.position import steps as pos_steps
 from engine.roles.roles import (
+    approach_in_zone,
+)
+from engine.roles.roles import (
     assign_role as _assign_role,
 )
 from engine.roles.roles import (
@@ -194,14 +227,17 @@ from engine.speech.walls import (
     passing_close as _passing_close,
 )
 from engine.surface.horizon import (
+    HorizonAbsolute,
     HorizonGravity,
     estimate_horizon,
 )
 from engine.surface.region import (
-    smooth_bounds as _smooth_bounds,
+    map_surface_group,
+    seed_share,
+    walking_region,
 )
 from engine.surface.region import (
-    walking_region,
+    smooth_bounds as _smooth_bounds,
 )
 from engine.surface.trackers import (
     CrosswalkTracker as _CrosswalkTracker,
@@ -215,8 +251,17 @@ from engine.surface.trackers import (
 from engine.tracking.coast import (
     Coast as _Coast,
 )
+from engine.tracking.hold import (
+    NearHold as _NearHold,
+)
+from engine.tracking.hold import (
+    mode_on as _mode_on,
+)
 from engine.tracking.match import (
     match as _match,
+)
+from engine.tracking.relink import (
+    relink as _relink,
 )
 from engine.tracking.velocity import (
     closing_mps as _closing_mps,
@@ -245,6 +290,8 @@ from engine.worldtracks import tracks as wt_mod
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from engine.core.types import Item
 
 # v26.4.10: the learned walking speed is a release of HackEye-Models (``HACKEYE_STEPS_MODEL`` overrides); a missing file = ``rule``.
 DEFAULT_STEPS_MODEL = "/hackeye-models/Steps-HackEye26.4.4.json"
@@ -308,6 +355,18 @@ def _fused_pose(s: RunState) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     return out, info
 
 
+_MARGIN_KEYS = ("dangerSteps", "movingDangerSteps", "approachDangerSteps", "proximitySteps")
+
+
+def widen_roles(roles: dict[str, Any], margin: float) -> dict[str, Any]:
+    """v26.5.16 (A5): a copy of ``roles`` whose warning reach keys are x ``1 + margin`` (the no-LiDAR distance uncertainty)."""
+    out = dict(roles)
+    for k in _MARGIN_KEYS:
+        if k in out:
+            out[k] = out[k] * (1.0 + margin)
+    return out
+
+
 def setup(
     grids: Any,
     times: Any,
@@ -321,6 +380,7 @@ def setup(
     worldmap_config: Any,
     progress: Any,
     sensors: Any,
+    lidar: Any = None,
 ) -> RunState:
     """The setup block of ``run_collision`` (everything before the frame loop): builds, fills and returns the run state ``s``."""
     s = RunState()
@@ -336,13 +396,44 @@ def setup(
     s.worldmap_config = worldmap_config
     s.progress = progress
     s.sensors = sensors
+    s.lidar_in = lidar
     if s.worldmap_config is None:
         s.worldmap_config = wm_config.default_config_loader()
     s.grids = np.asarray(s.grids)
     s.times = np.asarray(s.times, dtype=float)
     s.n, s.gh, s.gw = s.grids.shape
     s.ids = resolve_class_ids(s.config, s.class_names)
-    s.f = focal_px(s.gw, s.settings.hfov_deg)
+    # v26.5.1: a calibrated lens (source K, pinhole) from the settings, scaled to the grid; None = the hfov-only maths
+    s.k_lens = getattr(s.settings, "lens", None)
+    if s.k_lens is not None and getattr(s.settings, "projection", "rectilinear") == "fisheye":
+        s.k_lens = None  # a K lens is a pinhole: never on a fisheye run
+    if s.k_lens is not None:
+        s.k_lens = lens_for(s.k_lens, s.settings.hfov_deg, "rectilinear", s.gw, s.gh)
+    s.f = focal_px(s.gw, s.settings.hfov_deg, s.k_lens)
+    # v26.5.3 (2.3c): the grid-cell thresholds of the rules are cells of the GoPro lens; a mobile rig converts them with its own
+    # lens (same angles, same metres). GoPro: the identity, the config is not touched (0 drift).
+    _proj = getattr(s.settings, "projection", "rectilinear")
+    _mob0 = bool(
+        s.sensors is not None and s.config["ego"].get("sensors", True) and _is_mobile(s.sensors) and _proj != "fisheye"
+    )
+    # v26.5.5: the mobile camera height prior (no LiDAR only; a LiDAR run measures its own height; GoPro: unchanged)
+    _lid_mode = str(((s.config.get("depth") or {}).get("lidar") or {}).get("mode", "auto"))
+    _cnl = (s.config.get("calibration") or {}).get("noLidar") or {}  # v26.5.16 A3
+    s.settings = mobile_height_prior(
+        s.settings,
+        _mob0,
+        s.lidar_in is not None and _lid_mode != "off",
+        float(_cnl.get("heightScale", 1.0)),
+        float(_cnl.get("heightOffsetM", 0.0)),
+    )
+    s.cell_scale = _cells.scale_for(
+        s.k_lens
+        if s.k_lens is not None
+        else (Lens.from_hfov(s.settings.hfov_deg, "rectilinear", s.gw, s.gh) if _mob0 else None),
+        (s.config.get("cells") or {}).get("mode", "mobile"),
+        _mob0,
+    )
+    s.config, s.cell_keys = _cells.converted_config(s.config, s.cell_scale)
     s.geo_cfg, s.roles, s.trk = s.config["geometry"], s.config["roles"], s.config["tracking"]
     s.lane_half = s.geo_cfg["laneHalfWidthM"]
     s.labels = s.config.get("spokenLabels", {})
@@ -386,12 +477,20 @@ def setup(
     # "pinhole". Depth models are trained on pinhole images; on 4929 pinhole rays nevertheless fitted worse (level
     # further from the reference, gait check 1.87 vs 1.40), so "lens" stays the default -- see DECISIONS v26.1.10 f-up 5.
     s.depth_rays = "rectilinear" if s.dist_cfg.get("depthRayModel", "lens") == "pinhole" else s.projection
+    s.lens = (
+        s.k_lens
+        if s.k_lens is not None
+        else Lens.from_hfov(s.settings.hfov_deg, "fisheye" if s.projection == "fisheye" else "rectilinear", s.gw, s.gh)
+    )
     s.depth_t = s.depth_maps = None
     s.anchor_mode = None
     if s.depth is not None:
         s.anchor_mode = s.depth.get("anchor") or (
             "per-frame" if s.depth.get("units", "metric") == "relative" else "none"
         )
+        # v26.5.21 (``hkm``): plane + LiDAR when a LiDAR is read, else the plain metric map
+        _lid_read = bool(_mob0 and s.lidar_in is not None and _lid_mode != "off")
+        s.anchor_mode = resolve_anchor(s.anchor_mode, _lid_read)
         if s.anchor_mode not in ("per-frame", "initial", "plane", "none"):
             s.anchor_mode = "none"
     s.relative = s.anchor_mode in ("per-frame", "initial", "plane")  # anchored on the ground (else plain metric metres)
@@ -433,7 +532,7 @@ def setup(
     s.item_lens_mode = str(s.dist_cfg.get("itemLens", "depth"))
     s.lens_all = s.item_lens_mode == "all" and s.source == "depth"
     s.item_lens = (
-        groundgeom.Geometry(s.gh, s.gw, s.settings.hfov_deg, s.projection, s.settings.camera_height_m)
+        groundgeom.Geometry(s.gh, s.gw, s.settings.hfov_deg, s.projection, s.settings.camera_height_m, s.lens)
         if s.projection == "fisheye" and s.item_lens_mode in ("depth", "all")
         else None
     )
@@ -443,7 +542,9 @@ def setup(
     s.gd_on = s.source == "depth" and s.depth is not None and s.obj_mode != "depth"
     s.corrector = s.hsig = s.surf_lut = None
     if s.gd_on:
-        s.gd_geo = groundgeom.Geometry(s.gh, s.gw, s.settings.hfov_deg, s.projection, s.settings.camera_height_m)
+        s.gd_geo = groundgeom.Geometry(
+            s.gh, s.gw, s.settings.hfov_deg, s.projection, s.settings.camera_height_m, s.lens
+        )
         s.corrector = Corrector(s.gd_cfg, s.gd_geo)
         s.hsig = HorizonSigma(s.gd_cfg, s.gh)
         s.surf_lut = (
@@ -459,7 +560,37 @@ def setup(
     s.win_bounds = (0.0, 1.0)
     if s.window is not None:
         s.win_bounds = (s.window["c0"] / s.gw, (s.window["c0"] + s.window["cols"]) / s.gw)
-    s.mser = _motion_series(s.motion, s.settings.hfov_deg, s.ego_cfg)
+    # v26.5.3: the flow heading is the lens bearing of the image shift (a K lens); the hfov-only lens keeps ``dx * hfov``
+    s.flow_lens = s.k_lens if s.cell_scale.on else None  # (mobile rigs; ``cells.mode`` false = the hfov maths)
+    # v26.5.17 (W2, ``calibration.noImu.*``): a phone whose sensors have no gyro / accelerometer arrays (real or ``ego.simulate.drop``
+    # imu); these keys apply to such a pass only (null / empty / 1.0 = the shared settings)
+    _cni = (s.config.get("calibration") or {}).get("noImu") or {}
+    s.no_imu = bool(
+        s.sensors is not None
+        and s.ego_cfg.get("sensors", True)
+        and _is_mobile(s.sensors)
+        and s.projection != "fisheye"
+        and not ("gyro" in s.sensors and "accl" in s.sensors)
+    )
+    _ego_m = s.ego_cfg
+    _cni_st = {k: v for k, v in (_cni.get("stationary") or {}).items() if v is not None}
+    if s.no_imu and _cni_st:
+        _ego_m = {**s.ego_cfg, "stationary": {**(s.ego_cfg.get("stationary") or {}), **_cni_st}}
+    if s.no_imu and (_cni.get("horizonEma") is not None or _cni.get("horizonMaxStep") is not None):
+        s.geo_cfg = {
+            **s.geo_cfg,
+            **{k: float(_cni[k]) for k in ("horizonEma", "horizonMaxStep") if _cni.get(k) is not None},
+        }
+    s.mser = _motion_series(s.motion, s.settings.hfov_deg, _ego_m, s.flow_lens)
+    if (
+        s.no_imu
+        and s.mser is not None
+        and (float(_cni.get("flowHeadingGain", 1.0)) != 1.0 or float(_cni.get("flowHeadingTauS", 0.0)) > 0.0)
+    ):
+        s.mser = (s.mser[0], s.mser[1], flow_heading_filter(s.mser[0], s.mser[2], _cni), s.mser[3])
+    s.pan_deg_per_frac = (
+        float(s.settings.hfov_deg) if s.flow_lens is None else math.degrees(s.flow_lens.w / s.flow_lens.fx)
+    )  # degrees of flow heading per image width of shift
     s.flow_hcum = None if s.mser is None else s.mser[2]
     s.sser = (
         _sensor_series(s.sensors, s.mser, s.times, s.ego_cfg, s.settings.hfov_deg)
@@ -488,13 +619,21 @@ def setup(
         else:  # auto
             s.stat_s, s.stationary_source = _auto_stationary(s.flow_stat, s.sser["stat_imu"])
         _sensor_heading(s.sser, s.stat_s, s.ego_cfg)
-        if s.h_src in ("auto", "imu", "gyro"):
+        if s.h_src in ("auto", "imu", "gyro", "device") and (
+            "heading_dev" in s.sser and _heading_device(s.h_src, s.sser, s.ego_cfg)
+        ):
+            # v26.5.1: the phone's own fused attitude (CoreMotion q / headingDeg): only its changes are used, unwrapped
+            s.use_gps = False
+            s.hcum_s, s.heading_source = s.sser["heading_dev"], "device"
+        elif s.h_src in ("auto", "imu", "gyro", "device"):
             # v26.2.12: "auto" and "imu" are the gyro heading WITH the slow GPS course correction (ego.gps.course) -- the resolved label says
             # "imu+gps" when at least one GPS update was applied; "gyro" is the pure gyro heading (label "imu")
             s.use_gps = (
                 s.h_src != "gyro"
                 and bool((s.ego_cfg.get("gps") or {}).get("course", True))
                 and bool((s.ego_cfg.get("gps") or {}).get("enabled", True))
+                # v26.5.1: a phone's 1 Hz GPS course bent the heading ~24 deg over a walk: off unless ``gps.mobileCourse``
+                and (not _is_mobile(s.sensors) or bool((s.ego_cfg.get("gps") or {}).get("mobileCourse", False)))
             )
             s.hcum_s = s.sser["heading_gps"] if s.use_gps else s.sser["heading_imu"]
             s.heading_source = "imu+gps" if s.use_gps and s.sser["info"].get("gpsUpdates") else "imu"
@@ -511,6 +650,184 @@ def setup(
                 s.gps_scale = None  # the slow GPS speed scale would count the same correction twice
                 s.step_source, s.step_windows_s = "gps", round(s.gst["windowsS"], 1)
                 s.step_info = {k: round(v, 3) if isinstance(v, float) else v for k, v in s.gst.items()}
+    # v26.5.17 (W2, ``calibration.noImu.gpsStep``): a phone WITHOUT IMU arrays (real or simulated) but with a GPS takes the step length
+    # from the GPS speed / the IMAGE cadence (the same median as above); the unit-less ``mser`` has the image cadence and stationary
+    if (
+        s.no_imu
+        and s.sser is None
+        and s.mser is not None
+        and bool(_cni.get("gpsStep", False))
+        and s.sensors is not None
+        and s.ego_cfg.get("sensors", True)
+        and _is_mobile(s.sensors)
+        and s.projection != "fisheye"
+        and s.sl_cfg.get("source", "auto") == "auto"
+        and not getattr(s.settings, "step_length_user", False)
+    ):
+        s.gst = imu.gps_step_length(
+            s.sensors, s.mser[0], s.mser[1], s.mser[3], {**(s.ego_cfg.get("gps") or {}), **s.sl_cfg}
+        )
+        if s.gst is not None:
+            s.step_len = s.step_len0 = s.gst["stepM"]
+            s.gps_scale = None
+            s.step_source, s.step_windows_s = "gps", round(s.gst["windowsS"], 1)
+            s.step_info = {k: round(v, 3) if isinstance(v, float) else v for k, v in s.gst.items()}
+    # v26.5.17 (W1, ``calibration.noGps``): a phone WITHOUT a GPS (real or simulated) has only the prior step (ratio x height); the
+    # keys (default null = off) replace the ratio and / or add a cadence term (the run's own median walking cadence)
+    _cng = (s.config.get("calibration") or {}).get("noGps") or {}
+    if (
+        s.step_source == "prior"
+        and s.mser is not None
+        and s.sensors is not None
+        and (_cng.get("stepRatio") is not None or _cng.get("cadenceSlope") is not None)
+        and s.ego_cfg.get("sensors", True)
+        and _is_mobile(s.sensors)
+        and s.projection != "fisheye"
+        and len(s.sensors.get("gps_t", ())) < 10
+        and s.sl_cfg.get("source", "auto") == "auto"
+        and not getattr(s.settings, "step_length_user", False)
+    ):
+        _ng = _no_gps_step(
+            _cng,
+            getattr(s.settings, "user_height_m", None),
+            getattr(s.settings, "step_ratio", None),
+            _median_cadence(s.mser[1], s.mser[3], float(s.sl_cfg.get("minCadenceHz", 1.0))),
+            (float(s.sl_cfg.get("rangeM", [0.5, 1.1])[0]), float(s.sl_cfg.get("rangeM", [0.5, 1.1])[1])),
+        )
+        if _ng is not None:
+            s.step_len = s.step_len0 = _ng
+            s.step_source = "noGps"
+    # v26.5.1 (user Q1): the walking frame. ``ego.walkingFrame`` "auto" = on for a mobile rig (the phone's host IMU), "camera" =
+    # the lane, the clock and "ahead" follow the camera axis (GoPro, and today's behaviour). psi_w comes from the GPS course and the
+    # phone's ABSOLUTE attitude heading; without them it is 0 ("none").
+    s.walk_on = False
+    # v26.5.15: a phone without IMU arrays (``sser`` None) stays a phone; what needs the IMU series (absolute horizon, roll,
+    # the walking frame) requires ``sser`` below and falls back to the image / flow paths
+    s.mobile = bool(
+        s.sensors is not None and s.ego_cfg.get("sensors", True) and _is_mobile(s.sensors) and s.projection != "fisheye"
+    )
+    _hzc = s.config.get("horizon") or {}
+    # v26.5.7: a phone (mobile rig, pinhole lens) takes the ABSOLUTE gravity horizon (``horizon.mobileSource``) and, with depth distances, the tilted
+    # pinhole ground geometry (``horizon.mobileTilt``); the GoPro (fisheye, no ``imu.host``) keeps its source and its formulas (0 drift)
+    s.hz_abs = bool(
+        s.sser is not None
+        and s.mobile
+        and s.lens.model == "pinhole"
+        and str(_hzc.get("mobileSource", "absolute")) == "absolute"
+    )
+    s.tilt = bool(s.mobile and s.lens.model == "pinhole" and s.source == "depth" and _hzc.get("mobileTilt", True))
+    s.tilt_features = bool(s.tilt and (s.config.get("distance") or {}).get("mobileFeatureGround", True))
+    s.roll_on = bool(
+        s.sser is not None
+        and (s.ego_cfg.get("rollCorrect", False) or (s.mobile and s.ego_cfg.get("mobileRollCorrect", False)))
+    )
+    s.walk_psi = s.walk_valid = None
+    s.walk_info = None
+    # v26.5.2: LiDAR depth (optional, mobile rigs): the scale anchor, the near fusion and the ground-plane height; and the
+    # near-range correction of the scaled mono depth of a mobile rig (it is not used on a frame whose scale is LiDAR's)
+    s.lidar = None
+    s.obj_factor = s.obj_lut = None
+    s.lid_cfg = (s.config.get("depth") or {}).get("lidar") or {}
+    if (
+        s.lidar_in is not None
+        and s.mobile
+        and s.relative
+        and s.depth_maps is not None
+        and str(s.lid_cfg.get("mode", "auto")) != "off"
+    ):
+        _kinds = wmap.class_kinds(
+            s.worldmap_config if s.worldmap_config is not None else wmap.load_config(), list(s.class_names)
+        )
+        s.lidar = _lidar.LidarDepth(
+            s.lid_cfg,
+            s.lens,
+            s.depth_maps.shape[-2],
+            s.depth_maps.shape[-1],
+            s.gh,
+            s.gw,
+            (_kinds == wmap.KIND_SURFACE) | (_kinds == wmap.KIND_OBJECT),  # static ground and static objects
+        )
+    _mob = (s.config.get("depth") or {}).get("mobile") or {}
+    # v26.5.6: a mobile rig WITHOUT LiDAR uses ``objectFactorNoLidar`` when set (LiDAR runs keep ``objectFactor``)
+    _of = float(
+        _mob.get("objectFactorNoLidar", _mob.get("objectFactor", 1.0))
+        if s.lidar is None
+        else _mob.get("objectFactor", 1.0)
+    )
+    if s.mobile and s.plane and _of != 1.0 and s.depth_maps is not None:
+        s.obj_factor = _of
+        _kinds = wmap.class_kinds(
+            s.worldmap_config if s.worldmap_config is not None else wmap.load_config(), list(s.class_names)
+        )
+        s.obj_lut = _kinds == wmap.KIND_OBJECT
+    # v26.5.16 A1: a mobile rig WITHOUT LiDAR corrects the depth distance by a fitted curve (``depth.mobile.noLidar.curve``)
+    s.nl_curve = None
+    if s.mobile and s.lidar is None and s.depth_maps is not None:
+        s.nl_curve = parse_curve((_mob.get("noLidar") or {}).get("curve"))
+    # v26.5.21: a mobile rig WITH LiDAR corrects the scaled mono distance beyond the fusion blend by a fitted curve (``depth.mobile.lidar.farCurve``)
+    s.far_curve = None
+    s.far_reach = 0.0  # (a float once the rig has a LiDAR)
+    if s.lidar is not None:
+        s.far_curve = parse_curve((_mob.get("lidar") or {}).get("farCurve"))
+        s.far_reach = float(s.lidar.near_m) + float(s.lidar.blend_m)
+    # v26.5.16 A5: a mobile rig WITHOUT LiDAR widens the warning reach by ``calibration.noLidar.stepMargin`` (a fraction: 0.2 = +20 %)
+    _sm = float(_cnl.get("stepMargin", 0.0))
+    if s.mobile and s.lidar is None and _sm > 0.0:
+        s.roles = widen_roles(s.roles, _sm)
+    # v26.5.9: a mobile rig's ground-contact cross-check of the depth distance beyond the LiDAR's reach
+    s.gcheck = None
+    _gc = (s.config.get("distance") or {}).get("groundCheck") or {}
+    if s.lidar is not None:  # v26.5.16 A4: the near no-LiDAR rule set is never read on a LiDAR pass
+        _gc = {k: v for k, v in _gc.items() if k != "noLidar"}
+    if s.mobile and s.source == "depth" and s.depth_maps is not None and _gc.get("enabled", False):
+        s.gcheck = _GroundCheck(
+            _gc,
+            s.gh,
+            wmap.class_kinds(
+                s.worldmap_config if s.worldmap_config is not None else wmap.load_config(), list(s.class_names)
+            )
+            == wmap.KIND_SURFACE,
+        )
+    # v26.5.4: a mobile rig WITHOUT LiDAR keeps tracking the plane scale (LiDAR runs keep the frozen plane fallback)
+    _pt = (s.config.get("distance") or {}).get("planeTrack") or {}
+    if s.mobile and s.plane and s.lidar is None and s.depth_maps is not None and _pt.get("enabled", False):
+        s.anchor.set_track(_pt)
+    wf = str(s.ego_cfg.get("walkingFrame", "camera"))
+    if wf not in ("auto", "camera", "foe", "gps"):
+        raise ValueError(f"ego.walkingFrame must be 'auto', 'camera', 'foe' or 'gps', not {wf!r}")
+    # v26.5.3: "foe" = the focus-of-expansion estimator, "gps" = v26.5.1's GPS course minus the device heading; "auto" (a mobile
+    # rig only) = "foe" when ``ego.foe.auto`` is true (the plan's accept test: shipped false, see DECISIONS), else "gps"
+    wf_kind = (
+        (("foe" if (s.ego_cfg.get("foe") or {}).get("auto", False) else "gps") if wf == "auto" else wf)
+        if s.mobile and s.sser is not None
+        else "camera"
+    )
+    s.walk_label = "gps"
+    if wf_kind == "foe":
+        assert s.sser is not None  # wf_kind is "camera" without the IMU series
+        s.walk_on = True
+        s.walk_label = "foe"
+        s.walk_psi, s.walk_valid, s.walk_info = _foe.walking_yaw_foe(
+            s.mt_s,
+            (s.motion or {}).get("foe"),
+            s.lens,
+            s.sser["heading_imu"],
+            s.sser.get("stat_imu"),
+            s.ego_cfg.get("foe") or {},
+        )
+    elif wf_kind == "gps":
+        assert s.sser is not None
+        s.walk_on = True
+        if "heading_dev_abs" in s.sser:
+            s.walk_psi, s.walk_valid, s.walk_info = imu.walking_yaw(
+                s.sser["s"],
+                s.mt_s,
+                s.sser["heading_dev_abs"],
+                {**(s.ego_cfg.get("gps") or {}), **(s.ego_cfg.get("walkYaw") or {})},
+            )
+        else:
+            s.walk_psi, s.walk_valid = np.zeros(len(s.mt_s)), np.zeros(len(s.mt_s), dtype=bool)
+            s.walk_info = {"observations": 0, "estimates": 0, "medianDeg": 0.0, "iqrDeg": 0.0}
     s.fused = None
     s.pose_info = None
     s.pose_source = str(s.ego_cfg.get("poseSource", "legacy"))
@@ -528,9 +845,44 @@ def setup(
     s.policy = SpeechPolicy(s.config)
     s.world = _WorldMemory(s.config.get("memory", {}), enabled=s.mser is not None)
     s.policy.world = s.world
-    s.coast = _Coast(s.config.get("coast", {}))
+    # v26.5.3 (mobile rigs only; GoPro unchanged): the near-zone hold (statics from memory; movers coast longer) and the side hold
+    s.hold = _NearHold(s.roles.get("nearHold") or {}, bool(s.mobile))
+    s.thin_pole = _mode_on((s.roles.get("thinPole") or {}).get("enabled", False), bool(s.mobile))  # v26.5.8
+    _sh = s.roles.get("sideHold") or {}
+    s.side_on = _mode_on(_sh.get("enabled", False), bool(s.mobile))
+    s.coast = _Coast(
+        s.config.get("coast", {}),
+        {
+            "side": float(_sh.get("seconds", 4.0)) if s.side_on else None,
+            "near": float((s.roles.get("nearHold") or {}).get("moverSeconds", 4.0)) if s.hold.on else None,
+            "edgeDeg": float(_sh.get("edgeMarginDeg", 5.0)),
+            "edgeFrac": float(_sh.get("edgeFrac", 0.02)),
+            "minSpeedMps": float(_sh.get("minSpeedMps", 0.3)),
+            "maxPersonMps": float(_sh.get("maxPersonMps", 2.5)),
+            "maxMps": float(_sh.get("maxMps", 8.0)),
+            "minAgeS": float(_sh.get("minAgeS", 1.0)),
+            "nearM": s.hold.margin_m,
+        }
+        if (s.side_on or s.hold.on)
+        else None,
+    )
+    s.hold_surf = None
+    if s.hold.on:
+        s.hold_surf = (
+            wmap.class_kinds(
+                s.worldmap_config if s.worldmap_config is not None else wmap.load_config(), list(s.class_names)
+            )
+            == wmap.KIND_SURFACE
+        )
+    _pb = (
+        s.roles.get("peopleBeside") or {}
+    )  # v26.5.3: people beside the path stay silent; a person we catch up on beeps
+    s.pb_on = _mode_on(_pb.get("enabled", False), bool(s.mobile))
+    s.pb_cfg = _pb
+    s.pb_counts = {"beside": 0, "catchUp": 0}
+    s.pb_log = []
     s.wtracks = wt_mod.WorldTracks(
-        s.config.get("worldTracks"), s.lane_half, s.settings.hfov_deg
+        s.config.get("worldTracks"), s.lane_half, s.settings.hfov_deg, s.k_lens
     )  # v26.2.9: shadow mode, feeds no decision
     s.decision = decision_mod.DecisionPass(s.config.get("decision"))  # v26.4.8: "rule" unless asked for
     s.wt_rows = None
@@ -554,6 +906,7 @@ def setup(
             s.step_len,
             s.obj_mode,
             wcfg=s.worldmap_config,
+            tilt=s.tilt,
         )
     s.map_ms = []
     s.jump_cfg = s.config.get("distance", {}).get("jump") or {}
@@ -565,9 +918,31 @@ def setup(
     s.pass_cfg = s.follow_cfg.get("passing") or {}  # v26.2.13: soft beeps for a person passing close
     s.full_all = bool((s.config.get("output") or {}).get("fullAllItems", False))
     s.mover = _OwnMotion(s.config.get("motion") or {})  # v26.2.14: the own velocity of the movers
+    s.mover.set_rig(bool(s.mobile))  # v26.5.9: ``motion.trust`` ("mobile": a phone only)
     s.policy.motion_on = s.mover.on
     s.blk_cfg = s.config.get("blocked") or {}
+    if s.mobile:  # v26.5.8: ``blocked.mobile`` overrides the keys for a phone (the GoPro keeps them)
+        s.blk_cfg = {**s.blk_cfg, **(s.blk_cfg.get("mobile") or {})}
+    s.policy.blocked_cfg = s.blk_cfg  # (v26.5.8: the policy keeps what the blockage stands on out of its other phrases)
+    s.policy.thin_defer = _mode_on(
+        s.policy.cfg.get("thinDefer", False), s.mobile
+    )  # v26.5.8: no thin notice one frame before the same pole's danger phrase
+    s.policy.blocked_dup = _mode_on((s.policy.cfg.get("blockedDup") or {}).get("enabled", False), s.mobile)  # v26.5.8
+    s.policy.away_warned_on = _mode_on(
+        (s.policy.away_cfg or {}).get("warnedGate", False), s.mobile
+    )  # v26.5.9: "moved away" only for an object warned about, not just now
+    for _flag, _key in (
+        ("nocut_on", "noCut"),
+        ("samewall_on", "sameWall"),
+        ("sidebeep_on", "sideBeep"),
+        ("take_on", "blockedTake"),
+    ):  # v26.5.9: the composition rules (``speech.<key>.enabled``: true | "mobile")
+        setattr(s.policy, _flag, _mode_on((s.policy.cfg.get(_key) or {}).get("enabled", False), s.mobile))
+    s.policy.silent_on = _mode_on(
+        (s.policy.silent_cfg or {}).get("enabled", False), s.mobile
+    )  # v26.5.8: no phrase for what cannot hit us
     s.blk_run, s.blk_last_t, s.blk_pos, s.blk_kind = 0, -math.inf, None, None
+    s.blk_start_t = -math.inf
     s.blk_seen_t, s.blk_open = (
         -math.inf,
         False,
@@ -594,13 +969,18 @@ def setup(
     s.h_state = s.horizon  # the image horizon estimate's own state (the gravity horizon never feeds back into it)
     s.hz_cfg = s.config.get("horizon") or {}
     s.hz_source = str(s.hz_cfg.get("source", "image")) if s.sser is not None else "image"
+    if s.hz_abs:
+        s.hz_source = "absolute"
     s.hz_off = (
-        HorizonGravity(
+        HorizonAbsolute(s.hz_cfg, s.lens)
+        if s.hz_abs
+        else HorizonGravity(
             {**s.hz_cfg, "horizonValidRange": s.geo_cfg["horizonValidRange"]},
             s.gh,
             s.gw,
             s.settings.hfov_deg,
             s.projection,
+            s.lens,
         )
         if s.hz_source != "image"
         else None
@@ -626,12 +1006,38 @@ def setup(
     return s
 
 
+def _traffic_region(s: RunState, f: FrameState, sm: Any, lane_half: float) -> Any:
+    """v26.5.13 (phone, ``worldmap.traffic``): the image's seed-box vote is unsure (the leading surface group holds less than
+    ``surfaces.mapSurface.maxShare`` of the box's surface pixels, or the box has none) and the map (previous frame) holds
+    traffic-inferred cells under the user's lane: the region takes that group (same mask / bounds, new label). Unchanged
+    (the very same object) in every other case, and without an image region, so a GoPro run is untouched."""
+    mcfg = s.config["surfaces"].get("mapSurface")
+    if not mcfg or sm is None or sm.wm.fusion.tr is None or sm.classes is None or sm.wm.last_traffic is None:
+        return f.region
+    if f.region is None or seed_share(f.grid, s.ids, s.config) >= float(mcfg.get("maxShare", 0.6)):
+        return f.region
+    grp = map_surface_group(
+        sm.classes,
+        ((sm.wm.last_traffic[0] >> 6) & 1).astype(bool),
+        sm.ob.fwd,
+        sm.ob.right,
+        s.ids,
+        float(lane_half),
+        mcfg,
+    )
+    if grp is None or f.region.group == grp:
+        return f.region
+    return Region(grp, s.config["surfaces"]["groups"][grp]["label"], f.region.mask, f.region.left, f.region.right)
+
+
 def surface_region(s: RunState, f: FrameState) -> None:
     if not f.keyframe:  # v26.4.9: no image on this tick: the last keyframe's frame values stand
         keyframe.restore_fields(s, f)
         return
     # 1. walking region (+ debounced surface)
     f.region = walking_region(f.grid, s.ids, s.config)
+    # v26.5.13: the traffic-inferred surface where the image seed vote is unsure
+    f.region = _traffic_region(s, f, s.smap, s.lane_half)
     f.group = None if f.region is None else f.region.group
     f.adopted = s.surface.update(f.t, f.group)
     if f.adopted is not None:
@@ -667,11 +1073,31 @@ def surface_horizon(s: RunState, f: FrameState) -> None:
     s.h_state = s.horizon
 
 
+def _camera_height_m(s: RunState) -> float:
+    """The camera height the visible-ground distance uses: the LiDAR ground plane's (median over 10 s) when the run has
+    it, else the setting (v26.5.2)."""
+    h = None if s.lidar is None else s.lidar.height_m()
+    return float(s.settings.camera_height_m) if h is None else h
+
+
+def _lidar_ego(s: RunState, f: FrameState) -> dict[str, Any]:
+    """v26.5.2: the ego block's camera height (with its source) and LiDAR fields; nothing without a LiDAR run."""
+    if s.lidar is None:
+        return {}
+    h = s.lidar.height_m()
+    return {
+        "cameraHeightM": _r(float(s.settings.camera_height_m) if h is None else h, 3),
+        "cameraHeightSource": "setting" if h is None else "lidar",
+        **(f.lid_out or {}),
+    }
+
+
 def egosignals_lookup(s: RunState, f: FrameState) -> None:
     f.cadence = f.heading = f.flow_heading = None
     f.stationary = False
     f.ego_sens = {}
     f.ego_pose = {}
+    f.walk_yaw, f.walk_src, f.ground_visible = 0.0, None, None
     if s.mser is not None:
         f.mt, f.cad, f.hcum, f.stat = s.mser
         f.j = int(np.clip(np.searchsorted(f.mt, f.t), 0, len(f.mt) - 1))
@@ -700,15 +1126,32 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
                 "rollDeg": _r(f.roll_now, 2),
                 "gps": _gps_at(s.sser["s"], f.t, s.ego_cfg.get("gps") or {}),
             }
-            if s.ego_cfg.get("rollCorrect", False):
+            if s.roll_on:
                 f.ego_sens["rollCorrectDeg"] = _r(
                     f.roll_now, 2
                 )  # the roll the ground geometry undoes (items here, the map in worldmap.Observer)
             if s.hz_off is not None:
                 s.horizon = s.hz_off.update(f.t, f.pitch_now, s.h_state, s.hz_source)
                 f.ego_sens["horizonImageY"] = round(s.h_state, 4)
+            if s.mobile:
+                # v26.5.7: the phone's wobble: |d pitch / dt| (deg/s, central difference of the pitch series over +-50 ms) at this frame;
+                # the world map votes this frame's surfaces with less weight when it is large (``worldmap.wobbleDegPerS``)
+                f.ego_sens["pitchRateDegS"] = _r(
+                    abs(
+                        float(np.interp(f.t + 0.05, f.mt, s.sser["pitch"]))
+                        - float(np.interp(f.t - 0.05, f.mt, s.sser["pitch"]))
+                    )
+                    / 0.1,
+                    2,
+                )
+                # v26.5.1: psi_w (the walking axis right of the camera axis) at this frame, and where the picture's lowest row meets
+                # the ground along it (the live tilt, the lens, the camera height)
+                if s.walk_on:
+                    f.walk_src = s.walk_label if bool(s.walk_valid[f.j]) else "none"
+                    f.walk_yaw = float(s.walk_psi[f.j]) if f.walk_src != "none" else 0.0
+                f.ground_visible = ground_visible_from_m(s.lens, f.pitch_now, _camera_height_m(s), f.walk_yaw)
     f.walk_cadence = None if f.stationary else f.cadence  # a standing user's bob is not a gait
-    if s.sser is not None and s.ego_cfg.get("rollCorrect", False):
+    if s.sser is not None and s.roll_on:
         f._roll = math.radians(f.ego_sens.get("rollCorrectDeg") or 0.0)
         for _g in (s.item_lens, s.gd_geo if s.gd_on else None):
             if _g is not None:
@@ -733,16 +1176,61 @@ def surface_crosswalk(s: RunState, f: FrameState) -> None:
         s.cw_marks.append((f.t, f.cw_change))
 
 
+def _lidar_depth(s: RunState, f: FrameState) -> Any:
+    """v26.5.2: the frame's LiDAR (None = none / held out): scale anchor, ground-plane height, near fusion. Sets
+    ``f.lid_scale`` (the smoothed scale while it holds) and ``f.lid_out`` (the ego block's LiDAR fields); returns the
+    depth map (raw units) the items, the ground and the map read."""
+    lid = s.lidar_in(f.t)
+    L = s.lidar
+    n = L.update_scale(f.t, f.dt, f.dmap, lid, f.grid)
+    f.lid_scale = L.scale
+    if lid is not None:
+        L.add_fit(f.t, L.fit_plane(lid, None if f.region is None else f.region.mask))
+    f.lid_out = {
+        "lidarPixels": n,
+        "lidarHeightM": None if L.last_fit is None or L.last_fit[0] != f.t else _r(L.last_fit[1], 3),
+        "lidarPitchDeg": None if L.last_fit is None or L.last_fit[0] != f.t else _r(L.last_fit[2], 2),
+    }
+    L.pref = L.prefer_raw(lid)  # v26.5.5: read by the item depth (``item_depth_m``)
+    return L.fuse_raw(f.dmap, lid) if f.lid_scale is not None else f.dmap
+
+
+def _features_fixed_lane(s: RunState, f: FrameState, items: list[Any], geo_args: Any) -> list[Any]:
+    """v26.5.9 (``geometry.featuresFixedLane``, review 4, 84.34 s "crosswalk at 11:45 in 12": a crosswalk across the road beside the
+    promenade, ending at the solid line, 1.4 m off the path at 9.6 m: false positive): the danger cone (``dangerConeFromM``) is for dangers
+    only, features (crosswalk, curb, ...) keep the FIXED lane. The feature items are detected again on a fixed-lane geometry (the feature
+    classes only, the cone off so ``lane_cover`` keeps its share of the fixed lane) and replace the cone's feature items; the others stay."""
+    only = frozenset(s.geo_cfg.get("featuresFixedLaneClasses") or ())  # empty = every feature class
+    feat_ids = replace(
+        s.ids,
+        items={
+            g: ([c for c in cl if not only or s.ids.names[c] in only] if g == "feature" else [])
+            for g, cl in s.ids.items.items()
+        },
+    )
+    fixed_args = list(geo_args)
+    fixed_args[-1] = None  # (the cone is the last argument)
+    geo_fixed = _frame_geometry(*fixed_args)
+    if s.tilt and s.roll_on and geo_fixed.lens is not None:
+        geo_fixed.lens.roll = f._roll
+    cfg = {**s.config, "geometry": {**s.config["geometry"], "dangerConeFromM": None}}
+    fixed = detect_items(f.grid, feat_ids, geo_fixed, cfg, None if s.relative else f.dmap)
+    return [it for it in items if it.group != "feature" or (only and it.class_name not in only)] + fixed
+
+
 def detection(s: RunState, f: FrameState) -> None:
     if not f.keyframe:
         return
     # 3. items
     f.k = s.scale.value  # gait scale from the frames so far: metres are real-world
-    f.geo = _frame_geometry(
+    cone = s.geo_cfg.get("dangerConeFromM")
+    geo_args = (
         s.gh,
         s.gw,
         s.horizon,
-        s.settings.camera_height_m * f.k,
+        # v26.5.7: the tilted ground geometry is exact: the LiDAR plane's camera height, NOT x the gait scale k (k = 0.5 - 0.7 on the phone:
+        # it was fitted to make the 1.3 - 5 x too far level-camera distances close at the walking speed)
+        _camera_height_m(s) if s.tilt else s.settings.camera_height_m * f.k,
         s.f,
         s.settings.hfov_deg,
         s.lane_half,
@@ -751,7 +1239,16 @@ def detection(s: RunState, f: FrameState) -> None:
         s.projection,
         s.lat_off,
         s.lens_all,
+        s.lens,
+        f.walk_yaw,
+        s.tilt,
+        cone,
     )
+    f.geo = _frame_geometry(*geo_args)
+    if s.tilt and s.roll_on and f.geo.lens is not None:
+        f.geo.lens.roll = (
+            f._roll
+        )  # v26.5.7 (ego.rollCorrect on the phone): the tilted ground geometry undoes the camera roll
     f.dmap = None
     if s.depth_maps is not None:
         f.j = int(np.clip(np.searchsorted(s.depth_t, f.t), 0, len(s.depth_t) - 1))
@@ -759,8 +1256,10 @@ def detection(s: RunState, f: FrameState) -> None:
             f.j -= 1
         f.dmap = np.asarray(s.depth_maps[f.j])
     f.items = detect_items(
-        f.grid, s.ids, f.geo, s.config, None if s.relative else f.dmap
-    )  # v26.2.10: the people split reads metric depth only
+        f.grid, s.ids, f.geo, s.config, None if s.relative else f.dmap, f.dmap if s.mobile else None
+    )  # v26.2.10: the people split reads metric depth only; v26.5.9: a phone's split also reads the depth RATIOS
+    if cone and s.geo_cfg.get("featuresFixedLane", False):
+        f.items = _features_fixed_lane(s, f, f.items, geo_args)  # v26.5.9: the cone is for dangers only
     if f.dmap is not None:
         if s.relative:
             f.a_hz = s.anchor_horizon if s.anchor_horizon is not None else s.horizon  # fixed: no horizon jitter
@@ -777,16 +1276,33 @@ def detection(s: RunState, f: FrameState) -> None:
                         s.settings.hfov_deg,
                         s.depth_rays,
                         s.dist_cfg,
-                    )
+                        s.k_lens,
+                    ),
+                    f.dt,
                 )
             else:
                 f.a_raw, f.a_cells = _ground_anchor(
                     f.region, f.dmap, f.a_hz, s.settings.camera_height_m, s.gh, s.gw, s.f, s.anchor_rows
                 )
                 s.anchor.update(f.t, f.dt, f.a_raw, f.a_cells)
+        f.lid_scale = None
+        if (
+            s.obj_factor is not None
+        ):  # v26.5.2: a mobile rig: the plane-scaled mono reads static objects too far (tuned on LiDAR)
+            f.dmap = _lidar.object_correct(f.dmap, f.grid, s.obj_lut, s.obj_factor)
+        if s.lidar is not None:
+            f.dmap = _lidar_depth(s, f)
         for it in f.items:
             it.depth_on = True
-            it.depth_raw = _item_depth_m(it, f.dmap, s.gh, s.gw, s.depth_rows_frac)
+            it.depth_raw = _item_depth_m(
+                it,
+                f.dmap,
+                s.gh,
+                s.gw,
+                s.depth_rows_frac,
+                s.lidar.pref if s.lidar is not None and f.lid_scale is not None and it.group == "static" else None,
+                s.lidar.pref_min if s.lidar is not None else (3, 0.25, 8, 5.0),
+            )
 
 
 def tracking(s: RunState, f: FrameState) -> None:
@@ -796,11 +1312,18 @@ def tracking(s: RunState, f: FrameState) -> None:
     s.tracks = {k: v for k, v in s.tracks.items() if f.t - v.last_t <= s.trk["maxMissedSeconds"]}
     f.pan_shift = 0.0
     if f.flow_heading is not None and s.prev_heading is not None and s.settings.hfov_deg > 0:
-        f.pan_shift = max(-0.25, min(0.25, -(f.flow_heading - s.prev_heading) / s.settings.hfov_deg))
+        f.pan_shift = max(-0.25, min(0.25, -(f.flow_heading - s.prev_heading) / s.pan_deg_per_frac))
     s.prev_heading = f.flow_heading
     if abs(f.pan_shift) >= s.trk.get("panMatchMinShift", math.inf):
         s.last_hard_pan_t = f.t
     f.matches = _match(s.tracks, f.items, f.t, s.trk, f.pan_shift, s.people_classes)
+    relinked: dict[int, tuple[int, bool]] = {}
+    if _mode_on((s.trk.get("relink") or {}).get("enabled", False), s.mobile):
+        # v26.5.9: a new mover track where a mover track was a moment ago is the same object (the cyclist at 135 s: 4 ids in 1 s)
+        relinked = _relink(s.tracks, f.items, f.matches, f.t, s.trk["relink"])
+        for ii, (pid, take) in relinked.items():
+            if take:
+                f.matches[ii] = pid
     for ii, it in enumerate(f.items):
         f.tid = f.matches.get(ii)
         if f.tid is None:
@@ -819,6 +1342,20 @@ def tracking(s: RunState, f: FrameState) -> None:
                 it.lateral_m,
                 lane_part=it.lane_part,
             )
+            if ii in relinked:  # a fragment of a track that is still alive: its age, its "said" state and its motion
+                par = s.tracks[relinked[ii][0]]
+                f.tr = s.tracks[f.tid]
+                f.tr.first_t, f.tr.said, f.tr.mem_id, f.tr.linked_t = par.first_t, par.said, par.mem_id, par.linked_t
+                f.tr.danger_done, f.tr.final_done, f.tr.approach_done, f.tr.thin_done = (
+                    par.danger_done,
+                    par.final_done,
+                    par.approach_done,
+                    par.thin_done,
+                )
+                f.tr.mstate, f.tr.moving, f.tr.along_s, f.tr.along_t = par.mstate, par.moving, par.along_s, par.along_t
+                f.tr.closing, f.tr.still_t0, f.tr.context_seen = par.closing, par.still_t0, par.context_seen
+                s.mover.trust.parents[f.tid] = relinked[ii][0]
+                s.mover.robust.parents[f.tid] = relinked[ii][0]  # v26.5.11
         f.tr = s.tracks[f.tid]
         f.tr.box, f.tr.last_t, f.tr.last_distance, f.tr.last_lateral = (
             Box(*it.bbox),
@@ -829,7 +1366,9 @@ def tracking(s: RunState, f: FrameState) -> None:
         if it.clipped:  # distance is only a lower bound: no closing from it
             f.tr.history.clear()
         else:
-            f.tr.history.append((f.t, it.contact_y_raw))
+            f.tr.history.append(
+                (f.t, it.contact_y_raw - (s.horizon if s.hz_abs else 0.0))
+            )  # absolute horizon: rows relative to their own frame's
             f.tr.history = [h for h in f.tr.history if h[0] >= f.t - s.trk["historySeconds"] - 1e-9]
         # v26.1.12 (review 5, 90.8 s): a person's motion is available after ~0.5 s (a person who steps into view close by
         # has no 0.75 s to wait); everything else keeps motionMinSeconds
@@ -838,7 +1377,7 @@ def tracking(s: RunState, f: FrameState) -> None:
         )
         f.raw_closing = _closing_mps(
             f.tr.history,
-            s.horizon,
+            0.0 if s.hz_abs else s.horizon,
             s.settings.camera_height_m,
             s.gh,
             s.f,
@@ -861,7 +1400,7 @@ def tracking(s: RunState, f: FrameState) -> None:
                 it.lateral_m = (it.lateral_m - s.lat_off) * (f.d_s / it.distance_m) + s.lat_off
                 it.distance_m = f.d_s
         if s.relative:  # anchored ground metres (before the level c)
-            f.a_t = s.anchor.value
+            f.a_t = s.anchor.value if f.lid_scale is None else f.lid_scale
             it.depth_raw = None if (f.a_t is None or it.depth_raw is None) else f.a_t * it.depth_raw
         if it.depth_raw is not None:
             f.tr.dhist.append((f.t, it.depth_raw))  # relative: anchored metres, the level c applies at use
@@ -909,6 +1448,10 @@ def depthscale(s: RunState, f: FrameState) -> None:
             s.depth_scale_source = "ground" if s.c_source == "ground" else "prior"
         f.a_now = s.anchor.value
         f.ds = None if f.a_now is None else f.level
+        if (
+            f.lid_scale is not None
+        ):  # v26.5.2: LiDAR's scale replaces the plane / gait level (``a_now`` x ``ds`` = metres per unit)
+            f.a_now, f.ds, f.level, s.c_source, s.depth_scale_source = f.lid_scale, 1.0, 1.0, "lidar", "lidar"
     else:
         f.ds, f.a_now, s.c_source, s.depth_scale_source, f.level = 1.0, None, "metric", "metric", None
     f.dc_rep = None
@@ -933,12 +1476,26 @@ def depthscale(s: RunState, f: FrameState) -> None:
             continue
         f.tr = s.tracks[it.track_id]
         it.depth_m = f.ds * it.depth_raw  # metric: ds = 1; relative: depth_raw is anchored, ds the level c
+        if s.tilt_features and it.group == "feature":
+            continue  # v26.5.7: a feature lies ON the ground (crosswalk, curb, pothole): its distance is the tilted ground ray's, not the mono depth's
         if s.source == "depth":
             f.d_use = it.depth_m
             if f.dc_rep is not None:  # v26.2.3: range-corrected depth fused with the ground ray of a base on a surface
                 f.d_use = _ground_depth_distance(
                     it, f.tr, f.grid, s.surf_lut, s.horizon, s.gd_geo, s.gh, f.dc_rep, s.gd_cfg, s.obj_mode
                 )
+            if s.gcheck is not None and not it.lane_part:  # v26.5.9: ground contact beyond the LiDAR's reach
+                d_gc = s.gcheck.apply(
+                    it, f.grid, f.tr.contact_s if f.tr.contact_s is not None else it.contact_y, s.horizon, it.distance_m
+                )
+                if d_gc is not None:
+                    f.d_use = d_gc
+            if s.nl_curve is not None and not it.lane_part:  # v26.5.16 A1
+                f.d_use *= curve_factor(s.nl_curve, f.d_use)
+            if (
+                s.far_curve is not None and f.lid_scale is not None and not it.lane_part
+            ):  # v26.5.21: LiDAR pass, beyond the blend
+                f.d_use *= far_factor(s.far_curve, f.d_use, s.far_reach)
             # metric now: no ground scale. Lateral keeps its bearing at the new distance.
             if (
                 s.item_lens is not None and it.base_col >= 0
@@ -1084,6 +1641,10 @@ def depthscale_report(s: RunState, f: FrameState) -> None:
 def worldmap_step(s: RunState, f: FrameState) -> None:
     f.corridor_out = None
     if s.smap is not None:
+        if s.walk_on:
+            s.smap.set_walk_yaw(
+                f.walk_yaw or 0.0
+            )  # v26.5.1: the map's corridor and "ahead" tests follow the walking axis
         # v26.2.1: the map of this frame (causal), fed with the same ego values the hazards.json stores, so that the offline
         # ``worldmap.build`` reproduces it; static items are then judged on it; a static danger that left the image is a ghost
         f.frame_in = {
@@ -1117,6 +1678,8 @@ def worldmap_step(s: RunState, f: FrameState) -> None:
                 s.step_len,
                 f.ego_motion if f.ego_motion is not None else f.ego_speed,
                 s.src_counts,
+                # v26.5.4: a frame with a LiDAR scale on a mobile rig: items within LiDAR range keep the (metric) image distance
+                float(s.src_cfg.get("lidarNearM", 0.0)) if s.mobile and f.lid_scale is not None else 0.0,
             )
         f.seen_now = {it.track_id for it in f.items}
         for tid, tr in s.tracks.items():
@@ -1134,7 +1697,74 @@ def worldmap_step(s: RunState, f: FrameState) -> None:
         f.corridor_out = s.smap.corridor()
 
 
+def _walk_clock(items: list[Item], walk_yaw: float) -> None:
+    """v26.5.1: the spoken clock and the pan are relative to the WALKING axis: bearing (camera frame) - psi_w. Every item of
+    the frame, whichever stage made it (image, map, propagated, coasted, ghost); ``bearing`` stays the camera bearing."""
+    if not walk_yaw:
+        return
+    for it in items:
+        b = it.bearing - walk_yaw
+        it.clock = clock_from_bearing(b)
+        it.clock_q = clock_quarter(b)
+        it.clock_text = _clock_text(it.clock_q)
+        it.pan = pan_from_bearing(b)
+
+
+def _hold_pose(s: RunState) -> tuple[float, float, float] | None:
+    """The pose (x, y, heading deg) the held items are placed from: the online map's corrected pose of this frame
+    ("one pose"), else the world memory's."""
+    if s.one_pose and s.smap is not None:
+        pose: tuple[float, float, float] = s.smap.pose
+        return pose
+    if s.world.theta is None:
+        return None
+    return (s.world.x, s.world.y, s.world.theta)
+
+
+def _hold_view(s: RunState, f: FrameState) -> Any:
+    """``view(fwd, right) -> (inside the picture, clear walkable ground there)`` of this frame (the live tilt, the camera
+    height, the lens; the ground cells of the label grid in a small window above the place's base)."""
+    h = _camera_height_m(s)
+    p = math.radians(f.pitch_now or 0.0)
+    sp, cp = math.sin(p), math.cos(p)
+
+    def view(fwd: float, right: float) -> tuple[bool, bool]:
+        zc, yc = (
+            fwd * cp - h * sp,
+            h * cp + fwd * sp,
+        )  # the point in camera axes (the optical axis is ``pitch`` above the horizon)
+        if zc <= 0.05:
+            return False, False
+        col, row = s.lens.project(right / zc, yc / zc)
+        r, c = int(float(row)), int(float(col))
+        if not (1 <= c < s.gw - 1 and 0 <= r < s.gh - 1):
+            return False, False
+        win = np.clip(f.grid[max(0, r - 2) : r + 1, c - 1 : c + 2].astype(np.int64), 0, len(s.hold_surf) - 1)
+        return True, float(s.hold_surf[win].mean()) >= s.hold.surface_share
+
+    return view
+
+
 def tracking_coast(s: RunState, f: FrameState) -> None:
+    s.policy.walk_yaw = f.walk_yaw or 0.0
+    if s.hold.on:  # v26.5.3: statics of the lane that left the bottom edge, from memory (mobile rigs)
+        f.hold_pose = _hold_pose(s)
+        s.hold.advance(f.dt, None if f.stationary or not f.walk_cadence else f.walk_cadence * s.step_len)
+        f.items.extend(
+            s.hold.items(
+                f.t,
+                {it.track_id: it for it in f.items if not it.ghost},
+                f.hold_pose,
+                s.tracks,
+                s.lane_half,
+                s.step_len,
+                f.keyframe,
+                (lambda tid, t: s.wtracks.lookup(tid, t)) if s.wtracks.on else None,
+                f.ground_visible,
+                _hold_view(s, f) if f.keyframe and f.ground_visible is not None else None,
+                {it.track_id for it in f.items if it.ghost},
+            )
+        )
     if s.coast.on:
         f.real = {it.track_id: it for it in f.items}
         f.items.extend(
@@ -1149,6 +1779,86 @@ def tracking_coast(s: RunState, f: FrameState) -> None:
                 if (s.map_mode and s.src_cfg.get("coastFromTracks", True) and s.wtracks.on)
                 else None,
             )
+        )
+    _walk_clock(f.items, f.walk_yaw)
+
+
+def _people_beside(s: RunState, f: FrameState, it: Item) -> None:
+    """v26.5.3 (backlog 5, user "go with your picks"; mobile rigs): a person beside the path stays silent unless they move into
+    it, and a person we catch up on (the same lane, the gap closing although they walk away) gets the beep, not a phrase.
+    Lateral offsets are measured from the WALKING axis (psi_w)."""
+    c = s.pb_cfg
+    if approach_in_zone(it, s.roles, s.lane_half):
+        return  # v26.5.11: a mover with an established approach that meets us within the people zone is no person "beside the path"
+    lat = it.lateral_m
+    if f.walk_yaw:
+        a = math.radians(f.walk_yaw)
+        lat = it.lateral_m * math.cos(a) - it.distance_m * math.sin(a)
+    if it.role == "danger" and not it.collision and not it.fast:
+        into = (
+            it.lat_vel is not None and lat * it.lat_vel < 0.0 and abs(it.lat_vel) >= float(c.get("minLatMps", 0.2))
+        ) or (
+            it.own_ok
+            and it.own is not None
+            and lat * it.own[1] < 0.0
+            and abs(it.own[1]) >= float(c.get("minLatMps", 0.2))
+        )
+        if into and c.get("intoWithinS") is not None and abs(lat) > s.lane_half + float(c.get("besideMarginM", 0.7)):
+            # v26.5.9 (review 3, 180.18 / 228.35 s: "out of collision range"): moving towards the walking axis puts the person in the lane
+            # only when it gets there within ``intoWithinS`` s (or by the time we meet); by the sign of a noisy sideways speed alone it
+            # keeps its role (the beeps of a near pass stand) but is not spoken
+            v_in = (
+                it.own[1]
+                if (it.own_ok and it.own is not None and abs(it.own[1]) >= float(c.get("minLatMps", 0.2)))
+                else it.lat_vel
+            )
+            t_in = float(c["intoWithinS"])
+            if it.closing is not None and it.closing > 0.2:
+                t_in = min(t_in, it.distance_m / it.closing)
+            if v_in is None or abs(lat + v_in * t_in) > s.lane_half + float(c.get("besideMarginM", 0.7)):
+                it.speak = False
+                s.pb_counts["quiet"] = s.pb_counts.get("quiet", 0) + 1
+        if abs(lat) > s.lane_half + float(c.get("besideMarginM", 0.7)) and not into:
+            it.role, it.urgency, it.collision, it.summary_ok = "none", "none", False, False
+            s.pb_counts["beside"] += 1
+            s.pb_log.append(
+                {
+                    "t": round(f.t, 2),
+                    "track": it.track_id,
+                    "kind": "beside",
+                    "class": it.class_name,
+                    "lateralM": round(lat, 2),
+                    "steps": round(it.steps, 1),
+                    "label": it.label,
+                    "clock": it.clock_text,
+                }
+            )
+            return
+    if (
+        it.moving is True
+        and it.receding
+        and not it.fast
+        and it.closing is not None
+        and it.closing >= float(c.get("catchUpMinClosingMps", 0.2))
+        and abs(lat) <= s.roles.get("beepLateralM", 0.9)
+        and 0.0 < it.steps <= s.roles.get("movingDangerSteps", s.roles["dangerSteps"])
+        and it.settled
+    ):
+        it.role, it.collision, it.speak = "danger", True, False
+        it.urgency = "final" if it.steps <= s.roles["finalSteps"] else "danger"
+        s.pb_counts["catchUp"] += 1
+        s.pb_log.append(
+            {
+                "t": round(f.t, 2),
+                "track": it.track_id,
+                "kind": "catchUp",
+                "class": it.class_name,
+                "lateralM": round(lat, 2),
+                "steps": round(it.steps, 1),
+                "closingMps": round(it.closing, 2),
+                "label": it.label,
+                "clock": it.clock_text,
+            }
         )
 
 
@@ -1168,7 +1878,7 @@ def motion_roles(s: RunState, f: FrameState) -> None:
             # v26.2.2: a predicted mover keeps the motion state of its last measurement; only the geometry is new
             it.ego_known, it.ego_settled = f.ego_speed is not None, f.ego_settled
             it.steps = steps_to(it.distance_m, s.step_len)
-            _assign_role(it, f.span, s.roles, s.lane_half, s.step_len, f.stationary)
+            _assign_role(it, f.span, s.roles, s.lane_half, s.step_len, f.stationary, s.thin_pole)
             if f.stationary and not (it.moving is True and it.collision):
                 it.role, it.urgency, it.collision, it.summary_ok, it.proximity = "none", "none", False, False, False
             _mute_solid(it, s.smap)
@@ -1194,7 +1904,7 @@ def motion_roles(s: RunState, f: FrameState) -> None:
                     it.lateral_m,
                     it.distance_m,
                     f.heading,
-                    bearing_deg((it.bbox[0] + it.bbox[2]) / 2.0, s.settings.hfov_deg, s.projection),
+                    bearing_deg((it.bbox[0] + it.bbox[2]) / 2.0, s.settings.hfov_deg, s.projection, s.lens),
                 )
             )
             f.tr.lhist = [h for h in f.tr.lhist if h[0] >= f.t - s.trk["historySeconds"] - 1e-9]
@@ -1239,9 +1949,17 @@ def motion_roles(s: RunState, f: FrameState) -> None:
             s.mover.on and it.group == "moving" and it.ego_known
         ):  # v26.2.14: the motion words from the mover's own positions (once our speed has settled)
             s.mover.classify(it, f.t, f.ego_motion if f.ego_motion is not None else f.ego_speed, it.ego_settled)
+            s.mover.vet(it, f.t, f.tr.first_t, f.ego_motion if f.ego_motion is not None else f.ego_speed)  # v26.5.9
+            s.mover.robust_apply(
+                it, f.t, f.ego_motion if f.ego_motion is not None else f.ego_speed
+            )  # v26.5.11: approach / receding over the whole object history
         f.tr.moving = it.moving
         if s.smap is not None:
-            s.smap.snap_solid(it)
+            s.smap.snap_solid(
+                it,
+                float(s.src_cfg.get("lidarNearM", 0.0)) if s.mobile and f.lid_scale is not None else 0.0,
+                float(s.src_cfg.get("lidarShortM", 0.3)),
+            )
         it.steps = steps_to(it.distance_m, s.step_len)
         f.base = s.labels.get(it.class_name, it.class_name.replace("-", " "))
         it.family = f.base
@@ -1271,8 +1989,12 @@ def motion_roles(s: RunState, f: FrameState) -> None:
             # across the camera axis keeps or gains distance: chest0002 51-52 s) and has been tracked for ``laneBaseMinAgeSeconds`` (a
             # burst of a few frames beside a path is segmentation noise: 4929 review 5, 51.0-51.3 s); until then it is no danger
             it.along_path = True
-        _assign_role(it, f.span, s.roles, s.lane_half, s.step_len, f.stationary)
+        _assign_role(it, f.span, s.roles, s.lane_half, s.step_len, f.stationary, s.thin_pole)
         _mute_solid(it, s.smap)
+        if s.pb_on and it.people and it.group == "moving":
+            _people_beside(s, f, it)
+        if s.mover.on:
+            s.mover.quiet(it, f.t, f.tr.first_t)  # v26.5.9: a new / passed rider is not spoken
         if it.lane_part and it.role != "danger":
             it.role, it.urgency, it.collision, it.summary_ok = (
                 "none",
@@ -1365,7 +2087,14 @@ def tracking_confirm(s: RunState, f: FrameState) -> None:
         if it.jumped:
             s.coast.hist.pop(it.track_id, None)  # the glitch is not a position to extrapolate from
         else:
-            s.coast.observe(it, f.t, s.world)
+            s.coast.observe(
+                it,
+                f.t,
+                s.world,
+                (f.ground_visible, *s.lens.bearing_range_deg()) if (s.side_on or s.hold.on) else None,
+            )
+            if s.hold.on:
+                s.hold.observe(it, f.t, _hold_pose(s), f.ground_visible, s.policy.confirm)
 
 
 def worldmap_keeps(s: RunState, f: FrameState) -> None:
@@ -1448,6 +2177,10 @@ def worldtracks(s: RunState, f: FrameState) -> None:
             predict_only=not f.keyframe,  # v26.4.9: a missed observation is not an unseen track
         )
         s.wtracks.ms.append((time.perf_counter() - f._t_wt) * 1000.0)
+        if s.smap is not None and s.smap.wm.fusion.tr is not None:  # v26.5.13: the seen movers feed the traffic layer
+            s.smap.wm.fusion.traffic_update(
+                f.t, f.wt_out, s.smap.pose
+            )  # (read by the NEXT frame's map snapshot, as build())
         if s.roles.get("courseSource", "image") == "world":
             # read by motion_roles of the NEXT frame (roles run before this stage)
             s.wt_course = _world_courses(f.wt_out)
@@ -1479,6 +2212,23 @@ def egostate_pathchange(s: RunState, f: FrameState) -> None:
     )
 
 
+def _free_wait_first(s: RunState) -> float | None:
+    """``blocked.mobile.freeWaitFirstS`` (None = absent or negative: off, the blockage phrase replaces its blocker's at once)."""
+    v = s.blk_cfg.get("freeWaitFirstS")
+    return None if v is None or float(v) < 0 else float(v)
+
+
+def _free_ready(s: RunState, f: FrameState, since: float) -> bool:
+    """v26.5.8 / v26.5.10 (``blocked.mobile.freeWaitS`` / ``freeWaitFirstS``, review 4, 25.83 s: "it continues at 1", the user's answer F: "wait ~1 s
+    and say continues 1"): may the blockage be said yet? One whose blocker's phrase was taken (``speech.blockedTake``: first sight) is said
+    ``freeWaitFirstS`` after it was first seen, with the free direction of that moment (the first free ray can be the lone one on the wrong side:
+    25.5 s "continues 11:15", from 25.67 s "continues 1"); any other one as soon as it has a free direction, or after ``freeWaitS``."""
+    first = _free_wait_first(s)
+    if first is not None and s.policy.take_t >= f.t - since - 1e-9:
+        return bool(since >= first - 1e-9)
+    return bool(f.blk.get("free") or since >= float(s.blk_cfg.get("freeWaitS", 0.0)) - 1e-9)
+
+
 def speech(s: RunState, f: FrameState) -> None:
     # speech
     # context waits for the first surface (up to the old debounce, no longer: the persistence needed
@@ -1503,13 +2253,44 @@ def speech(s: RunState, f: FrameState) -> None:
             s.meas_hist.append((f.t, float(np.median(f.w_now))))
         s.meas_hist[:] = [h for h in s.meas_hist if h[0] >= f.t - s.meas_win - 1e-9]
         s.policy.ego_meas = float(np.median([h[1] for h in s.meas_hist])) if len(s.meas_hist) >= 3 else None
+    if s.policy.silent_on and s.wtracks.on:  # v26.5.8: "started moving" is a start measured on the world track
+        s.policy.world_speed = {
+            it.track_id: math.hypot(e["vx"], e["vy"])
+            for it in f.items
+            if it.group == "moving"
+            for e in [_trusted_track(s.wtracks, it.track_id, f.t)]
+            if e is not None
+        }
     s.policy.observe_movers(f.t, f.items, s.tracks)
+    s.policy.blocked_pending = None
+    f.blk_early = False
+    if (
+        s.policy.take_on
+        and s.blk_cfg.get("enabled", False)
+        and s.smap is not None
+        and not f.stationary
+        and f.ego_speed
+        and s.world.theta is not None
+        and not s.blk_open
+        and f.t - s.blk_last_t >= float(s.blk_cfg.get("cooldownS", 5.0))
+    ):  # v26.5.9: a blockage that could be said now (its blocker's own phrase is replaced by it, ``speech.blockedTake``)
+        f.blk, f.blk_early = s.smap.blocked_ahead(s.blk_cfg), True
+        if f.blk is not None and f.blk.get("wideOk", True):
+            f.th_ = math.radians(s.world.theta)
+            f.bx = s.world.x + math.sin(f.th_) * f.blk["cfwd"] + math.cos(f.th_) * f.blk["cright"]
+            f.by = s.world.y + math.cos(f.th_) * f.blk["cfwd"] - math.sin(f.th_) * f.blk["cright"]
+            if s.blk_pos is None or math.hypot(f.bx - s.blk_pos[0], f.by - s.blk_pos[1]) > float(
+                s.blk_cfg.get("sameSpotM", 3.0)
+            ):
+                s.policy.blocked_pending = (f.bx, f.by)
     f.speech = s.policy.step(f.t, f.items, s.tracks, f.surface_known)
+    if s.policy.rule9b_t == f.t:
+        _log(f"t={f.t:.1f}s rule 9b: a final for a never-named background item inside a danger run is silent")
     if f.speech is None:
         f.speech = s.policy.away_speech(f.t, f.items)  # v26.2.13: a danger that left the lane by its own motion
     if f.speech is None:
         f.speech = s.policy.motion_speech(
-            f.t, f.items
+            f.t, f.items, s.tracks
         )  # v26.2.14: "cutting in front" / "moving away" ahead, from the person's own velocity
     if f.speech is None and s.policy.quiet_t == f.t:
         s.blk_run = 0
@@ -1521,22 +2302,35 @@ def speech(s: RunState, f: FrameState) -> None:
         and f.ego_speed
         and s.world.theta is not None
     ):
-        f.blk = s.smap.blocked_ahead(s.blk_cfg)
+        if not f.blk_early:
+            f.blk = s.smap.blocked_ahead(s.blk_cfg)
         s.blk_run = (
             s.blk_run + 1 if f.blk is not None and f.blk["kind"] == s.blk_kind else (1 if f.blk is not None else 0)
         )  # confirmed as one kind
+        if s.blk_run == 1:
+            s.blk_start_t = f.t  # v26.5.8: when this blockage was first seen (``blocked.freeWaitS``)
         s.blk_kind = f.blk["kind"] if f.blk is not None else None
         if f.t - s.blk_seen_t > float(s.blk_cfg.get("clearS", 2.0)):
             s.blk_open = False
+            s.policy.blocked_spot = None
         if f.blk is not None:
             s.blk_seen_t = f.t
         if (
             f.blk is not None
             and not s.blk_open
             and f.blk.get("wideOk", True)
-            and s.blk_run >= int(s.blk_cfg.get("confirmFrames", 2))
-            and f.t - s.blk_last_t >= float(s.blk_cfg.get("cooldownS", 5.0))
-            and s.policy._gap_ok(f.t, priority=True)
+            and (
+                (
+                    s.policy.take_t == f.t and _free_wait_first(s) is None
+                )  # v26.5.9: its blocker's phrase was just consumed: this phrase is its replacement, now
+                or (
+                    _free_ready(s, f, f.t - s.blk_start_t)
+                    # v26.5.8: the free direction is the most useful part: wait a moment for it (mobile)
+                    and s.blk_run >= int(s.blk_cfg.get("confirmFrames", 2))
+                    and f.t - s.blk_last_t >= float(s.blk_cfg.get("cooldownS", 5.0))
+                    and s.policy._gap_ok(f.t, priority=True)
+                )
+            )
         ):
             f.th_ = math.radians(s.world.theta)
             f.bx = s.world.x + math.sin(f.th_) * f.blk["cfwd"] + math.cos(f.th_) * f.blk["cright"]
@@ -1544,13 +2338,8 @@ def speech(s: RunState, f: FrameState) -> None:
             if s.blk_pos is None or math.hypot(f.bx - s.blk_pos[0], f.by - s.blk_pos[1]) > float(
                 s.blk_cfg.get("sameSpotM", 3.0)
             ):
-                f.txt = (
-                    s.blk_cfg["templates"]["free"].format(
-                        label=f.blk["label"], clock=f.blk["blockClock"], free=f.blk["clock"]
-                    )
-                    if f.blk.get("free")
-                    else s.blk_cfg["templates"]["none"].format(label=f.blk["label"], clock=f.blk["blockClock"])
-                )
+                steps_, pred_ = s.policy.blocked_steps(f.blk, s.step_len, s.blk_cfg)
+                f.txt = s.policy.blocked_text(f.blk, steps_, s.blk_cfg)
                 f.speech = s.policy._event(f.t, "feature", f.txt, None)
                 f.speech["blocked"] = {
                     k: f.blk[k]
@@ -1564,10 +2353,17 @@ def speech(s: RunState, f: FrameState) -> None:
                         "endClass",
                         "cfwd",
                         "cright",
+                        "blocker",
+                        "walkway",
                     )
                     if k in f.blk
                 }
+                # v26.5.10: the near edge the number is based on (a phone's event only: a GoPro's events stay as they were)
+                if pred_ is not None:
+                    f.speech["predicted"] = pred_
+                    f.speech["blocked"]["nearM"] = f.blk.get("nearM")
                 s.blk_last_t, s.blk_pos, s.blk_open = f.t, (f.bx, f.by), True
+                s.policy.blocked_spot = (f.bx, f.by)
     elif f.speech is not None:  # noqa: SIM114
         s.blk_run = 0
     elif s.blk_cfg.get("enabled", False):
@@ -1607,6 +2403,15 @@ def sounds_beeps(s: RunState, f: FrameState) -> None:
         (min(f.beeping, key=lambda it: it.steps) if f.beeping else None, {it.track_id for it in f.items})
     )
     f.near_soft = [it for it in f.items if it.proximity and it.settled and it.prox_run >= s.policy.confirm]
+    hold = float((s.policy.sidebeep_cfg or {}).get("holdS", 1.0))
+    if (
+        s.policy.side_beeps
+    ):  # v26.5.9 (``speech.sideBeep``): a new wall right beside us, a soft beep instead of the phrase
+        f.near_soft += [
+            it
+            for it in f.items
+            if it.settled and f.t - s.policy.side_beeps.get(it.track_id, -math.inf) <= hold and it not in f.near_soft
+        ]
     s.frame_proximity.append(
         (min(f.near_soft, key=lambda it: it.steps) if f.near_soft else None, {it.track_id for it in f.items})
     )
@@ -1619,11 +2424,14 @@ def output_frame(s: RunState, f: FrameState) -> None:
             "index": f.i,
             "t": round(f.t, 4),
             "horizonY": round(s.horizon, 4),
-            "horizonEstimated": f.raw is not None,
+            "horizonEstimated": f.raw is not None
+            or bool(s.hz_abs),  # v26.5.7: the phone's horizon is measured (gravity) every frame
             "region": None
             if f.region is None
             else {"surface": f.region.group, "label": f.region.label, "rows": _region_rows(f.region)},
-            "lane": _lane_polygon(f.geo, s.lane_half, s.roles["dangerSteps"] * s.step_len),
+            "lane": _lane_polygon(
+                f.geo, s.lane_half, s.roles["dangerSteps"] * s.step_len, s.geo_cfg.get("dangerConeFromM")
+            ),
             "ego": {
                 "speedMps": _r(f.ego_speed, 2),
                 "cadenceHz": _r(f.cadence, 2),
@@ -1644,6 +2452,9 @@ def output_frame(s: RunState, f: FrameState) -> None:
                 "scale": round(s.scale.value, 3),
                 "scaleSource": "gait" if s.scale.from_gait else "prior" if s.scale.k is not None else "none",
                 "estimated": {"speed": f.speed_known, "cadence": f.cadence is not None, "stepLength": False},
+                **({"groundVisibleFromM": _r(f.ground_visible, 2)} if s.mobile else {}),
+                **_lidar_ego(s, f),
+                **({"walkYawDeg": _r(f.walk_yaw, 2), "walkYawSource": f.walk_src} if s.walk_on else {}),
             },
             "pathChange": bool(f.path_change),
             **({"keyframe": bool(f.keyframe)} if s.kf_every > 1 else {}),
@@ -1676,14 +2487,20 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
         "settings": {
             "mount": s.settings.mount,
             "hfovDeg": s.settings.hfov_deg,
+            **({"lens": s.k_lens.to_dict("K")} if s.k_lens is not None else {}),
+            **(
+                {"groundGeometry": "tilt"} if s.tilt else {}
+            ),  # v26.5.7: the map's surfaces / laterals use the tilted pinhole (phone, depth distances)
             "cameraHeightM": s.settings.camera_height_m,
             "laneHalfWidthM": s.lane_half,
             "priorStepLengthM": s.step_len0,
-            "stepLengthM": s.step_len0 if s.step_source == "gps" else s.settings.step_length_m,
+            "stepLengthM": s.step_len0 if s.step_source in ("gps", "noGps") else s.settings.step_length_m,
             "stepLengthSource": s.step_source,
             "gpsStepWindowsS": s.step_windows_s,
             **({"gpsStep": s.step_info} if s.step_info else {}),
             "userHeightM": s.settings.user_height_m,
+            # the step length per metre of height behind the prior (body mode only)
+            **({"stepRatio": round(float(s.settings.step_ratio), 4)} if s.settings.step_ratio is not None else {}),
             "cameraLocation": s.settings.camera_location,
             "cameraSide": s.settings.camera_side,
             "lateralOffsetM": s.lat_off,
@@ -1716,10 +2533,31 @@ def finish(s: RunState) -> tuple[dict[str, Any], dict[str, Any]]:
                 "gpsUpdates": s.sser["info"].get("gpsUpdates", 0) if s.heading_source == "imu+gps" else 0,
             }
         )
+    if s.cell_scale.on:  # v26.5.3: only for a mobile rig (GoPro output is unchanged)
+        s.hazards_doc["settings"]["cells"] = {**s.cell_scale.info(), "keys": s.cell_keys}
+    if s.walk_on:  # v26.5.1: only for a mobile rig (GoPro output is unchanged)
+        s.hazards_doc["settings"]["walkingFrame"] = {
+            "mode": "walking",
+            "estimator": s.walk_label,
+            **(s.walk_info or {}),
+        }
+    if (
+        s.obj_factor is not None or s.lidar is not None
+    ):  # v26.5.2: only for a mobile rig with anchored depth (GoPro unchanged)
+        s.hazards_doc["settings"]["depthMobile"] = {
+            **({"objectFactor": s.obj_factor} if s.obj_factor is not None else {}),
+            **({"lidar": {k: s.lidar.cfg[k] for k in ("nearM", "blendM", "holdOut")}} if s.lidar is not None else {}),
+        }
     if s.coast.on:
         for tid in list(s.coast.active):
             s.coast._end(tid, float(s.times[-1]) if s.n else 0.0, "end")
         s.hazards_doc["coast"] = {"episodes": s.coast.episodes}
+    if s.pb_on:
+        s.hazards_doc["people"] = {"counts": s.pb_counts, "log": s.pb_log}
+    if s.hold.on:
+        for tid in list(s.hold.active):
+            s.hold._end(tid, float(s.times[-1]) if s.n else 0.0, "end")
+        s.hazards_doc["hold"] = {"episodes": s.hold.episodes}
     if s.wtracks.on:
         s.hazards_doc["worldTracksSettings"] = dict(s.wtracks.cfg)
         if (
@@ -1752,9 +2590,11 @@ STAGES: list[Stage] = [
             "group",
             "ids",
             "keyframe",
+            "lane_half",
             "policy",
             "prev_group",
             "region",
+            "smap",
             "surface",
             "t",
         ),
@@ -1827,9 +2667,12 @@ STAGES: list[Stage] = [
             "i",
             "item_lens",
             "j",
+            "lens",
+            "mobile",
             "mser",
             "mt",
             "pitch_now",
+            "roll_on",
             "roll_now",
             "sser",
             "stat",
@@ -1837,6 +2680,12 @@ STAGES: list[Stage] = [
             "step_len0",
             "t",
             "walk_cadence",
+            "walk_label",
+            "walk_on",
+            "walk_psi",
+            "walk_src",
+            "walk_valid",
+            "walk_yaw",
         ),
         (
             "_roll",
@@ -1846,6 +2695,7 @@ STAGES: list[Stage] = [
             "ego_sens",
             "flow_heading",
             "g_now",
+            "ground_visible",
             "hcum",
             "heading",
             "horizon",
@@ -1857,6 +2707,8 @@ STAGES: list[Stage] = [
             "stationary",
             "step_len",
             "walk_cadence",
+            "walk_src",
+            "walk_yaw",
         ),
         "ego",
         egosignals_lookup,
@@ -1881,6 +2733,7 @@ STAGES: list[Stage] = [
     Stage(
         "detection",
         (
+            "_roll",
             "a_cells",
             "a_hz",
             "a_raw",
@@ -1897,6 +2750,7 @@ STAGES: list[Stage] = [
             "dt",
             "f",
             "geo",
+            "geo_cfg",
             "gh",
             "grid",
             "gw",
@@ -1905,18 +2759,28 @@ STAGES: list[Stage] = [
             "items",
             "j",
             "k",
+            "k_lens",
             "keyframe",
             "lane_half",
             "lat_off",
+            "lens",
             "lens_all",
+            "lid_scale",
+            "lidar",
+            "mobile",
+            "obj_factor",
+            "obj_lut",
             "plane",
             "projection",
             "region",
             "relative",
             "roles",
+            "roll_on",
             "scale",
             "settings",
             "t",
+            "tilt",
+            "walk_yaw",
         ),
         (
             "a_cells",
@@ -1927,6 +2791,7 @@ STAGES: list[Stage] = [
             "items",
             "j",
             "k",
+            "lid_scale",
         ),
         "geometry",
         detection,
@@ -1943,14 +2808,19 @@ STAGES: list[Stage] = [
             "geo",
             "gh",
             "horizon",
+            "hz_abs",
             "items",
             "k",
             "keyframe",
             "lat_off",
+            "lid_scale",
             "matches",
             "min_span",
+            "mobile",
+            "mover",
             "next_id",
             "next_lane_part_id",
+            "pan_deg_per_frac",
             "pan_shift",
             "people_classes",
             "prev_heading",
@@ -1997,6 +2867,7 @@ STAGES: list[Stage] = [
             "dscale",
             "dt",
             "gait_check",
+            "gcheck",
             "gd_cfg",
             "gd_geo",
             "gd_on",
@@ -2010,6 +2881,10 @@ STAGES: list[Stage] = [
             "lat_off",
             "level",
             "level_prior",
+            "lid_scale",
+            "nl_curve",
+            "far_curve",
+            "far_reach",
             "obj_mode",
             "plane",
             "prior_c",
@@ -2023,6 +2898,7 @@ STAGES: list[Stage] = [
             "smap",
             "source",
             "step_len",
+            "tilt_features",
             "surf_lut",
             "t",
             "tr",
@@ -2157,8 +3033,10 @@ STAGES: list[Stage] = [
             "i",
             "items",
             "keyframe",
+            "lid_scale",
             "map_mode",
             "map_ms",
+            "mobile",
             "plane",
             "scale",
             "seen_now",
@@ -2169,6 +3047,8 @@ STAGES: list[Stage] = [
             "step_len",
             "t",
             "tracks",
+            "walk_on",
+            "walk_yaw",
             "wtracks",
         ),
         (
@@ -2192,8 +3072,33 @@ STAGES: list[Stage] = [
     ),
     Stage(
         "tracking_coast",
-        ("coast", "items", "map_mode", "real", "smap", "src_cfg", "step_len", "t", "tracks", "world", "wtracks"),
-        ("real",),
+        (
+            "coast",
+            "dt",
+            "ground_visible",
+            "hold",
+            "hold_pose",
+            "items",
+            "keyframe",
+            "lane_half",
+            "map_mode",
+            "policy",
+            "real",
+            "smap",
+            "src_cfg",
+            "stationary",
+            "step_len",
+            "t",
+            "tracks",
+            "walk_cadence",
+            "walk_yaw",
+            "world",
+            "wtracks",
+        ),
+        (
+            "hold_pose",
+            "real",
+        ),
         "coast",
         tracking_coast,
     ),
@@ -2215,8 +3120,12 @@ STAGES: list[Stage] = [
             "keyframe",
             "labels",
             "lane_half",
+            "lens",
+            "lid_scale",
+            "mobile",
             "mover",
             "parked_labels",
+            "pb_on",
             "plane",
             "policy",
             "projection",
@@ -2226,10 +3135,12 @@ STAGES: list[Stage] = [
             "smap",
             "source",
             "span",
+            "src_cfg",
             "stationary",
             "step_len",
             "t",
             "tau",
+            "thin_pole",
             "tr",
             "tracks",
             "tree_cfg_run",
@@ -2272,9 +3183,14 @@ STAGES: list[Stage] = [
         "tracking_confirm",
         (
             "coast",
+            "ground_visible",
+            "hold",
             "items",
             "keyframe",
+            "lens",
+            "policy",
             "seen_tracks",
+            "side_on",
             "t",
             "tr",
             "tracks",
@@ -2378,12 +3294,14 @@ STAGES: list[Stage] = [
         (
             "blk",
             "blk_cfg",
+            "blk_early",
             "blk_kind",
             "blk_last_t",
             "blk_open",
             "blk_pos",
             "blk_run",
             "blk_seen_t",
+            "blk_start_t",
             "bx",
             "by",
             "config",
@@ -2409,15 +3327,18 @@ STAGES: list[Stage] = [
             "w_now",
             "wfollow",
             "world",
+            "wtracks",
         ),
         (
             "blk",
+            "blk_early",
             "blk_kind",
             "blk_last_t",
             "blk_open",
             "blk_pos",
             "blk_run",
             "blk_seen_t",
+            "blk_start_t",
             "bx",
             "by",
             "speech",
@@ -2471,15 +3392,19 @@ STAGES: list[Stage] = [
             "full_all",
             "gait_check",
             "geo",
+            "geo_cfg",
             "gh",
+            "ground_visible",
             "gw",
             "heading",
             "horizon",
+            "hz_abs",
             "i",
             "items",
             "keyframe",
             "kf_every",
             "lane_half",
+            "mobile",
             "path_change",
             "plane",
             "raw",
@@ -2492,6 +3417,9 @@ STAGES: list[Stage] = [
             "stationary",
             "step_len",
             "t",
+            "walk_on",
+            "walk_src",
+            "walk_yaw",
             "wt_out",
         ),
         ("speed_known",),

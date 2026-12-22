@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
@@ -10,13 +10,19 @@ import numpy.typing as npt
 from engine.egosignals import imu
 from engine.egosignals.cadence import estimate_cadence, estimate_stationary
 
+if TYPE_CHECKING:
+    from engine.core.lens import Lens
+
 Arr = npt.NDArray[Any]
 
 
 def motion_series(
-    motion: dict[str, Any] | None, hfov_deg: float, ego_cfg: dict[str, Any]
+    motion: dict[str, Any] | None, hfov_deg: float, ego_cfg: dict[str, Any], lens: Lens | None = None
 ) -> tuple[Arr, Arr, Arr, Arr | None] | None:
-    """(t, cadence per sample, cumulative heading degrees per sample, stationary flag per sample or None) or None."""
+    """(t, cadence per sample, cumulative heading degrees per sample, stationary flag per sample or None) or None.
+
+    The heading step is ``-dx * hfov`` (``dx`` = the image shift as a fraction of the width); v26.5.3: with a calibrated
+    ``lens`` (a pinhole K, grid-sized) it is the lens bearing of that shift, ``-atan(dx * w / fx)``."""
     if motion is None:
         return None
     mt = np.asarray(motion["t"], dtype=float)
@@ -38,7 +44,24 @@ def motion_series(
     if motion.get("resid") is not None and len(motion["resid"]) == len(mt):
         # v26.1.11; old runs: never stationary
         stat = estimate_stationary(mt, motion["resid"], ego_cfg.get("stationary", {}))
+    if lens is not None and lens.model == "pinhole":
+        return mt, cad, np.cumsum(-np.degrees(np.arctan(dx * lens.w / lens.fx))), stat
     return mt, cad, np.cumsum(-dx * hfov_deg), stat
+
+
+def flow_heading_filter(mt: Arr, hcum: Arr, cfg: dict[str, Any]) -> Arr:
+    """v26.5.17 (``calibration.noImu.flowHeadingGain`` / ``flowHeadingTauS``): the image-shift heading of a phone without IMU, scaled by
+    ``gain`` and smoothed causally (first-order low-pass, time constant ``tau`` seconds; 0 = off)."""
+    h = np.asarray(hcum, dtype=float) * float(cfg.get("flowHeadingGain", 1.0))
+    tau = float(cfg.get("flowHeadingTauS", 0.0))
+    if tau <= 0.0 or len(h) < 2:
+        return h
+    t = np.asarray(mt, dtype=float)
+    out = h.copy()
+    for i in range(1, len(h)):
+        a = 1.0 - float(np.exp(-max(t[i] - t[i - 1], 0.0) / tau))
+        out[i] = out[i - 1] + a * (h[i] - out[i - 1])
+    return out
 
 
 IMU_STATIONARY_DEFAULT = {
@@ -100,6 +123,23 @@ def sensor_series(
     )
     out["cad"] = cad[nearest(vt, mt)]
     pt, pitch, roll = imu.gravity_angles(s, {**icfg, "gravityTauS": ego_cfg.get("gravityTauS", 0.5)})
+    if is_mobile(sens):
+        # v26.5.7 (the phone's wobble: 1.6 deg per frame median): the pitch / roll at the frame's own instant, from
+        # the device gravity vector when it has one (``mobilePitchSource`` "grav"; "accl" = the low-passed
+        # accelerometer), shifted by the constant IMU / video clock offset ``mobileTimeOffsetS`` (the video frame at t
+        # shows what the IMU felt at t + off); linear in time, not the sample before
+        dev = imu.gravity_angles_device(s, icfg) if str(icfg.get("mobilePitchSource", "grav")) == "grav" else None
+        if dev is not None:
+            pt, pitch, roll = dev
+        off = float(icfg.get("mobileTimeOffsetS", 0.0))
+        out["pitchSource"] = "grav" if dev is not None else "accl"
+        if (
+            dev is None and off == 0.0
+        ):  # both switches off: exactly what v26.5.6 did (the sample at or before the frame's time)
+            out["pitch"], out["roll"] = pitch[nearest(pt, mt)], roll[nearest(pt, mt)]
+            return out
+        out["pitch"], out["roll"] = np.interp(mt + off, pt, pitch), np.interp(mt + off, pt, roll)
+        return out
     out["pitch"], out["roll"] = pitch[nearest(pt, mt)], roll[nearest(pt, mt)]
     return out
 
@@ -118,7 +158,8 @@ def gps_at(s: dict[str, Any], t: float, cfg: dict[str, Any]) -> dict[str, Any] |
     return {
         "lat": round(float(s["gps"][k, 0]), 7) if has else None,
         "lon": round(float(s["gps"][k, 1]), 7) if has else None,
-        "speedMps": round(float(s["gps"][k, 3]), 2),
+        # v26.5.0: an iPhone fix without a valid speed is NaN in the sensors: None here (NaN is not JSON)
+        "speedMps": None if np.isnan(s["gps"][k, 3]) else round(float(s["gps"][k, 3]), 2),
         "dop": round(dop, 2),
         "fix": fix,
         "good": good,
@@ -128,6 +169,22 @@ def gps_at(s: dict[str, Any], t: float, cfg: dict[str, Any]) -> dict[str, Any] |
 def auto_stationary(flow_stat: Arr, imu_stat: Arr) -> tuple[Arr, str]:
     """``ego.stationarySource`` "auto": see the DECISIONS entry of v26.2.11 for the measurement behind the choice."""
     return imu_stat, "imu"
+
+
+def is_mobile(sens: dict[str, Any] | None) -> bool:
+    """A mobile rig: the sensors come with the phone's host IMU (``imu.host``, an iPhone telemetry file). GoPro GPMF has
+    no such marker (``ego.walkingFrame`` "auto" stays off there)."""
+    imu_d = (sens or {}).get("imu")
+    return isinstance(imu_d, dict) and bool(imu_d.get("host"))
+
+
+def heading_device(source: str, sser: dict[str, Any], ego_cfg: dict[str, Any]) -> bool:
+    """v26.5.1: does ``ego.headingSource`` pick the phone's fused attitude (``sser["heading_dev"]`` exists)? "device"
+    always; "auto" per the measurement behind the choice (``ego.autoHeading``: "device" or "imu"); "imu" / "gyro"
+    never."""
+    if source == "device":
+        return True
+    return source == "auto" and str(ego_cfg.get("autoHeading", "imu")) == "device"
 
 
 def sensor_heading(sser: dict[str, Any], stat: Arr | None, ego_cfg: dict[str, Any]) -> None:
@@ -142,3 +199,9 @@ def sensor_heading(sser: dict[str, Any], stat: Arr | None, ego_cfg: dict[str, An
         off, ginfo = imu.gps_course_offset(sser["s"], mt, h, g)
         sser["heading_gps"] = h + off
         info["gpsUpdates"] = ginfo["updates"]
+    # v26.5.1: the phone's fused attitude (CoreMotion q / headingDeg): "device" heading, plus its absolute twin (the
+    # walking frame)
+    dev = imu.device_heading_series(sser["s"], mt, icfg)
+    if dev is not None:
+        sser["heading_dev"], sser["heading_dev_abs"] = dev[0], dev[1]
+        info["deviceHeading"] = dev[2]

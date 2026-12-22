@@ -102,7 +102,7 @@ async function init() {
     if (dm.length) {
       for (const d of dm) $("#depthSel").add(new Option(d === "none" ? "Off" : DEPTH_LABELS[d] ?? d, d));
       if (!dm.includes("none")) $("#depthSel").add(new Option("Off", "none"), 0);
-      $("#depthSel").value = dm.includes("da2-metric-outdoor-small") ? "da2-metric-outdoor-small" : "none";   // depth on by default (v26.1.10)
+      $("#depthSel").value = dm.includes("hkm") ? "hkm" : "none";   // depth on by default (v26.1.10); the default is hkm since v26.5.21
       markDefault($("#depthSel"), $("#depthSel").value);
       $("#depthLbl").hidden = false;
     }

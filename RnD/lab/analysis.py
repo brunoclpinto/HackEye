@@ -32,7 +32,7 @@ from lab._forward import install  # noqa: E402
 install(__name__, {
     **dict.fromkeys(
         ("GRID_W", "NO_DATA", "ANALYSIS_VERSION", "PROFILES", "RESOLUTIONS", "IDLE_SECONDS", "RUN_ID_RE", "DEPTH_MODELS",
-         "DEPTH_ANCHOR", "SUPERSEDED_ANCHORS", "DEPTH_W", "DEPTH_H", "DEPTH_MIN_REL", "DEPTH_MIN_M", "DEPTH_MAX_M",
+         "DEPTH_ANCHOR", "LEGACY_DEPTH", "REMOVED_DEPTH", "DEFAULT_DEPTH", "DEPTH_W", "DEPTH_H", "DEPTH_MIN_REL", "DEPTH_MIN_M", "DEPTH_MAX_M",
          "DEFAULT_MODEL", "MODEL_DIRS"), "lab.store.constants"),
     **dict.fromkeys(("RunError", "RunConflict", "_Cancelled"), "lab.store.errors"),
     **dict.fromkeys(("_now", "_log", "_write_json"), "lab.store.util"),
@@ -56,5 +56,6 @@ install(__name__, {
     "_run_job": "lab.stages.inference",
     **dict.fromkeys(("_build_worldmap", "collision_pass"), "lab.stages.collision"),
     "worldmap_pass": "lab.stages.worldmap",
+    "lidar_refresh": "lab.stages.lidar",   # v26.5.4
     **dict.fromkeys(("birdseye_pass", "birdseye_phase", "birdseye_path", "birdseye_weights_path"), "lab.stages.birdseye"),   # v26.4.5
 })

@@ -3,7 +3,7 @@
 #
 #   tools/reference_batch.sh [recording ...]      # default: every recording the Lab lists
 #
-# For each recording: a full-length analysis run at the production base (736p, 6 fps, da2-metric-outdoor-small,
+# For each recording: a full-length analysis run at the production base (736p, 6 fps, hkm,
 # Yolo26m-sem-HackEye26.1-48-1280; orientation from the recording: portrait sources get the portrait request), then
 # its reference. The Lab itself copies a finished reference/ folder, run.json and c1 collision.json to the library
 # <recording>/ (v26.4.1, HACKEYE_REFERENCE_DIR; the batch only reads it for its skip test), because a VERSION bump wipes
@@ -31,7 +31,7 @@ for rec in "${recs[@]}"; do
   read -r dur w h <<<"$info"
   end=$(python3 -c "import math;print(math.floor($dur))")
   orient=landscape; [ "$h" -gt "$w" ] && orient=portrait
-  body="{\"recording\":\"$rec\",\"start\":0,\"end\":$end,\"model\":\"$MODEL\",\"profile\":\"736p\",\"fps\":6,\"depth\":\"da2-metric-outdoor-small\""
+  body="{\"recording\":\"$rec\",\"start\":0,\"end\":$end,\"model\":\"$MODEL\",\"profile\":\"736p\",\"fps\":6,\"depth\":\"hkm\""
   [ $orient = portrait ] && body="$body,\"orientation\":\"portrait\""
   body="$body}"
   # 409 = another job (analysis, collision or reference) is active: wait for it instead of skipping

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
 
 from engine.core.groundgeom import Geometry
+
+if TYPE_CHECKING:
+    from engine.core.lens import Lens
 
 
 def estimate_horizon(
@@ -53,8 +56,10 @@ class HorizonGravity:
     slow one.
     "gravity" = that sum; "fused" = the image horizon pulled toward it by ``gravityWeight``."""
 
-    def __init__(self, cfg: dict[str, Any], gh: int, gw: int, hfov_deg: float, projection: str):
-        geo = Geometry(gh, gw, hfov_deg, projection, 1.0)
+    def __init__(
+        self, cfg: dict[str, Any], gh: int, gw: int, hfov_deg: float, projection: str, lens: Lens | None = None
+    ):
+        geo = Geometry(gh, gw, hfov_deg, projection, 1.0, lens)
         self.rows_per_deg = (geo.f_eq if geo.fisheye else geo.f_pin) * math.pi / 180.0 / gh
         self.tau = float(cfg.get("levelTauS", 30.0))
         self.weight = float(cfg.get("gravityWeight", 0.5))
@@ -75,3 +80,24 @@ class HorizonGravity:
             self.level += max(1.0 / self.n, min(1.0, dt / self.tau if self.tau > 0 else 1.0)) * (d - self.level)
         hg = min(self.hi, max(self.lo, self.level + raw))
         return hg if source == "gravity" else h_img + self.weight * (hg - h_img)
+
+
+class HorizonAbsolute:
+    """v26.5.7 (``horizon.source`` "absolute", the mobile default: ``horizon.mobileSource``): the horizon row of a
+    pinhole camera from its absolute tilt alone. The IMU pitch (+ = looking up) at the frame's own instant puts the
+    horizon ``fy tan(pitch)`` rows below the principal point: ``(cy + fy tan(pitch + offset)) / gh`` (fraction of the
+    grid height). No image level, no EMA, no max step and NO clamp: a phone that looks 22 deg down has its horizon
+    above the top edge (negative), one that looks up has it below the bottom (> 1). The check is the LiDAR ground
+    plane's pitch (``ego.lidarPitchDeg``); ``offsetDeg`` (``horizon.mobilePitchOffsetDeg``) is the constant mount
+    offset to fit when the median of (IMU - LiDAR) is not ~0 (0.3 deg on Chest-left-iphone-0014: not applied).
+    ``update`` has ``HorizonGravity.update``'s signature so the pipeline treats both alike."""
+
+    def __init__(self, cfg: dict[str, Any], lens: Lens):
+        self.cy, self.fy, self.gh = float(lens.cy), float(lens.fy), float(lens.h)
+        self.offset = float(cfg.get("mobilePitchOffsetDeg", 0.0))
+
+    def row_of(self, pitch_deg: float) -> float:
+        return (self.cy + self.fy * math.tan(math.radians(pitch_deg + self.offset))) / self.gh
+
+    def update(self, t: float, pitch_deg: float, h_img: float, source: str) -> float:
+        return self.row_of(pitch_deg)

@@ -1,6 +1,6 @@
 //
 //  Camera.view.model.swift
-//  MEyes
+//  HackEye
 //
 //  Created by Bruno Pinto on 27/02/2026.
 //

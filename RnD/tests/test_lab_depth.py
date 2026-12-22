@@ -34,8 +34,12 @@ def test_depth_field_validation_and_storage(fake):
     assert "depth" not in plain
     assert analysis._normalise_request(_req(depth="none")) == plain
     assert analysis._normalise_request(_req(depth=None)) == plain
-    for v in ("da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s", "student", "student-plane"):
+    for v in ("da3-small", "da3-base", "unidepth-v2-s", "student", "student-plane", "hkm"):
         assert analysis._normalise_request(_req(depth=v))["depth"] == v
+    # v26.5.21: the removed names are rejected with a clear message (422 through the API), no silent alias
+    for old, new in (("da2-metric-outdoor-small", "hkm"), ("hkm-depth", "hkm"), ("hkm-depth-plane", "hkm")):
+        with pytest.raises(analysis.RunError, match=f"{old}' was removed in v26.5.21 .use '{new}'"):
+            analysis._normalise_request(_req(depth=old))
     with pytest.raises(analysis.RunError, match="depth must be one of"):
         analysis._normalise_request(_req(depth="da3-metric-large"))   # removed from the Lab
     with pytest.raises(analysis.RunError, match="depth must be one of"):
@@ -67,10 +71,14 @@ def test_post_runs_422_on_bad_depth(fake):
     assert r.status_code == 422
 
 
+def test_post_runs_422_on_removed_depth(fake):
+    r = TestClient(server.app).post("/api/runs", json=_req(depth="da2-metric-outdoor-small"))
+    assert r.status_code == 422 and "removed in v26.5.21" in r.json()["detail"]
+
+
 def test_models_endpoint_lists_depth_models(fake):
     r = TestClient(server.app).get("/api/models").json()
-    assert r["depthModels"] == ["none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s",
-                               "student", "student-plane"]
+    assert r["depthModels"] == ["none", "da3-small", "da3-base", "unidepth-v2-s", "student", "student-plane", "hkm"]
 
 
 # --- pinned default model --------------------------------------------------------------------------
@@ -196,7 +204,7 @@ class _FakeDepth:
     def __init__(self, units="relative", value=7.0):
         self.calls, self.units, self.value = [], units, value
 
-    def predict(self, rgb):
+    def predict(self, rgb, **camera):  # hkm passes fx / fy / height_m / pitch_deg
         self.calls.append(rgb.shape)
         out = np.full((28, 50), self.value, np.float32)
         out[0, 0] = np.nan                      # guarded: non-finite never reaches the npz as inf
@@ -225,7 +233,7 @@ def _video(path, n=40):
 @pytest.mark.parametrize("use_depth,variant,units,value,expect", [
     (True, "da3-small", "relative", 7.0, 7.0),
     (True, "unidepth-v2-s", "metric", 450.0, 200.0),      # metric depth is clipped to [0.1, 200] m
-    (True, "da2-metric-outdoor-small", "metric", 12.5, 12.5),
+    (True, "hkm", "metric", 12.5, 12.5),
     (False, None, None, None, None)])
 def test_run_job_writes_aligned_depth_npz(fake, tmp_path, monkeypatch, use_depth, variant, units, value, expect):
     vid = tmp_path / "v.mp4"
@@ -294,15 +302,16 @@ def test_run_job_keyframe_inference_runs_the_networks_on_keyframes_only(fake, tm
 # --- anchor mode per depth variant -------------------------------------------------------------------
 
 def test_variant_anchor_table():
-    assert analysis.DEPTH_ANCHOR == {"da3-small": "per-frame", "da3-base": "per-frame",
-                                     "da2-metric-outdoor-small": "plane", "unidepth-v2-s": "none",
-                                     "student": "none", "student-plane": "plane"}
+    assert analysis.DEPTH_ANCHOR == {"da3-small": "per-frame", "da3-base": "per-frame", "unidepth-v2-s": "none",
+                                     "student": "none", "student-plane": "plane", "hkm": "plane-lidar"}
 
 
 @pytest.mark.parametrize("variant,units,npz_anchor,expect", [
-    ("da2-metric-outdoor-small", "metric", None, "plane"),        # older run: from the request's variant
-    ("da2-metric-outdoor-small", "metric", "initial", "plane"),   # superseded stored anchor: the variant table wins
-    ("da2-metric-outdoor-small", "metric", "per-frame", "per-frame"),
+    ("hkm", "metric", None, "plane-lidar"),                       # older run: from the request's variant
+    ("hkm", "metric", "plane-lidar", "plane-lidar"),
+    ("hkm-depth", "metric", "none", "plane-lidar"),               # v26.5.21: an old hkm-depth / hkm-depth-plane map runs as hkm
+    ("hkm-depth-plane", "metric", "plane", "plane-lidar"),
+    ("da2-metric-outdoor-small", "metric", "plane", "plane"),     # a stored DA2 run (the model is gone): its npz anchor stands
     ("da3-small", "relative", None, "per-frame"),
     ("unidepth-v2-s", "metric", None, "none"),
     (None, "relative", None, "per-frame"),                        # no variant: default rule by units
@@ -327,3 +336,12 @@ def test_collision_pass_passes_the_anchor_mode(fake, monkeypatch, variant, units
     monkeypatch.setattr(collision, "run_collision", fake_run)
     analysis.collision_pass(RUN)
     assert seen["depth"]["anchor"] == expect and seen["source"] == "depth"    # default distance source is depth
+
+
+def test_depth_cond_request_field(fake):
+    # v26.5.19: depthCond only matters for hkm and is omitted at its default (stable run ids)
+    assert "depthCond" not in analysis._normalise_request(_req(depth="hkm"))
+    assert analysis._normalise_request(_req(depth="hkm", depthCond="zeros"))["depthCond"] == "zeros"
+    assert "depthCond" not in analysis._normalise_request(_req(depth="da3-small", depthCond="zeros"))
+    with pytest.raises(analysis.RunError, match="depthCond"):
+        analysis._normalise_request(_req(depth="hkm", depthCond="gravity"))

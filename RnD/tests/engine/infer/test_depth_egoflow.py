@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 VARIANTS = {
     "da3-small": ("relative", "depth-anything/DA3-SMALL", "model.safetensors"),
     "da3-base": ("relative", "depth-anything/DA3-BASE", "model.safetensors"),
-    "da2-metric-outdoor-small": ("metric", "depth-anything/DA2-METRIC-OUTDOOR-SMALL-hf", "model.safetensors"),
     "unidepth-v2-s": ("metric", "unidepth/unidepth-v2-vits14", "model.safetensors"),
 }
 
@@ -71,7 +70,6 @@ def test_depth_model_attributes() -> None:
 
     names = sorted(n for n in vars(DepthModel) if not n.startswith("__"))
     assert names == [
-        "_load_da2_metric_outdoor_small",
         "_load_da3_base",
         "_load_da3_small",
         "_load_unidepth_v2_s",

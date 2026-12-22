@@ -539,3 +539,71 @@ _WANT_CFG: Any = {
     "region_calls": [(1, 0.5, 3)],
     "apply_calls": [(1, 7.4, 1.1, 3)],
 }
+
+
+class _ApplySmap(_Smap):
+    """A stub whose ``_apply`` really moves the item (as ``StaticMap._apply`` does)."""
+
+    def _apply(self, it: Any, fwd: float, right: float, n: int) -> None:
+        from engine.worldmap.staticmap import set_position
+
+        super()._apply(it, fwd, right, n)
+        set_position(it, fwd, right)
+
+
+def test_lidar_range_keeps_the_image_distance_when_the_map_is_nearer_v26_5_4() -> None:
+    """``image_near_m`` (a mobile rig with a LiDAR scale): a map / track position nearer than the image by more than
+    0.3 m is stretched back to the image distance along its own ray; a farther one, one within 0.3 m and a frame
+    without LiDAR (0) are left."""
+    from engine.worldmap import source
+
+    def run(near: float, region: tuple[float, float, int, int, float]) -> Any:
+        items = [_item(1, "static", "pole", 3.2)]
+        counts = {"map": 0, "track": 0, "image": 0}
+        smap = _ApplySmap({1: region})
+        source.map_source(items, _tracks(items), smap, _Wt(), DEFAULT_CFG, 10.0, 0.7, 1.2, counts, near)
+        return items[0]
+
+    it = run(5.0, (1.9, 0.4, 2, 9, 0.3))
+    assert it.srcsel == "map"
+    assert it.distance_m == pytest.approx(3.2) and it.lateral_m == pytest.approx(0.4 * 3.2 / 1.9)
+    assert it.clock_text == "12:30"  # atan(0.4 / 1.9) = 11.9 deg: the bearing is the map's
+    assert run(0.0, (1.9, 0.4, 2, 9, 0.3)).distance_m == pytest.approx(1.9)  # no LiDAR frame: as before
+    assert run(5.0, (3.0, 0.1, 2, 9, 0.3)).distance_m == pytest.approx(3.0)  # within 0.3 m: the map stays
+    assert run(5.0, (4.5, 0.1, 2, 9, 0.3)).distance_m == pytest.approx(4.5)  # farther: the map stays
+    assert run(2.5, (1.9, 0.4, 2, 9, 0.3)).distance_m == pytest.approx(1.9)  # image distance beyond the LiDAR range
+    # a mover on its trusted world track
+    items = [_item(2, "moving", "person", 8.0)]
+    wt = _Wt({2: _track(y=7.0)})
+    counts = {"map": 0, "track": 0, "image": 0}
+    source.map_source(items, _tracks(items), _ApplySmap(), wt, DEFAULT_CFG, 10.0, 0.7, 1.2, counts, 5.0)
+    assert items[0].srcsel == "track" and items[0].distance_m == pytest.approx(7.0)  # image 8.0 > near: the track stays
+    items = [_item(3, "moving", "person", 4.0)]
+    counts = {"map": 0, "track": 0, "image": 0}
+    smap, wt = _ApplySmap(), _Wt({3: _track(y=3.0)})
+    source.map_source(items, _tracks(items), smap, wt, DEFAULT_CFG, 10.0, 0.7, 1.2, counts, 5.0)
+    assert items[0].srcsel == "track" and items[0].distance_m == pytest.approx(4.0)
+
+
+def test_a_judged_wall_face_is_pulled_in_to_the_image_distance_plus_far_v26_5_5() -> None:
+    """``lidarFarM`` (0.3): a judged wall whose face distance is more than 0.3 m beyond the image distance (within
+    ``image_near_m``) is pulled in along its ray; a face nearer, one within 0.3 m, an image beyond the near range, a
+    frame without LiDAR (0) and ``lidarFarM`` 0 are left."""
+    from engine.worldmap import source
+
+    def run(near: float, face: float, d_img: float, cfg: dict[str, Any] | None = None) -> Any:
+        it = _item(1, "static", "building", face, map_judged=True)
+        it.lateral_m = 0.5
+        it.image_dl = (d_img, 0.5, 0.0, 12, 0, "12", 0.0)
+        counts = {"map": 0, "track": 0, "image": 0}
+        conf = {**DEFAULT_CFG, **(cfg or {})}
+        source.map_source([it], _tracks([it]), _ApplySmap(), _Wt(), conf, 10.0, 0.7, 1.2, counts, near)
+        return it
+
+    it = run(5.0, 3.0, 1.84)
+    assert it.distance_m == pytest.approx(2.14) and it.lateral_m == pytest.approx(0.5 * 2.14 / 3.0)
+    assert run(5.0, 2.1, 1.84).distance_m == pytest.approx(2.1)  # within 0.3 m
+    assert run(5.0, 1.5, 1.84).distance_m == pytest.approx(1.5)  # nearer: the face stays
+    assert run(0.0, 3.0, 1.84).distance_m == pytest.approx(3.0)  # no LiDAR frame
+    assert run(2.0, 4.0, 3.0).distance_m == pytest.approx(4.0)  # image beyond the near range
+    assert run(5.0, 3.0, 1.84, {"lidarFarM": 0.0}).distance_m == pytest.approx(3.0)  # off

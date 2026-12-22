@@ -10,8 +10,8 @@ export MAIN_REPO
 export STAGING_LAB_DIR="${STAGING_LAB_DIR:-$MAIN_REPO/debug/lab-staging}"
 LIVE_LAB_DIR="$MAIN_REPO/debug/lab"
 PORT=8775
-LONG="${HACKEYE_E2E_RECORDING:-Chest-center-0002}"
-SHORT="${HACKEYE_E2E_SHORT_RECORDING:-Chest-center-0005}"
+LONG="${HACKEYE_E2E_RECORDING:-Chest-left-iphone-0014}"   # v26.5.0: the E2E default (tests/e2e/conftest.py)
+SHORT="${HACKEYE_E2E_SHORT_RECORDING:-Chest-left-iphone-0014}"
 dc() { (cd "$RND" && docker compose -f compose.staging.yaml "$@"); }
 
 case "${1:-}" in

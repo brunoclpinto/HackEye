@@ -11,7 +11,7 @@ and the trackers that decide surface changes and crosswalk enter / exit. Modules
 - `walking_region(grid, ids, config) -> Region | None` (`collision.walking_region`).
 - `smooth_bounds(prev, cur, alpha=0.5)` (`collision._smooth_bounds`): per-row EMA of region bounds.
 - `estimate_horizon(left, right, config, bounds=(0, 1)) -> float | None` (`collision.estimate_horizon`).
-- `HorizonGravity(cfg, gh, gw, hfov_deg, projection)` (`collision.HorizonGravity`): `update(t, pitch_deg, h_img, source)`.
+- `HorizonGravity(cfg, gh, gw, hfov_deg, projection, lens=None)` (`collision.HorizonGravity`): `update(t, pitch_deg, h_img, source)`.
 - `SurfaceTracker(cfg)` (`collision._SurfaceTracker`): `note_evidence(t)`, `update(t, group)`.
 - `CrosswalkTracker(cfg)` (`collision._CrosswalkTracker`): `update(t, fraction, stationary)`.
 - `seed_fraction(grid, class_id, seed_box) -> float` (`collision._seed_fraction`).
@@ -22,12 +22,14 @@ and the trackers that decide surface changes and crosswalk enter / exit. Modules
 - `estimate_horizon`: the region bounds; output the horizon as a fraction of the frame height, or None when the fit is
   not credible (too few rows, lines do not converge upward, outside the valid range).
 - `HorizonGravity.update`: gravity pitch and the image horizon; returns the horizon row fraction ("gravity" or "fused").
+- `HorizonAbsolute.update` (v26.5.7, a phone: `horizon.mobileSource` "absolute"): `(cy + fy tan(pitch + offset)) / gh` of the K lens at the frame's IMU pitch; no image level, no memory, **not clamped** (it can be < 0 or > 1).
 - `SurfaceTracker.update` returns `(old, new, announce)` when a new group is adopted, else None.
 - `CrosswalkTracker.update` returns "enter" / "exit" on the deciding frame, else None.
 
 ## Config keys read
 - `walking_region`: `surfaces.seedBox`, `surfaces.groups.<g>.label`.
 - `estimate_horizon`: `geometry.minRegionRows`, `geometry.horizonValidRange`.
+- `HorizonAbsolute` (`horizon` block, v26.5.7): `mobilePitchOffsetDeg` (0).
 - `HorizonGravity` (`horizon` block): `levelTauS` (30), `gravityWeight` (0.5), `horizonValidRange` ([0.25, 0.75]).
 - `SurfaceTracker` (`surfaces`): `windowSeconds` (10), `majority` (0.7), `minPersistSeconds` (8),
   `requireCrossingEvidence` (true), `announceFirstSurface` (false), `evidenceLookbackSeconds` (window), `evidenceLeadSeconds` (1e9).

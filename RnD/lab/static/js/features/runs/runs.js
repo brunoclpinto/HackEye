@@ -31,7 +31,7 @@ async function loadRuns() {
   renderRuns();
 }
 
-export const DEPTH_LABELS = { "da3-small": "DA3 Small", "da3-base": "DA3 Base", "da2-metric-outdoor-small": "DA2 Metric Outdoor S", "unidepth-v2-s": "UniDepth v2 S", student: "Student (metric)", "student-plane": "Student (plane)" };
+export const DEPTH_LABELS = { "da3-small": "DA3 Small", "da3-base": "DA3 Base", "unidepth-v2-s": "UniDepth v2 S", student: "Student (metric)", "student-plane": "Student (plane)", hkm: "HKM phone depth", "da2-metric-outdoor-small": "DA2 Metric Outdoor S (removed)", "hkm-depth": "HKM phone depth (old, no plane)", "hkm-depth-plane": "HKM phone depth (old, plane)" };
 
 /** The depth model of a run, or null (older runs have no field; "none" counts as none). */
 export function runDepth(r) {
@@ -228,6 +228,42 @@ function watchRun(runId) {
   poll();
 }
 
+/** v26.5.0: the one run-panel line of the LiDAR score ("LiDAR 0-5 m: rel err 12%, bias +3%, coverage 80%"), or null without a score. */
+export function lidarLine(score) {
+  const n = score?.used?.near ?? score?.scaled?.near ?? score?.near ?? score;
+  if (!n || n.medAbsRel == null) return null;
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  const sgn = (v) => `${v >= 0 ? "+" : "-"}${Math.abs(Math.round(v * 100))}%`;
+  const [lo, hi] = [n.lo ?? 0, n.hi ?? 5];
+  const asUsed = score?.used || score?.scaled ? `as used${score.collision ? `, ${score.collision}` : ""}` : "";
+  return `LiDAR ${lo}-${hi} m${asUsed ? ` (${asUsed})` : ""}: rel err ${pct(n.medAbsRel)}, bias ${sgn(n.biasRel ?? 0)}, coverage ${n.coverage == null ? "?" : pct(n.coverage)}`
+    + (score?.aligned ? " (relative depth, scaled per frame)" : "");
+}
+
+/** The overlay's LiDAR toggle works for runs of recordings with LiDAR (the recording's `lidar` path; the run doc's `lidar` is null otherwise); the score line is fetched. */
+async function setLidar(run) {
+  const chk = $("#lidarChk"), line = $("#lidarLine");
+  const on = !!run && !!(run.lidar || S.rec?.lidar);
+  overlay.hasLidar = on;
+  chk.disabled = !on;
+  chk.title = on ? "" : "This recording has no LiDAR";
+  if (!on) { chk.checked = false; overlay.layers.lidar = false; }
+  line.hidden = true; line.textContent = "";
+  if (!on) return;
+  try {
+    // v26.5.4: the shown collision run's own score; an older score without one (before v26.5.4) counts for the collision it was made for
+    const cid = run.collisionId;
+    let score = cid ? await api(`/api/runs/${run.id}/lidar?collision=${encodeURIComponent(cid)}`) : null;
+    if (!score) {
+      score = await api(`/api/runs/${run.id}/lidar`);
+      const made = score?.collision ?? score?.scaled?.collision;
+      if (cid && made && made !== cid) score = null;
+    }
+    const text = lidarLine(score);
+    if (text && S.run?.id === run.id && (S.run.collisionId ?? null) === (cid ?? null)) { line.textContent = text; line.hidden = false; }
+  } catch { /* the score is an extra */ }
+}
+
 /** The overlay's Depth toggle only works for runs that have depth maps. */
 function setDepthAvailable(on) {
   const chk = $("#depthChk");
@@ -250,6 +286,7 @@ function unloadRun() {
   $("#runBadge").textContent = "";
   $("#rerunBtn").disabled = true;
   setDepthAvailable(false);
+  setLidar(null);
   emit("render-coll");
   emit("render-compare");
 }
@@ -271,6 +308,7 @@ async function loadRunData(run0, cid) {
   classesPanel.setRun(run);
   worldmap.setRun(run);
   setDepthAvailable(!!runDepth(run));
+  setLidar(run);
   hazards.update(playheadForRun(run));
   audio.setEvents(S.events);
   refreshAudioEvents();

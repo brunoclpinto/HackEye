@@ -24,6 +24,7 @@ Cross-implementation shared state for HackEye — currently **data, not code**.
   one place does not automatically apply to the other — treat `config/` as
   the source of truth to copy from, not yet a single source of truth
   enforced by the code.
+- **`docs/android-recording.md`** — the same for Android recordings (`platform`, depth sensor).
 - **`docs/iphone-recording.md`** — the recording format the Lab needs from the iOS app (video, telemetry JSONL with
   IMU + GPS + per-frame intrinsics, optional LiDAR depth file). Written by the Lab side for the Xcode Claude Code
   session (2026-11-29); the iOS side implements it, the Lab side writes the importer.
@@ -35,12 +36,12 @@ Cross-implementation shared state for HackEye — currently **data, not code**.
   (tracking, segmentation post-processing, geometry) is a real prospect if
   the Python R&D rig and the Swift app end up maintaining the same logic
   long-term, but building it now would be guessing at an architecture before
-  the pipeline has been run against real footage. See the plan doc for the
-  reasoning and the proposed Rust/UniFFI approach if this stage is reached.
+  the pipeline has been run against real footage (a Rust/UniFFI core was the
+  idea if this stage is reached).
 
 ## Why data first, not code
 
-Extracting a shared *algorithm* core (Stage 2 in the plan) means picking a
+Extracting a shared *algorithm* core means picking a
 language and FFI story serving two consumers that don't exist yet in a
 committed sense — R&D here is Python, production is Swift, and there's no
 second shipped platform. Extracting the *parameters* costs almost nothing and

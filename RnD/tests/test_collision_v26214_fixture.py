@@ -35,7 +35,20 @@ def new():
 
 
 def _norm(t):
+    if t and "blocked" in t:
+        t = re.sub(r" in \d+(?=,|$)", "", t)          # v26.5.8: the blocked phrase says its distance
     return re.sub(r"[\d:]+", "#", t or "").replace("step", "").strip()
+
+
+def _old_blocked(e):
+    """v26.5.8: the "blocked" phrase says its distance (and names a wall): compare with the v26.5.7 form (no ``in N``; no ``blocker`` / ``walkway`` keys)."""
+    if "blocked" not in e:
+        return e
+    e = dict(e)
+    e["blocked"] = {k: v for k, v in e["blocked"].items() if k not in ("blocker", "walkway")}
+    e["text"] = re.sub(r" in \d+(?=,|$)", "", e["text"])
+    e["text"] = re.sub(r"^(sidewalk|crosswalk) blocked", "WALKWAY blocked", e["text"])  # (the walkway is named by what the blockage stands on now)
+    return e
 
 
 def _words(t):
@@ -80,8 +93,8 @@ def test_fixture_annotations_and_notes(fx):
 def test_replay_with_the_v26_2_13_rules_reproduces_the_stored_c1_events(old, fx):
     meta, _ = fx
     _, doc, ev = old
-    got = [e for e in ev["events"] if e["t"] < 239.5]
-    want = [e for e in meta["systemEventsV26_2_13"] if e["t"] < 239.5]
+    got = [_old_blocked(e) for e in ev["events"] if e["t"] < 239.5]
+    want = [_old_blocked(e) for e in meta["systemEventsV26_2_13"] if e["t"] < 239.5]
     assert len(want) >= 300 and [json.dumps(e, sort_keys=True) for e in got] == [json.dumps(e, sort_keys=True) for e in want]
     assert doc["settings"]["sourceMode"] == "map" and doc["settings"]["headingSource"] == "imu+gps"
 

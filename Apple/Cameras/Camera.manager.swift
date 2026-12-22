@@ -1,6 +1,6 @@
 //
 //  Cameras.controller.swift
-//  MEyes
+//  HackEye
 //
 //  Created by Bruno Pinto on 24/02/2026.
 //

@@ -30,6 +30,8 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
     that waits for the global gap is never overtaken by lower priorities.
     """
 
+    rule9b_t: float | None = None  # the time of the last rule-9b mute (v26.5.3: only the pipeline's log line reads it)
+
     LABEL_COOLDOWN_S = 5.0  # same label again (a fragmented track) stays quiet this long
 
     def __init__(self, config: dict[str, Any]):
@@ -135,7 +137,67 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         self.ego_u: float | None = (
             None  # our ground speed (m/s), None = unknown (no prediction); set by the driver each frame
         )
+        self.walk_yaw = (
+            0.0  # v26.5.1: the walking axis, degrees right of the camera axis (set by the driver each frame)
+        )
         self.pred_stats = {"phrases": 0, "changed": 0, "dropped": 0}
+        # v26.5.8 (review 2, 79.17 s: "its the same wall, no need to repeat"): while a "blocked" phrase holds, an item that is the
+        # blockage's own evidence (a solid class within ``blocked.sameSpotM`` of its place) is not said again; set by the driver
+        self.blocked_spot: tuple[float, float] | None = None
+        self.blocked_cfg: dict[str, Any] = config.get("blocked") or {}
+        self.blocked_dup = False  # resolved by the driver from ``speech.blockedDup.enabled`` (true | "mobile")
+        # v26.5.9 (review 4, 66.84 s "don't cut that phrase mid sentence", 24.83 s "the obstacle is part of the blockage phrase", 52.67 s
+        # "still the same building wall", 33.67 s "should be a beep"): all resolved by the driver ("mobile" = phone only)
+        nc = self.cfg.get("noCut") or {}
+        self.nocut_on = False  # ``speech.noCut.enabled``: a danger phrase waits for the end of the phrase being spoken
+        self.nocut_margin = float(nc.get("marginS", 0.3))
+        self.nocut_max_s = float(nc.get("maxHoldS", 1.5))  # the longest a danger phrase is put off
+        self.nocut_merge_s = float(
+            nc.get("mergeS", 0.0)
+        )  # v26.5.10: a danger joins a feature phrase spoken this recently (0 = off)
+        self.nocut_stretch = float(
+            nc.get("stretchSteps", 4.0)
+        )  # ... when it stands within this many steps (along the walk) of the feature
+        self.open_feature: dict[str, Any] | None = (
+            None  # the last feature phrase said (event, time, place along our walk): a danger that comes up meanwhile joins it
+        )
+        self.queued: dict[str, Any] | None = (
+            None  # the phrase put off by ``noCut`` while it has not been spoken yet (later phrases join it)
+        )
+        self.wait_s = 0.0  # how long the phrase being composed is put off (``noCut``), read by ``_compose``
+        self.speaking_until = -math.inf  # when the last spoken phrase is estimated to end (``_event``)
+        sw = self.cfg.get("sameWall") or {}
+        self.samewall_on = (
+            False  # ``speech.sameWall.enabled``: a wall already said is not said again under another label
+        )
+        self.samewall_m = float(sw.get("worldM", 2.5))
+        self.samewall_s = float(sw.get("holdS", 30.0))
+        self.samewall_steps = float(sw.get("steps", 2.5))  # ... within this many steps and this many clock quarters
+        self.samewall_quarters = int(sw.get("quarters", 2))
+        self.samewall_rel_s = float(
+            sw.get("relativeS", 30.0)
+        )  # the same RELATIVE place counts within this long (a wall walked along)
+        self.wall_spots: list[
+            tuple[float, float, float, float, float]
+        ] = []  # (t, wx, wy, steps, clock quarter) of the walls said
+        sb = self.cfg.get("sideBeep") or {}
+        self.sidebeep_on = False  # ``speech.sideBeep.enabled``: a new wall right beside us is a soft beep, not a phrase
+        self.sidebeep_cfg: dict[str, Any] = sb
+        self.side_beeps: dict[int, float] = {}  # track id -> when its soft beep was due (read by the driver)
+        self.take_on = (
+            False  # ``speech.blockedTake.enabled``: the blockage phrase takes the place of its own blocker's phrase
+        )
+        self.blocked_pending: tuple[float, float] | None = (
+            None  # a blockage ready to be said now (world point), set by the driver
+        )
+        self.take_t = -math.inf  # the frame a blocker's phrase was consumed for the blockage phrase
+        sl = self.cfg.get("silent") or {}  # v26.5.8: what cannot hit you is not said (see ``_silent``)
+        self.silent_cfg: dict[str, Any] = sl
+        self.world_speed: dict[int, float] = {}
+        self.thin_defer = False  # resolved by the driver from ``speech.thinDefer`` (true | "mobile")
+        self.silent_on = (
+            False  # resolved by the driver: True = the rules apply (``speech.silent.enabled``: true | "mobile")
+        )
         mo = config.get("motion") or {}  # v26.2.14: movers by their own motion (see _OwnMotion)
         self.motion_on = bool(mo.get("enabled", False))
         self.mo_again_steps = float(
@@ -143,6 +205,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         )  # a near-pass mover is said again when its steps dropped by this much ...
         self.mo_again_gap = float(mo.get("againGapS", 1.5))  # ... since its last phrase, at least this long ago
         self.cut_cfg = mo.get("cut") or {}
+        self.robust_cfg = mo.get("robust") or {}  # v26.5.11: ``motion.robust.againS`` (``_robust_again``)
         self.ahead_cfg = mo.get("ahead") or {}
         self.mover_state: dict[
             int, dict[str, Any]
@@ -154,23 +217,39 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
 
     # -- predictive speech (v26.2.11) --------------------------------------
 
+    def _spoken(self, it: Item) -> Item:
+        """v26.5.11: the item as it is SPOKEN now: a mover with an established robust approach is said at its fitted distance (``Item.robust_m``,
+        the one its role was judged on), not at the contact-row distance that jumps by +-4 m. Beeps / finals keep their inputs."""
+        if it.robust != "approach" or it.robust_m is None or it.steps is None or it.steps <= 0 or it.distance_m <= 1e-6:
+            return it
+        return replace(it, distance_m=it.robust_m, steps=it.robust_m * it.steps / it.distance_m)
+
     def _view(self, it: Item, dt: float) -> Item | None:
         """The item as it is ``dt`` seconds from now: we walk ``ego_u`` m/s straight ahead, a static-like item stays, a mover with a trusted
         world track keeps its velocity (``pred_v``). None = passed (forward < ``passedM``)."""
+        rob = it.robust == "approach" and it.robust_m is not None and it.closing is not None
+        if rob:
+            # v26.5.11 (review 5, "in 10" for a person 18 steps away): the fitted distance advanced by the robust closing speed (ours
+            # included), through the same cap, passed test and clock rules as every phrase
+            it = self._spoken(it)
         u = self.ego_u or 0.0
-        if (
+        if rob:
+            u = max(float(it.closing or 0.0), 0.0)
+        elif (
             self.pred_meas_floor > 0 and self.ego_meas is not None
         ):  # v26.2.12 (review 9, 23.51 s): the speed the items really close at
             u = min(u, max(self.ego_meas, self.pred_meas_floor * u))
-        vf, vr = it.pred_v if it.pred_v is not None else (0.0, 0.0)
+        vf, vr = it.pred_v if (it.pred_v is not None and not rob) else (0.0, 0.0)
         f0 = it.distance_m
         f, r = f0 + (vf - u) * dt, it.lateral_m + vr * dt
+        if rob and self.pred_max_adv > 0:
+            f = max(f, f0 - self.pred_max_adv)  # (a noisy robust closing is judged on the capped advance)
         if f < self.pred_passed:
             return None  # passed by the end of the phrase (judged on the uncapped advance)
         if self.pred_max_adv > 0 and f0 - f > self.pred_max_adv:
             f = f0 - self.pred_max_adv  # (the cap moves the item along its line of approach only)
         bearing = math.degrees(math.atan2(r, f))
-        cq = clock_quarter(bearing)
+        cq = clock_quarter(bearing - self.walk_yaw)  # the spoken clock is relative to the walking axis (v26.5.1)
         if self.pred_clock_hold > 0 and abs(cq - it.clock_q) > self.pred_clock_hold:  # type: ignore[operator]  # clock_q is set in __post_init__
             cq = it.clock_q  # type: ignore[assignment]  # (set in __post_init__)  # no swing across the dial: "pole at 1:15" for a pole that is dead ahead
             bearing = it.bearing
@@ -180,7 +259,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             distance_m=f,
             lateral_m=r,
             bearing=bearing,
-            clock=clock_from_bearing(bearing),
+            clock=clock_from_bearing(bearing - self.walk_yaw),
             clock_q=cq,
             clock_text=clock_text(cq),
             steps=max(steps, self.pred_min_steps),
@@ -244,6 +323,155 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             or abs(it.lateral_m) <= self.zone_half
         )
 
+    def _covers_blockage(self, it: Item) -> bool:
+        """v26.5.8: ``it`` is the evidence of the blockage that was said and still holds (a wall or obstacle within ``blocked.sameSpotM`` of it)."""
+        if not self.blocked_dup or self.blocked_spot is None:
+            return False
+        bc = self.blocked_cfg
+        return it.class_name in bc.get("solidClasses", ()) and math.hypot(
+            it.wx - self.blocked_spot[0], it.wy - self.blocked_spot[1]
+        ) <= float(bc.get("sameSpotM", 3.0))
+
+    def _solid(self, it: Item) -> bool:
+        return it.group == "static" and it.class_name in self.blocked_cfg.get("solidClasses", ())
+
+    def _takes_blockage(self, it: Item) -> bool:
+        """v26.5.9 (``speech.blockedTake``, review 4, 24.83 s: "the obstacle is part of the blockage phrase, say it at 24.8"): ``it`` is a solid item
+        of the blockage that is ready to be said (``blocked_pending``): its phrase is replaced by the blockage phrase."""
+        if not self.take_on or self.blocked_pending is None or not self._solid(it):
+            return False
+        return math.hypot(it.wx - self.blocked_pending[0], it.wy - self.blocked_pending[1]) <= float(
+            self.blocked_cfg.get("sameSpotM", 3.0)
+        )
+
+    def blocked_steps(
+        self, blk: dict[str, Any], step_len: float, bcfg: dict[str, Any]
+    ) -> tuple[float, dict[str, Any] | None]:
+        """v26.5.10 (``blocked.mobile.predictive`` / ``distanceFrom``, the user's answer D: "re-check your math and go with what you calculate"): the
+        steps the blockage phrase says. Every other phrase says the place its item has when its number is SPOKEN (``_compose``); the blockage said
+        its evidence as it was when the phrase was composed (~2.3 s earlier, i.e. 2.7 m at our pace). The reference is the near edge of the
+        evidence (``distanceFrom`` "near"; "centroid" = the old ``cfwd``), advanced like ``_view`` does it (our speed, the measured-speed floor,
+        ``maxAdvanceM``, at least ``minSteps``) by ``startLatencyS`` + the words up to and including the number / (``wordsPerSecond`` x speech rate).
+        Returns (steps, the ``predicted`` info or None when the prediction is off or our speed unknown)."""
+        ref = float(blk["cfwd"])
+        if str(bcfg.get("distanceFrom", "centroid")) == "near" and blk.get("nearM") is not None:
+            ref = float(blk["nearM"])
+        now = ref / step_len
+        if not (bcfg.get("predictive", False) and self.pred_on and self.ego_u is not None):
+            return now, None
+        head = self.blocked_text(blk, now, bcfg).split(", continues")[0]
+        rate = max(self.pred_wps * self.speech_rate, 1e-6)
+        dt = self.pred_latency + self._words(head) / rate
+        u = self.ego_u
+        if self.pred_meas_floor > 0 and self.ego_meas is not None:
+            u = min(u, max(self.ego_meas, self.pred_meas_floor * u))
+        adv = u * dt
+        if self.pred_max_adv > 0:
+            adv = min(adv, self.pred_max_adv)
+        steps = max((ref - adv) / step_len, self.pred_min_steps)
+        info = {
+            "dt": round(dt, 2),
+            "phraseS": round(self.pred_latency + self._words(self.blocked_text(blk, steps, bcfg)) / rate, 2),
+            "steps": self._n(steps),
+            "stepsNow": self._n(now),
+            "fwd": round(max(ref - adv, 0.0), 2),
+            "advanceM": round(adv, 2),
+        }
+        return steps, info
+
+    def _merge_into_feature(self, t: float, pend_d: list[Item]) -> dict[str, Any] | None:
+        """v26.5.10 (``speech.noCut.mergeS`` / ``stretchSteps``, the user's answer I, 66.84 s "add it to the crosswalk phrase"): the feature phrase
+        still being spoken (or said less than ``mergeS`` s ago, and it was the last phrase said) that a pending danger phrase joins: every pending
+        danger stands within ``stretchSteps`` of the feature along our walk, none is a collision final, a near pass or a fast mover (those are
+        never put off). None = no merge."""
+        of = self.open_feature
+        if (
+            of is None
+            or not self.nocut_on
+            or not pend_d
+            or self.last_say_t is None
+            or abs(self.last_say_t - of["t"]) > 1e-9
+            or t - of["t"] > max(self.nocut_merge_s, of["end"] - of["t"])
+            or t < of["t"]
+        ):
+            return None
+        for i in pend_d:
+            if i.near_pass or i.fast or (i.collision and i.steps <= self.final_steps):
+                return None
+            if abs(self.travel_steps + i.steps - of["along"]) > self.nocut_stretch:
+                return None
+        return of
+
+    def _same_wall(self, t: float, it: Item) -> bool:
+        """v26.5.9 (``speech.sameWall``, review 4, 52.67 s: "still the same building wall as before, no need to notify"): a wall-family item (``beeps.follow.classes``) beside us
+        (no collision) at the place of a solid item that was said within ``holdS`` s, under whatever label (a wall part re-labelled "obstacle")."""
+        if not self.samewall_on or it.collision or it.class_name not in self.known_classes:
+            return False
+        return any(
+            t - w[0] <= self.samewall_s
+            and (
+                math.hypot(it.wx - w[1], it.wy - w[2]) <= self.samewall_m
+                # ... or the same RELATIVE place a moment ago (a wall walked along: its nearest point slides on with us, as ``_known_wall``)
+                or (
+                    t - w[0] <= self.samewall_rel_s
+                    and abs(it.steps - w[3]) <= self.samewall_steps
+                    and abs((it.clock_q or 0) - w[4]) <= self.samewall_quarters
+                )
+            )
+            for w in self.wall_spots
+        )
+
+    def _side_beep(self, it: Item) -> bool:
+        """v26.5.9 (``speech.sideBeep``, review 4, 33.67 s: "building at 1:30 in 1 step ... should be a beep"): a wall-family item of the context
+        role (beside the path, within ``lateralM`` of the walking axis) whose phrase would say ``steps`` steps or fewer (the steps the phrase
+        itself predicts: 4 steps now, "in 1" when heard) is not spoken: a soft beep says it. Not in a summary."""
+        sb = self.sidebeep_cfg
+        if (
+            not self.sidebeep_on
+            or self.summary
+            or it.group != "static"
+            or it.role != "context"
+            or it.class_name not in sb.get("classes", ())
+            or abs(it.lateral_m) > float(sb.get("lateralM", 2.5))
+        ):
+            return False
+        limit = float(sb.get("steps", 2.0))
+        if self.pred_on and self.ego_u is not None:
+            v = self._view(
+                it, self.pred_latency + 5 / max(self.pred_wps * self.speech_rate, 1e-6)
+            )  # a phrase of ~5 words
+            return v is None or self._n(v.steps) <= limit + 1e-9
+        return it.steps <= limit
+
+    def _silent(self, it: Item) -> bool:
+        """v26.5.8 (``speech.silent``, review 2, 21.5 / 91.84 / 107.0 s: "no collision risk, no mention"): a phrase about something that cannot
+        hit you is not said (the item is consumed as if spoken; beeps are untouched):
+
+        * a mover that moves away or does not close, outside the lane (``|lateral| > laneHalf + moverLateralMarginM``), is no collision course
+          and not a near pass: "cyclist moving away at 11:15 in 7";
+        * a static item in the context role (never a danger) whose place is beyond ``staticLateralM`` of the walking axis."""
+        sl = self.silent_cfg
+        if not self.silent_on:
+            return False
+        if it.group == "moving":
+            if it.robust == "recede":
+                return True  # v26.5.11 (review 5, 137.2 s): measured moving away (``motion.robust``): silent whatever its lateral or origin
+            if not sl.get("movers", True) or it.collision or it.near_pass:
+                return False
+            if abs(it.lateral_m) <= self.lane_half + float(sl.get("moverLateralMarginM", 0.7)):
+                return False
+            return bool(
+                it.receding
+                or (
+                    it.moving is True
+                    and not it.approaching
+                    and (it.closing is None or it.closing <= float(sl.get("notClosingMps", 0.2)))
+                )
+            )
+        if it.group == "static" and it.role == "context" and float(sl.get("staticLateralM", 0.0)) > 0:
+            return abs(it.lateral_m) > float(sl["staticLateralM"]) and it.class_name in sl.get("staticClasses", ())
+        return False
+
     def _compose(self, build: Any, lead: Item | None, wrap: Any = None) -> Any:
         """(text, predicted info) of a phrase. ``build(view)`` -> list of (items, text) segments, ``view(item)`` -> the item to say (None =
         dropped from its segment). The phrase is built on today's positions; each item is timed to the END OF ITS OWN SEGMENT: ``dt_i`` =
@@ -251,7 +479,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         position at ``t + dt_i`` (an item passed by then is dropped). ``wrap(text)`` adds the phrase template. Without prediction (off, our
         speed unknown) the first text."""
         wrap = wrap or (lambda t: t)
-        parts = build(lambda it: self._voice(it))
+        parts = build(lambda it: self._voice(None if it is None else self._spoken(it)))
         text = wrap(", ".join(t for _, t in parts)) if parts else None
         if not self.pred_on or self.ego_u is None or text is None:
             return text, None
@@ -265,10 +493,13 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                 dts[id(it)] = self.pred_latency + words / rate
                 order.append(id(it))
         phrase_s = self.pred_latency + words / rate
+        wait = (
+            self.wait_s
+        )  # v26.5.9: a phrase put off (``noCut``) is said that much later: the items are viewed at its end
         views = {}
         by_id = {id(it): it for grp, _ in parts for it in grp}
         for k, it in by_id.items():
-            views[k] = self._view(it, dts[k])
+            views[k] = self._view(it, dts[k] + wait)
         parts2 = build(lambda it: self._voice(views.get(id(it), it)))
         text2 = wrap(", ".join(t for _, t in parts2)) if parts2 else None
         self.pred_stats["phrases"] += 1
@@ -350,6 +581,12 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         self.last_t = t
         if text:
             self.last_say_t = t
+            self.speaking_until = (
+                t
+                + self.pred_latency
+                + self._words(text) / max(self.pred_wps * self.speech_rate, 1e-6)
+                + self.nocut_margin
+            )
         if role in ("danger", "final", "feature"):
             self.last_prio_t = t
         if role in ("danger", "final"):
@@ -403,13 +640,16 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                     self._seen_before(it, danger=True) and not again
                 )  # v26.1.16: only an earlier danger / final for it mutes (not a context phrase)
                 # ... and a never-named context-class thing (vegetation, a wall) reached in the middle of other dangers: its beeps are enough
-                mute = mute or (
+                mute9b = not mute and (
                     it.group == "static"
                     and not it.thin
                     and tr.context_seen
                     and not it.mem_named
                     and self._danger_recent(t)
                 )
+                if mute9b:
+                    self.rule9b_t = t  # (v26.5.3: counted by the pipeline's log line; nothing else reads it)
+                mute = mute or mute9b
                 mute = mute or it.followed  # v26.2.13: a wall walked along: the slot is consumed, nothing is said
                 if not mute:
                     self._register(t, it, tracks, danger=True)
@@ -426,6 +666,9 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         reann |= {
             i.track_id for i in danger if self._closing_again(t, i, tracks[i.track_id])
         }  # v26.2.14: a mover passing close, said again as it closes
+        reann |= {
+            i.track_id for i in danger if self._robust_again(t, i, tracks[i.track_id])
+        }  # v26.5.11: an approach measured after an old phrase for the same remembered object
         pend_d = [
             i
             for i in danger
@@ -451,6 +694,23 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                     self._event(t, "danger", "", None)
                     return None
             pend_d = kept
+        takers = [i for i in pend_d if self._takes_blockage(i)]
+        if takers and self._gap_ok(t, priority=True, danger=True):
+            self.take_t = t  # v26.5.9: the driver says the blockage phrase in its place (its blocker is consumed)
+        else:
+            takers = []
+        for i in [
+            i
+            for i in pend_d
+            if any(i is x for x in takers) or self._covers_blockage(i) or self._silent(i) or self._same_wall(t, i)
+        ]:
+            # v26.5.8: the blockage's own wall / obstacle (or something that cannot hit us): consumed as if said, nothing is said
+            # (v26.5.9: also the blocker of a blockage said now, and a wall already said under another label)
+            tr = tracks[i.track_id]
+            tr.danger_done = True
+            tr.said = (i.distance_m, i.clock_q, i.steps, t)
+            self._register(t, i, tracks, danger=True)
+            pend_d = [j for j in pend_d if j is not i]
         dropped_close: list[Item] = []
         if (
             self.coloc_m > 0 and len(pend_d) > 1
@@ -492,6 +752,9 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             and not self.stationary
             and self._zone_ok(i)
             and not i.unstable
+            and not (
+                self.thin_defer and i.role == "danger" and not ok(i)
+            )  # v26.5.8: a danger waiting for its confirmation is said as a danger
         ]
         in_danger = {i.track_id for i in pend_d}
         note = [i for i in pend_t if i.track_id not in in_danger]
@@ -518,8 +781,33 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             for i in note:  # covered by the earlier notice: not named, but not new either
                 self._register(t, i, tracks, named=False)
             note = []  # said already; a noticed thin object keeps it quiet
+        retro = self._merge_into_feature(t, pend_d)
+        if retro is not None:
+            pend_f, note = [], []  # (what else comes due is said after it, as before)
         if pend_d or pend_f or note:
-            if not self._gap_ok(
+            wait_s = 0.0
+            if (
+                pend_d
+                and self.nocut_on
+                and t < self.speaking_until
+                and not any(i.near_pass or i.fast or (i.collision and i.steps <= self.final_steps) for i in pend_d)
+            ):
+                # v26.5.9 (review 4, 66.84 s: "don't cut that phrase mid sentence"): a danger phrase is put off to the estimated end of the
+                # phrase being spoken (at most ``maxHoldS``): it is composed now, for that later moment, and its event carries that time
+                wait_s = min(self.speaking_until - t, self.nocut_max_s)
+            q = self.queued
+            merge = self.nocut_on and q is not None and t <= q["t"] + 0.1
+            if retro is not None:
+                # v26.5.10 (review 4 + the user's answer I, 66.84 s: "must be ONE merged phrase"): a danger that comes up while the feature phrase
+                # is being spoken becomes part of it: the same event, its text continued, the danger's numbers for the moment its words are spoken
+                wait_s = (retro["t"] - t) + self._words(retro["ev"]["text"]) / max(
+                    self.pred_wps * self.speech_rate, 1e-6
+                )
+            elif merge and q is not None:
+                # a phrase that is put off and has not been spoken yet takes what comes due meanwhile (review 4, 66.84 s: "should be added
+                # to the notification"): its items are viewed at the end of the merged phrase
+                wait_s = (q["t"] - t) + self._words(q["text"]) / max(self.pred_wps * self.speech_rate, 1e-6)
+            elif not self._gap_ok(
                 t, priority=True, danger=bool(pend_d), urgent=self.motion_on and any(i.near_pass for i in pend_d)
             ):
                 return None
@@ -598,13 +886,47 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                         parts.append(([i for i, _ in alive], self._entry(kind, [w for _, w in alive])))
                 return parts
 
-            text, info = self._compose(build, lead)
+            self.wait_s = wait_s
+            try:
+                text, info = self._compose(build, lead)
+            finally:
+                self.wait_s = 0.0
             if text is None:  # everything in it is passed by the end of the phrase: the beeps said it (slot consumed)
                 self._event(t, "feature", "", None)
                 return None
+            if retro is not None:
+                ev0 = retro["ev"]
+                ev0["text"] = f"{ev0['text']}, {text}"
+                rate = max(self.pred_wps * self.speech_rate, 1e-6)
+                self.speaking_until = (
+                    retro["t"] + self.pred_latency + self._words(ev0["text"]) / rate + self.nocut_margin
+                )
+                retro["end"] = self.speaking_until
+                if isinstance(ev0.get("predicted"), dict):
+                    ev0["predicted"]["phraseS"] = round(self.pred_latency + self._words(ev0["text"]) / rate, 2)
+                    ev0["predicted"]["merged"] = text
+                ev0["merged"] = True
+                return None
+            if merge and q is not None:
+                q["text"] = f"{q['text']}, {text}"
+                words = self._words(q["text"])
+                self.speaking_until = (
+                    q["t"] + self.pred_latency + words / max(self.pred_wps * self.speech_rate, 1e-6) + self.nocut_margin
+                )
+                return None
             if any(kind not in ("feature", "thin") for kind, _ in voiced):
-                return self._with_prediction(self._event(t, "danger", text, lead, "danger"), info, lead)
-            return self._with_prediction(self._event(t, "feature", text, lead), info, lead)
+                ev = self._with_prediction(self._event(t + wait_s, "danger", text, lead, "danger"), info, lead)
+                self.queued = ev if wait_s > 0 else None
+                return ev
+            ev = self._with_prediction(self._event(t, "feature", text, lead), info, lead)
+            if self.nocut_merge_s > 0 and any(kind == "feature" for kind, _ in voiced):
+                self.open_feature = {
+                    "ev": ev,
+                    "t": t,
+                    "along": self.travel_steps + lead.steps,
+                    "end": self.speaking_until,
+                }
+            return ev
         if danger:  # context and surface wait while a danger is active
             self.pending_since.clear()
             return None
@@ -634,8 +956,21 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                 (it.role == "context" or (self.summary and self.first_summary and it.summary_ok))
                 and it.label in self.context_speak
                 and self._zone_ok(it)
+                and not self._covers_blockage(it)
+                and not self._silent(it)
             ):
                 key = self._key(it)
+                if self._side_beep(it) and not self._known(key):
+                    self.memory[key] = t  # v26.5.9: a wall right beside us, new: a soft beep (the driver), no phrase
+                    self.side_beeps[it.track_id] = t
+                    self._register(
+                        t, it, tracks
+                    )  # (it counts as said: the same wall is not said again, ``_same_wall``)
+                    continue
+                if self._same_wall(
+                    t, it
+                ):  # (after the side beep: a wall right beside us beeps even when it was said before)
+                    continue
                 if not self._known(key) and (key not in cands or it.distance_m < cands[key].distance_m):
                     cands[key] = it
         for key in list(self.pending_since):

@@ -12,7 +12,7 @@ export function flatKeys(node, prefix = "", out = {}) {
 
 /** v26.2.11: the overrides the row shows as tags (dotted key -> tag name). */
 const TAGGED = { "source.mode": "source", "speech.predictive.enabled": "predictive", "ego.headingSource": "heading",
-  "horizon.source": "horizon", "ego.cadenceSource": "cadence" };
+  "horizon.source": "horizon", "ego.cadenceSource": "cadence", "ego.walkingFrame": "walking" };
 
 /** The row's tags: the tagged overrides ("source map"), and the effective object distance when it differs ("ground-contact -> depth (horizon off)"). */
 export function collTags(d) {

@@ -51,8 +51,16 @@ def _normalise_request(req: dict[str, Any]) -> dict[str, Any]:
     if model not in {m["path"] for m in models.list_models()}:
         raise RunError(f"Unknown model: {model!r}")
     depth = req.get("depth") or "none"
+    if depth in constants.LEGACY_DEPTH or depth in constants.REMOVED_DEPTH:  # v26.5.21: a clear 422, no silent alias
+        successor = constants.LEGACY_DEPTH.get(depth, constants.DEFAULT_DEPTH)
+        raise RunError(
+            f"depth {depth!r} was removed in v26.5.21 (use {successor!r}); one of {list(constants.DEPTH_MODELS)}"
+        )
     if depth not in constants.DEPTH_MODELS:
         raise RunError(f"depth must be one of {list(constants.DEPTH_MODELS)}")
+    depth_cond = req.get("depthCond") or "imu"
+    if depth_cond not in ("imu", "zeros"):
+        raise RunError("depthCond must be 'imu' or 'zeros'")
     try:
         kf_every = int(1 if req.get("keyframeEvery") is None else req["keyframeEvery"])
     except (TypeError, ValueError):
@@ -64,6 +72,8 @@ def _normalise_request(req: dict[str, Any]) -> dict[str, Any]:
         request["keyframeEvery"] = kf_every
     if depth != "none":  # omitted for "none" so ids of depth-less requests stay stable
         request["depth"] = depth
+    if depth_cond != "imu" and depth in constants.HKM_DEPTH:  # v26.5.19: omitted at "imu" (stable ids)
+        request["depthCond"] = depth_cond
     if orientation != "landscape":  # a landscape run is the full frame: its request (and id) stay as they were
         request["orientation"] = orientation
         request["side"] = side  # the window depends on the side

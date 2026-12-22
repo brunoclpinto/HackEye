@@ -49,13 +49,13 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.area_frac": ("detection",),
     "Item.clipped": ("detection", "tracking", "worldmap"),  # differs: geometry cluster, see above
     "Item.touches": ("detection",),
-    "Item.lane_hit": ("detection",),
+    "Item.lane_hit": ("detection", "tracking"),  # tracking: the near-zone hold (v26.5.3)
     "Item.along_path": ("detection",),
     "Item.lane_cover": ("detection",),
     "Item.contact_y_raw": ("detection",),
     "Item.area_m2": ("detection",),
     "Item.track_id": ("tracking",),
-    "Item.closing": ("tracking", "worldmap"),  # differs: worldmap via _map_source
+    "Item.closing": ("tracking", "worldmap", "motion"),  # differs: worldmap via _map_source
     "Item.moving": ("motion",),
     "Item.approaching": ("motion",),
     "Item.steps": ("roles", "speech"),  # differs: speech view copy via replace
@@ -74,7 +74,7 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.summary_ok": ("roles", "worldmap"),  # differs: worldmap via mute_solid
     "Item.people": ("detection",),
     "Item.fast": ("detection",),
-    "Item.speak": ("roles", "tracking", "worldmap"),  # differs: worldmap via mute_solid
+    "Item.speak": ("roles", "tracking", "worldmap", "motion"),  # differs: worldmap via mute_solid
     "Item.thin": ("detection",),
     "Item.collision": ("roles", "worldmap"),  # differs: worldmap via mute_solid
     "Item.prox_run": ("tracking",),
@@ -106,7 +106,8 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.raw_distance_m": ("worldmap",),
     "Item.inside_solid": ("worldmap",),
     "Item.coasting": ("tracking",),
-    "Item.ghost": ("worldmap",),
+    "Item.ghost": ("worldmap", "tracking"),  # tracking: the near-zone hold (v26.5.3)
+    "Item.held": ("tracking",),
     "Item.map_judged": ("worldmap",),
     "Item.face_edge": ("worldmap",),
     "Item.base_row": ("detection",),
@@ -129,6 +130,9 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.own_closing": ("motion",),
     "Item.near_pass": ("motion",),
     "Item.from_side": ("motion",),
+    "Item.robust": ("motion",),
+    "Item.robust_m": ("motion",),
+    "Item.robust_lat": ("motion",),
     "Track.id": ("tracking",),
     "Track.group": ("tracking",),
     "Track.class_name": ("tracking",),
@@ -283,6 +287,9 @@ class Item:
     coasting: bool = False
     # (map) no longer in the image (under the frame): kept alive by its map cells
     ghost: bool = False
+    # (v26.5.3, mobile rigs) kept from memory after it left the picture: "near" (the bottom edge, in the lane: a ghost
+    # placed by the world track / last measurement and propagated by the ego motion) | "side" (a mover out of the side)
+    held: str = ""
     # (v26.2.2) a wall-like static item judged on the map alone (no image lane rule)
     map_judged: bool = False
     # (v26.2.2, roles.faceEdge.enabled) the face / edge test of its corridor cells: diagnostics only
@@ -329,6 +336,14 @@ class Item:
     near_pass: bool = False
     # ... "right" / "left": it comes across our path from that side (own lateral speed >= ``motion.sideMps``)
     from_side: str = ""
+    # (v26.5.11) the robust verdict of ``motion.robust`` over the whole history of the object:
+    # "approach" | "recede" | "" (none / off)
+    robust: str = ""
+    # ... and the distance (m) of the robust fit now: steady against the jumps of ``distance_m`` (None without a
+    # verdict)
+    robust_m: float | None = None
+    # ... and the median lateral (m) of its window: steady against the lateral noise of single frames
+    robust_lat: float | None = None
 
     def __post_init__(self) -> None:
         if self.clock_q is None:

@@ -192,6 +192,7 @@ ATTRS: list[str] = [
     "gw",
     "kind",
     "last_ds",
+    "last_traffic",
     "n",
     "observer",
     "pos_c",

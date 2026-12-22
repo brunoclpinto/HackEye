@@ -1,6 +1,6 @@
 //
 //  ContentView.swift
-//  MEyes
+//  HackEye
 //
 //  Created by Bruno Pinto on 23/02/2026.
 //

@@ -12,6 +12,7 @@ import numpy.typing as npt
 from scipy import ndimage
 
 from engine.core.clock import clock_from_bearing, clock_quarter, clock_text, pan_from_bearing
+from engine.core.groundgeom import danger_half_m
 from engine.worldmap import faceedge
 from engine.worldmap.blocked import BlockedMixin
 
@@ -61,6 +62,10 @@ class StaticMap(BlockedMixin):
     clipped / leaves the bottom of the image is followed on in the map (``ghost``): its cells are looked up
     again at the dead-reckoned position until they are passed or decayed."""
 
+    walk_yaw: float = 0.0  # v26.5.1: the walking axis right of the pose axis, degrees (see ``set_walk_yaw``)
+    cone_from: float | None = None  # v26.5.8 follow-up: geometry.dangerConeFromM (None = the fixed lane)
+    _wfwd: Any = None
+    _wright: Any = None
     classes: Any
     conf: Any
     solid: Any
@@ -82,17 +87,21 @@ class StaticMap(BlockedMixin):
         step_len: float,
         obj_mode: str = "depth",
         wcfg: dict[str, Any] | None = None,
+        tilt: bool = False,
     ) -> None:
         roles = config["roles"]
         wcfg = wcfg if wcfg is not None else wmod.load_config()
+        k_lens = getattr(settings, "lens", None)  # v26.5.1: a calibrated lens (source K) reaches the map observer
         wsettings = {
             "hfovDeg": settings.hfov_deg,
+            **({"lens": k_lens.to_dict("K")} if k_lens is not None and projection != "fisheye" else {}),
             "cameraHeightM": settings.camera_height_m,
             "lateralOffsetM": lat_off,
             "projection": projection,
             "distanceSource": source,
             "objectDistance": obj_mode,
             "useHorizon": bool(getattr(settings, "use_horizon", True)),
+            **({"groundGeometry": "tilt"} if tilt else {}),  # v26.5.7: a phone: the surfaces through the tilted pinhole
         }
         self.wm = wmod.WorldMap(grids, times, class_names, None, wsettings, config, wcfg, None)
         self.ob = self.wm.observer
@@ -101,8 +110,15 @@ class StaticMap(BlockedMixin):
         self.cell = ob.cell
         self.step_len = step_len
         # the corridor the map judges
-        self.corr_full = (ob.fwd > 0.0) & (np.abs(ob.right) <= lane_half + float(roles.get("mapCorridorMarginM", 0.0)))
+        self.corr_margin = float(roles.get("mapCorridorMarginM", 0.0))
         self.lane_half = lane_half
+        # v26.5.8 follow-up (``geometry.dangerConeFromM``): the corridor keeps its angle past that distance
+        self.cone_from = config["geometry"].get("dangerConeFromM")
+        self.corr_full = (ob.fwd > 0.0) & (np.abs(ob.right) <= self._half(ob.fwd) + self.corr_margin)
+        # v26.5.1 (walking frame): the cells' forward / right metres relative to the WALKING axis (the pose frame
+        # rotated by ``walk_yaw`` degrees, + = the walking direction is right of the camera axis); the pose arrays at 0
+        self.walk_yaw = 0.0
+        self._wfwd = self._wright = None
         self.min_conf = int(math.ceil(float(roles.get("mapMinConf", 0.7)) * 255.0 - 1e-9))  # noqa: RUF046
         # the image already confirmed the item
         self.ghost_conf = int(math.ceil(float(roles.get("mapGhostMinConf", 0.3)) * 255.0 - 1e-9))  # noqa: RUF046
@@ -192,6 +208,42 @@ class StaticMap(BlockedMixin):
             self.obs_widths.append((t, float(right[near].max() - right[near].min()) if near.sum() >= 2 else 0.0))
             self.obs_widths = [w for w in self.obs_widths if w[0] >= t - self.obs_recent_s - 1e-9]
 
+    def _half(self, fwd: Any) -> Any:
+        """The danger lane's half width at forward distance ``fwd`` (``danger_half_m``)."""
+        return danger_half_m(fwd, self.lane_half, self.cone_from)
+
+    @property
+    def wfwd(self) -> Any:
+        """Forward metres of every cell along the walking axis (the pose axis while ``walk_yaw`` is 0)."""
+        return self.ob.fwd if self._wfwd is None else self._wfwd
+
+    @property
+    def wright(self) -> Any:
+        """Right metres of every cell across the walking axis (the pose axis while ``walk_yaw`` is 0)."""
+        return self.ob.right if self._wright is None else self._wright
+
+    def set_walk_yaw(self, deg: float) -> None:
+        """v26.5.1 (``ego.walkingFrame``): the corridor and the "ahead" tests of the map follow the walking axis,
+        ``deg`` degrees right of the camera axis (the lane centre line is rotated about the body). 0 = today's."""
+        deg = float(deg)
+        if deg == self.walk_yaw:
+            return
+        self.walk_yaw = deg
+        ob = self.ob
+        if deg:
+            c, s_ = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+            self._wfwd, self._wright = ob.fwd * c + ob.right * s_, ob.right * c - ob.fwd * s_
+        else:
+            self._wfwd = self._wright = None
+        self.corr_full = (self.wfwd > 0.0) & (np.abs(self.wright) <= self._half(self.wfwd) + self.corr_margin)
+
+    def rotate_to_walk(self, fwd: Any, right: Any) -> tuple[Any, Any]:
+        """(forward, right) of pose-frame points relative to the walking axis (unchanged at ``walk_yaw`` 0)."""
+        if not self.walk_yaw:
+            return fwd, right
+        c, s_ = math.cos(math.radians(self.walk_yaw)), math.sin(math.radians(self.walk_yaw))
+        return fwd * c + right * s_, right * c - fwd * s_
+
     def _index_cells(self) -> None:
         """The solid / ghost-solid / wall-solid masks of the current snapshot (``classes``, ``conf``) and pose."""
         self.pose = self.wm.last_pose
@@ -258,16 +310,23 @@ class StaticMap(BlockedMixin):
     def point_in_solid(self, fwd: float, right: float) -> bool:
         return self.solid_border(fwd, right) is not None
 
-    def snap_solid(self, it: Item) -> None:
+    def snap_solid(self, it: Item, image_near_m: float = 0.0, short_m: float = 0.3) -> None:
         """v26.2.2 (user decision): an item whose map position is inside / behind a wall face is a depth error, not an
         impossible warning: it is moved along its own bearing to the near border of the solid area and every later
         rule (steps, clock, role, speech, beeps) sees the corrected point. Wall-like items are measured at their own
-        face and never count against it."""
+        face and never count against it.
+        v26.5.4 ``image_near_m`` > 0 (a mobile rig on a frame with a LiDAR scale): an item whose image distance is
+        within it and that the snap would move nearer than that distance by more than ``short_m`` stays where the
+        (metric) image put it: LiDAR showed the snaps 0.5-1.3 m short (a sign at 3.2 m snapped to 1.9 m)."""
         if not self.solid_on or it.ghost or it.class_name in self.judged:
             return
         b = self.solid_border(it.distance_m, it.lateral_m)
         if b is None:
             return
+        if image_near_m > 0.0:
+            d_img = it.image_dl[0] if it.image_dl is not None else it.distance_m
+            if d_img <= image_near_m and b[0] < d_img - short_m:
+                return
         it.inside_solid = True
         if self.solid_mode == "snap":
             it.raw_distance_m = it.distance_m
@@ -486,7 +545,7 @@ class StaticMap(BlockedMixin):
         m = self.solid & self.corr_full
         if not m.any():
             return None
-        fwd = np.where(m, self.ob.fwd, np.inf)
+        fwd = np.where(m, self.wfwd, np.inf)
         k = np.unravel_index(int(np.argmin(fwd)), fwd.shape)
         d = float(fwd[k])
         return {

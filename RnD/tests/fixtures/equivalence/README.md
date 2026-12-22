@@ -40,3 +40,5 @@ the API (c1 default, c2 with an override), reviews, notes, and snapshots the GET
 - Lab API: identical JSON (exact numbers) except the VOLATILE keys (timestamps, timings, paths, version strings).
 - Not recorded at all: `collision.LAST_WORLD_TRACKS_MS`, worldmap `ms`, `version` / `collisionVersion` strings (a version bump is not drift).
 The report lists, per case, the maximum drift per field (path with indices as `[]`) and every violation with its path.
+
+`capture --only <text>` rewrites `manifest.json` with ONLY the selected cases: after a partial re-capture (e.g. `--only labapi` for new config keys) merge that entry back into the committed manifest instead of committing the truncated one.

@@ -22,7 +22,8 @@ install(__name__, {
     **dict.fromkeys(
         ("MEDIA_DIR", "LAB_DIR", "VIDEO_EXTENSIONS", "_GOPR", "_GP", "sensors_path", "sensors_for", "_VideoInfo", "_info_cache",
          "_probe", "_group_key", "scan_recordings", "_NAME", "name_hints", "_input_sizes", "list_recordings", "get_recording",
-         "recording_frame_at", "_settings_path", "_body_locations", "_distance_defaults", "get_settings", "save_settings"),
+         "recording_frame_at", "read_header", "header_defaults", "settings_from_recording", "_header_defaults_of", "_scan_folders",
+         "_settings_path", "_body_locations", "_distance_defaults", "get_settings", "save_settings"),
         "lab.store.recordings"),
     "_atomic_write_json": "lab.store.util",
     **dict.fromkeys(

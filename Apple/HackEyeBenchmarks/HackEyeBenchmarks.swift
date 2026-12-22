@@ -14,6 +14,10 @@
 //  DA2 reference: push Apple's DepthAnythingV2SmallF16.mlpackage into the app's Documents
 //  folder first (it is deliberately not part of this repo); the test skips if it is missing.
 //
+//  HKM26.1 D4 depth candidates: copy HackEyeBenchmarks/DepthCandidates/ (git-ignored, excluded
+//  from this target) to <app container>/Documents/DepthCandidates/ with `xcrun devicectl device
+//  copy to`; the tests skip if its manifest.json is missing.
+//
 
 import XCTest
 import CoreML
@@ -44,6 +48,8 @@ struct BenchResult: Codable {
     let thermalEnd: String
     let device: String
     let osVersion: String
+    var aneFallbacks: [String]? = nil // ops planned off the Neural Engine: "type device cost%" (depth candidates)
+    var thermalWaitS: Double? = nil   // seconds waited for thermal state nominal before loading
 }
 
 // MARK: - Benchmarks
@@ -121,6 +127,102 @@ final class HackEyeBenchmarks: XCTestCase {
             shapes: [shape]
         )
         try Self.report(results, file: "da2")
+    }
+
+    // MARK: HKM26.1 D4 depth candidates (untrained; latency / placement only)
+
+    /// Every package in Documents/DepthCandidates/manifest.json, at each of its shapes, with
+    /// computeUnits = .all.
+    func testDepthCandidateTimings() async throws {
+        try await runDepthCandidates(computeUnits: .all, file: "depth_candidates")
+    }
+
+    /// The packages whose .all plan puts more than 5 % of the cost on the GPU or CPU (or, when the
+    /// plan has no cost estimates, any op), again with computeUnits = .cpuAndNeuralEngine (the
+    /// ANE-only latency).
+    func testDepthCandidateTimingsCPUAndANE() async throws {
+        try await runDepthCandidates(computeUnits: .cpuAndNeuralEngine, file: "depth_candidates_cpu_ane",
+                                     onlyIfOffANEAbove: 5)
+    }
+
+    struct DepthCandidate: Decodable {
+        let package: String
+        let shapes: [[Int]]  // [W, H]
+    }
+
+    /// Manifest order, optionally narrowed by Documents/DepthCandidates/only.txt (one package stem
+    /// per line). Per package: wait for thermal nominal, compile on device, compute plan, bench
+    /// every shape, delete the compiled model.
+    private func runDepthCandidates(computeUnits: MLComputeUnits, file: String,
+                                    onlyIfOffANEAbove threshold: Double? = nil) async throws {
+        let dir = Self.documentsURL.appendingPathComponent("DepthCandidates", isDirectory: true)
+        let manifestURL = dir.appendingPathComponent("manifest.json")
+        guard FileManager.default.fileExists(atPath: manifestURL.path) else {
+            throw XCTSkip("Copy the depth candidates into the app's Documents/DepthCandidates/ first.")
+        }
+        let raw = try Data(contentsOf: manifestURL)
+        let manifest = try JSONDecoder().decode([String: DepthCandidate].self, from: raw)
+        // JSON objects are unordered once decoded; recover the file order from the key positions.
+        let text = String(decoding: raw, as: UTF8.self)
+        let position = { (stem: String) in text.range(of: "\"\(stem)\"")?.lowerBound ?? text.endIndex }
+        var stems = manifest.keys.sorted { position($0) < position($1) }
+        let onlyURL = dir.appendingPathComponent("only.txt")
+        if let only = try? String(contentsOf: onlyURL, encoding: .utf8) {
+            let keep = Set(only.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) })
+            stems = stems.filter { keep.contains($0) }
+            print("BENCH|only.txt|\(stems.count) packages")
+        }
+
+        var results: [BenchResult] = []
+        for stem in stems {
+            guard let entry = manifest[stem] else { continue }
+            let waited = await Self.waitForNominalThermal()
+            print(String(format: "BENCH|thermalwait|%@|%.0fs|%@", stem, waited, Self.thermalName()))
+
+            let pkg = dir.appendingPathComponent(entry.package)
+            let compiled: URL, compileMs: Double
+            do {
+                let t0 = Self.nowMs()
+                compiled = try await MLModel.compileModel(at: pkg)
+                compileMs = Self.nowMs() - t0
+            } catch {
+                print("BENCH|\(stem)|compile error|\(error)")
+                XCTFail("\(stem) compile: \(error)")
+                continue
+            }
+            defer { try? FileManager.default.removeItem(at: compiled) }
+
+            let planAll = await Self.computePlan(compiledURL: compiled)
+            if let threshold {
+                // Without cost estimates (enumerated shapes) any op planned off the ANE counts.
+                let off = (planAll.share["GPU"] ?? 0) + (planAll.share["CPU"] ?? 0) + (planAll.share["other"] ?? 0)
+                let costKnown = !planAll.share.isEmpty
+                guard costKnown ? off > threshold : !planAll.fallbacks.isEmpty else {
+                    print(String(format: "BENCH|%@|skip|off-ANE %.1f%% <= %.0f%% under .all", stem, off, threshold))
+                    continue
+                }
+            }
+            let plan = computeUnits == .all
+                ? planAll : await Self.computePlan(compiledURL: compiled, computeUnits: computeUnits)
+            for f in plan.fallbacks { print("BENCH|fallback|\(stem)|\(f)") }
+
+            do {
+                var rows = try Self.bench(
+                    name: stem, compiledURL: compiled, compileMs: compileMs, computeSplit: plan.split,
+                    shapes: entry.shapes.map { ($0[0], $0[1]) }, computeUnits: computeUnits)
+                for i in rows.indices {
+                    rows[i].aneFallbacks = plan.fallbacks
+                    rows[i].thermalWaitS = waited
+                    print(Self.benchLine(rows[i]))
+                }
+                results += rows
+            } catch {
+                print("BENCH|\(stem)|load/predict error|\(error)")
+                XCTFail("\(stem) load/predict: \(error)")
+            }
+            // Written after every package so a crash mid-set keeps what was measured.
+            try Self.report(results, file: file, printLines: false)
+        }
     }
 
     // MARK: Real-frame sanity check for the student
@@ -260,10 +362,11 @@ final class HackEyeBenchmarks: XCTestCase {
 
 extension HackEyeBenchmarks {
 
-    /// Loads the model once with computeUnits = .all, then per shape: first prediction,
-    /// `warmupCount` warm-ups, `timedCount` timed predictions.
+    /// Loads the model once (computeUnits = .all unless given), then per shape: first prediction,
+    /// `warmupCount` warm-ups, `timedCount` timed predictions. Models with a `cond` input get
+    /// zeros of its shape (the depth candidates' camera height / pitch conditioning).
     static func bench(name: String, compiledURL: URL, compileMs: Double?, computeSplit: String?,
-                      shapes: [(Int, Int)]) throws -> [BenchResult] {
+                      shapes: [(Int, Int)], computeUnits: MLComputeUnits = .all) throws -> [BenchResult] {
         var results: [BenchResult] = []
         try autoreleasepool {
             let baseline = footprintBytes()
@@ -271,15 +374,24 @@ extension HackEyeBenchmarks {
             let thermalStart = thermalName()
 
             let cfg = MLModelConfiguration()
-            cfg.computeUnits = .all
+            cfg.computeUnits = computeUnits
             let t0 = nowMs()
             let model = try MLModel(contentsOf: compiledURL, configuration: cfg)
             let loadMs = nowMs() - t0
             peak = max(peak, footprintBytes())
 
+            var cond: MLMultiArray?
+            if let c = model.modelDescription.inputDescriptionsByName["cond"]?.multiArrayConstraint {
+                let a = try MLMultiArray(shape: c.shape, dataType: .float32)
+                for i in 0..<a.count { a[i] = 0 }
+                cond = a
+            }
+
             for (w, h) in shapes {
-                let provider = try MLDictionaryFeatureProvider(
-                    dictionary: ["image": MLFeatureValue(pixelBuffer: try noiseBuffer(width: w, height: h))])
+                var inputs: [String: MLFeatureValue] = [
+                    "image": MLFeatureValue(pixelBuffer: try noiseBuffer(width: w, height: h))]
+                if let cond { inputs["cond"] = MLFeatureValue(multiArray: cond) }
+                let provider = try MLDictionaryFeatureProvider(dictionary: inputs)
 
                 let f0 = nowMs()
                 _ = try model.prediction(from: provider)
@@ -302,7 +414,7 @@ extension HackEyeBenchmarks {
                 let p90 = times[Int((0.9 * Double(times.count)).rounded(.up)) - 1]
 
                 results.append(BenchResult(
-                    model: name, shape: "\(w)x\(h)", computeUnits: "all", computeSplit: computeSplit,
+                    model: name, shape: "\(w)x\(h)", computeUnits: unitsName(computeUnits), computeSplit: computeSplit,
                     compileMs: compileMs, loadMs: loadMs, firstPredictionMs: firstMs,
                     medianMs: median, p90Ms: p90, minMs: times.first!, maxMs: times.last!,
                     peakFootprintMB: Double(peak) / 1_048_576,
@@ -314,14 +426,18 @@ extension HackEyeBenchmarks {
         return results
     }
 
-    static func report(_ results: [BenchResult], file: String) throws {
-        for r in results {
-            print(String(format: "BENCH|%@|%@|units=%@|split=%@|compile=%@|load=%.1fms|first=%.1fms|median=%.2fms|p90=%.2fms|min=%.2f|max=%.2f|peak=%.0fMB|delta=%.0fMB|thermal=%@->%@|%@ iOS %@",
-                         r.model, r.shape, r.computeUnits, r.computeSplit ?? "n/a",
-                         r.compileMs.map { String(format: "%.0fms", $0) } ?? "n/a",
-                         r.loadMs, r.firstPredictionMs, r.medianMs, r.p90Ms, r.minMs, r.maxMs,
-                         r.peakFootprintMB, r.footprintDeltaMB, r.thermalStart, r.thermalEnd,
-                         r.device, r.osVersion))
+    static func benchLine(_ r: BenchResult) -> String {
+        String(format: "BENCH|%@|%@|units=%@|split=%@|compile=%@|load=%.1fms|first=%.1fms|median=%.2fms|p90=%.2fms|min=%.2f|max=%.2f|peak=%.0fMB|delta=%.0fMB|thermal=%@->%@|%@ iOS %@",
+               r.model, r.shape, r.computeUnits, r.computeSplit ?? "n/a",
+               r.compileMs.map { String(format: "%.0fms", $0) } ?? "n/a",
+               r.loadMs, r.firstPredictionMs, r.medianMs, r.p90Ms, r.minMs, r.maxMs,
+               r.peakFootprintMB, r.footprintDeltaMB, r.thermalStart, r.thermalEnd,
+               r.device, r.osVersion)
+    }
+
+    static func report(_ results: [BenchResult], file: String, printLines: Bool = true) throws {
+        if printLines {
+            for r in results { print(benchLine(r)) }
         }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -335,13 +451,21 @@ extension HackEyeBenchmarks {
     /// Preferred-device split from MLComputePlan, weighted by estimated op cost (what the
     /// Xcode performance report shows as the compute-unit mapping).
     static func computeSplit(compiledURL: URL) async -> String? {
+        await computePlan(compiledURL: compiledURL).split
+    }
+
+    /// `computeSplit` plus the per-device cost shares and the ops whose preferred device is
+    /// not the Neural Engine ("type device cost%", most expensive first, top `fallbackCount`).
+    static func computePlan(compiledURL: URL, computeUnits: MLComputeUnits = .all, fallbackCount: Int = 12)
+        async -> (split: String, share: [String: Double], fallbacks: [String]) {
         let cfg = MLModelConfiguration()
-        cfg.computeUnits = .all
+        cfg.computeUnits = computeUnits
         do {
             let plan = try await MLComputePlan.load(contentsOf: compiledURL, configuration: cfg)
             guard case let .program(program) = plan.modelStructure,
-                  let main = program.functions["main"] else { return "not an mlprogram" }
+                  let main = program.functions["main"] else { return ("not an mlprogram", [:], []) }
             var cost: [String: Double] = [:], ops: [String: Int] = [:]
+            var offANE: [(type: String, device: String, cost: Double)] = []
             for op in main.block.operations {
                 guard let usage = plan.deviceUsage(for: op) else { continue }
                 let key: String
@@ -351,17 +475,29 @@ extension HackEyeBenchmarks {
                 case .cpu: key = "CPU"
                 @unknown default: key = "other"
                 }
-                cost[key, default: 0] += plan.estimatedCost(of: op)?.weight ?? 0
+                let w = plan.estimatedCost(of: op)?.weight ?? 0
+                cost[key, default: 0] += w
                 ops[key, default: 0] += 1
+                if key != "ANE" { offANE.append((op.operatorName, key, w)) }
             }
+            // Core ML gives no cost estimates for models with enumerated input shapes; say so
+            // instead of printing 0 %, and leave `share` empty.
+            let hasCost = cost.values.reduce(0, +) > 0
             let totalCost = max(cost.values.reduce(0, +), 1e-9)
             let totalOps = ops.values.reduce(0, +)
-            return ["ANE", "GPU", "CPU", "other"].compactMap { k in
+            let split = ["ANE", "GPU", "CPU", "other"].compactMap { k in
                 guard let n = ops[k] else { return nil }
-                return String(format: "%@ %.0f%% (%d ops)", k, 100 * (cost[k] ?? 0) / totalCost, n)
-            }.joined(separator: " / ") + " of \(totalOps) ops"
+                return hasCost
+                    ? String(format: "%@ %.0f%% (%d ops)", k, 100 * (cost[k] ?? 0) / totalCost, n)
+                    : "\(k) \(n) ops"
+            }.joined(separator: " / ") + " of \(totalOps) ops" + (hasCost ? "" : " (cost n/a)")
+            let fallbacks = offANE.sorted { $0.cost > $1.cost }.prefix(fallbackCount).map {
+                hasCost ? String(format: "%@ %@ %.2f%%", $0.type, $0.device, 100 * $0.cost / totalCost)
+                        : "\($0.type) \($0.device) cost n/a"
+            }
+            return (split, hasCost ? cost.mapValues { 100 * $0 / totalCost } : [:], fallbacks)
         } catch {
-            return "compute plan error: \(error)"
+            return ("compute plan error: \(error)", [:], [])
         }
     }
 
@@ -550,6 +686,25 @@ extension HackEyeBenchmarks {
             }
         }
         return kr == KERN_SUCCESS ? info.phys_footprint : 0
+    }
+
+    static func unitsName(_ u: MLComputeUnits) -> String {
+        switch u {
+        case .all: return "all"
+        case .cpuAndNeuralEngine: return "cpuAndNeuralEngine"
+        case .cpuAndGPU: return "cpuAndGPU"
+        case .cpuOnly: return "cpuOnly"
+        @unknown default: return "unknown"
+        }
+    }
+
+    /// Polls until the thermal state is nominal or `maxSeconds` pass; returns the seconds waited.
+    static func waitForNominalThermal(maxSeconds: Double = 90) async -> Double {
+        let t0 = nowMs()
+        while ProcessInfo.processInfo.thermalState != .nominal, nowMs() - t0 < maxSeconds * 1000 {
+            try? await Task.sleep(for: .seconds(1))
+        }
+        return (nowMs() - t0) / 1000
     }
 
     static func thermalName() -> String {

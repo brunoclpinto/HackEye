@@ -22,6 +22,7 @@ def v2629_configs() -> tuple[dict, dict]:
     import worldmap
     cfg = copy.deepcopy(col.load_config())
     cfg["personSplit"]["enabled"] = False
+    cfg["geometry"]["dangerConeFromM"] = None  # v26.5.8 follow-up: the fixed danger lane (these goldens predate it)
     wcfg = {**worldmap.load_config(), "decay": "time", "conflictFactor": 1.0, "voteCap": 0.0, "poseAlign": False, "gapCloseM": 0.5, "faceThicknessM": 0.3}
     return cfg, wcfg
 
@@ -73,7 +74,7 @@ def hazards_hash(doc: dict) -> str:
         for h in f["hazards"]:                       # v26.2.12: the whole component of an item incl. the rows above the horizon (the Lab's selection)
             h.pop("bboxFull", None)
             h.pop("outlineFull", None)
-    for k in ("stepLengthSource", "gpsStepWindowsS", "gpsStep"):      # v26.2.12: where the step length came from
+    for k in ("stepLengthSource", "gpsStepWindowsS", "gpsStep", "sex", "stepSize", "stepRatio"):      # v26.5.12: the calibration answers (v26.5.14: no sex, kept for old fixtures)
         d["settings"].pop(k, None)
     d["version"] = "X"
     return hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()

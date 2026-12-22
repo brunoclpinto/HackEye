@@ -84,3 +84,59 @@ def test_collision_pass_receives_body_settings(fake, monkeypatch):
     monkeypatch.setattr(collision, "run_collision", lambda *a, **k: ({"settings": {}}, {"events": []}))
     analysis.collision_pass("0123456789ab")
     assert (seen["user_height_m"], seen["camera_location"], seen["camera_side"]) == (1.7, "eye", "left")
+
+
+# --- v26.5.14: the step prior is stepRatio x height; gender and step size were dropped ------------------------------
+
+
+def test_step_prior_resolves_from_the_height(fake):
+    c = TestClient(server.app)
+    got = c.get(URL).json()
+    assert "stepSize" not in got and "sex" not in got
+    r = c.put(URL, json={"userHeightM": 1.78, "cameraLocation": "chest"}).json()["resolved"]
+    assert "stepSize" not in r and "sex" not in r
+    assert r["stepRatio"] == pytest.approx(0.415) and r["stepLengthM"] == pytest.approx(0.7387, abs=1e-3)
+    assert r["cameraHeightM"] == pytest.approx(0.72 * 1.78, abs=1e-3)
+
+
+@pytest.mark.parametrize("key,value", [("stepSize", "long"), ("stepSize", "huge"), ("stepSize", 1)])
+def test_put_with_step_size_is_accepted_and_not_stored(fake, key, value):
+    c = TestClient(server.app)
+    put = c.put(URL, json={"userHeightM": 1.78, "cameraLocation": "chest", key: value})
+    assert put.status_code == 200 and key not in put.json() and key not in put.json()["resolved"]
+    assert put.json()["resolved"]["stepRatio"] == pytest.approx(0.415)
+    assert key not in json.loads((fake / "recordings" / "rec1.json").read_text())
+
+
+@pytest.mark.parametrize("sex", ["female", "male", "unset", "other", 1])
+def test_put_with_sex_is_accepted_and_not_stored(fake, sex):
+    """v26.5.14: gender was dropped; a legacy `sex` key is ignored (never 422) and never written."""
+    c = TestClient(server.app)
+    put = c.put(URL, json={"userHeightM": 1.78, "cameraLocation": "chest", "sex": sex})
+    assert put.status_code == 200 and "sex" not in put.json() and "sex" not in put.json()["resolved"]
+    assert "sex" not in json.loads((fake / "recordings" / "rec1.json").read_text())
+    assert "sex" not in c.get(URL).json()
+
+
+def test_stored_file_with_sex_is_read_and_the_key_dropped_on_write(fake):
+    c = TestClient(server.app)
+    c.put(URL, json={"userHeightM": 1.7})
+    path = fake / "recordings" / "rec1.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "sex": "female", "stepSize": "long"}))
+    got = c.get(URL).json()
+    assert got["userHeightM"] == 1.7 and "sex" not in got and "stepSize" not in got
+    c.put(URL, json={**{k: v for k, v in got.items() if k != "resolved"}})
+    assert not {"sex", "stepSize"} & set(json.loads(path.read_text()))
+
+
+def test_hand_location_is_accepted(fake):
+    r = TestClient(server.app).put(URL, json={"userHeightM": 1.78, "cameraLocation": "hand"}).json()["resolved"]
+    assert r["cameraHeightM"] == pytest.approx(0.65 * 1.78, abs=1e-3) and r["horizon"] == pytest.approx(0.5)
+
+
+def test_header_defaults_ignore_mount_sex_and_step_size():
+    from lab.store import recordings as store
+
+    hd = store.header_defaults({"mount": {"location": "hand", "side": "center", "userHeightM": 1.7,
+                                          "sex": "Female", "stepSize": "short"}}, 1920, 1080, "iphone")
+    assert (hd["cameraLocation"], hd["userHeightM"]) == ("hand", 1.7) and not {"sex", "stepSize"} & set(hd)

@@ -48,10 +48,12 @@ ROUTES: list[tuple[str, list[str]]] = [
     ("/api/runs/{run_id}/collisions/compare", ["GET"]),
     ("/api/runs/{run_id}/collisions/{cid}", ["PATCH"]),
     ("/api/runs/{run_id}/collisions/{cid}", ["DELETE"]),
+    ("/api/runs/{run_id}/collisions/{cid}/audit", ["GET"]),  # v26.5.6
     ("/api/runs/{run_id}/worldmap", ["POST"]),
     ("/api/runs/{run_id}/worldmap", ["GET"]),
     ("/api/runs/{run_id}/worldmap/pose.json", ["GET"]),
     ("/api/runs/{run_id}/worldmap/cell", ["GET"]),
+    ("/api/runs/{run_id}/worldmap/traffic/{index}.png", ["GET"]),  # v26.5.13
     ("/api/runs/{run_id}/worldmap/{index}.png", ["GET"]),
     ("/api/runs/{run_id}/birdseye", ["GET"]),  # v26.4.5
     ("/api/runs/{run_id}/birdseye", ["POST"]),
@@ -74,6 +76,8 @@ ROUTES: list[tuple[str, list[str]]] = [
     ("/api/runs/{run_id}/frames/{index}/classes.png", ["GET"]),
     ("/api/runs/{run_id}/depth/{index}.png", ["GET"]),
     ("/api/runs/{run_id}/classes", ["GET"]),
+    ("/api/runs/{run_id}/lidar", ["GET"]),
+    ("/api/runs/{run_id}/lidar/{index}.png", ["GET"]),
     ("/api/sounds", ["GET"]),
     ("/api/sounds", ["PUT"]),
     ("/api/sounds", ["DELETE"]),
@@ -183,7 +187,7 @@ def test_config_router(lab: tuple[TestClient, Path]) -> None:
     models = c.get("/api/models").json()
     assert models["models"] == []
     assert models["profiles"] == ["544p", "576p", "608p", "640p", "672p", "704p", "736p"]
-    assert models["depthModels"] == ["none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s", "student", "student-plane"]
+    assert models["depthModels"] == ["none", "da3-small", "da3-base", "unidepth-v2-s", "student", "student-plane", "hkm"]
 
 
 def test_runs_router(lab: tuple[TestClient, Path]) -> None:

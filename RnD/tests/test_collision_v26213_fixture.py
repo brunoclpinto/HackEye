@@ -39,7 +39,20 @@ def _key(e):
 
 
 def _norm(t):
+    if t and "blocked" in t:
+        t = re.sub(r" in \d+(?=,|$)", "", t)          # v26.5.8: the blocked phrase says its distance
     return re.sub(r"[\d:]+", "#", t or "").replace("step", "").strip()
+
+
+def _old_blocked(e):
+    """v26.5.8: the "blocked" phrase says its distance (and names a wall): compare with the v26.5.7 form (no ``in N``; no ``blocker`` / ``walkway`` keys)."""
+    if "blocked" not in e:
+        return e
+    e = dict(e)
+    e["blocked"] = {k: v for k, v in e["blocked"].items() if k not in ("blocker", "walkway")}
+    e["text"] = re.sub(r" in \d+(?=,|$)", "", e["text"])
+    e["text"] = re.sub(r"^(sidewalk|crosswalk) blocked", "WALKWAY blocked", e["text"])  # (the walkway is named by what the blockage stands on now)
+    return e
 
 
 def _near(events, t, typ, tol=0.7):
@@ -77,8 +90,8 @@ def test_replay_with_the_v26_2_12_rules_reproduces_the_stored_c1_events(old, fx)
     meta, _ = fx
     _, doc, ev = old
     # (an episode running into the end of the 72 s window ends there: compare what started before 71.5 s)
-    got = [e for e in ev["events"] if e["t"] < 71.5]
-    want = [e for e in meta["systemEventsV26_2_12"] if e["t"] < 71.5]
+    got = [_old_blocked(e) for e in ev["events"] if e["t"] < 71.5]
+    want = [_old_blocked(e) for e in meta["systemEventsV26_2_12"] if e["t"] < 71.5]
     assert len(want) >= 140 and [json.dumps(e, sort_keys=True) for e in got] == [json.dumps(e, sort_keys=True) for e in want]
     assert doc["settings"]["sourceMode"] == "map" and doc["settings"]["headingSource"] == "imu+gps"
 
@@ -143,15 +156,15 @@ def test_review10_the_person_passing_at_60_s_gets_the_soft_beeps(new):
     # no new soft or collision beeps for static items outside the lane (O25): every new beeps event is that person's
     sm = {_key(e) for e in ev if e["type"] == "beeps" and e["t"] < 69.0}
     meta, _ = load_fixture(NAME)
-    c1 = {_key(e) for e in meta["systemEventsV26_2_12"] if e["type"] == "beeps" and e["t"] < 69.0}
+    c1 = {_key(_old_blocked(e)) for e in meta["systemEventsV26_2_12"] if e["type"] == "beeps" and e["t"] < 69.0}
     assert {k[2] for k in sm - c1} == {s[0]["text"]}
 
 
 def test_review10_nothing_else_changed_in_the_reviewed_69_s(new, fx):
     meta, _ = fx
     _, _, ev = new
-    c1 = {_key(e) for e in meta["systemEventsV26_2_12"] if e["type"] in ("speech", "beeps") and e["t"] < 69.0}
-    now = {_key(e) for e in ev if e["type"] in ("speech", "beeps") and e["t"] < 69.0}
+    c1 = {_key(_old_blocked(e)) for e in meta["systemEventsV26_2_12"] if e["type"] in ("speech", "beeps") and e["t"] < 69.0}
+    now = {_key(_old_blocked(e)) for e in ev if e["type"] in ("speech", "beeps") and e["t"] < 69.0}
     assert sorted(k[2] for k in now - c1) == ["person at 12:30 moved away", "person at 12:30 started walking away", s_text(ev)]
     gone = sorted(k[0] for k in c1 - now)
     assert gone == sorted(round(t, 3) for t, _ in REMOVES_GONE)
@@ -169,5 +182,5 @@ def test_review9_blocked_phrase_at_21_17_survives_the_new_rules():
     b = [e for e in ev["events"] if e["type"] == "speech" and "blocked" in e.get("text", "") and e["t"] <= 30.0]
     assert len(b) == 1, [(e["t"], e["text"]) for e in b]
     assert 20.47 <= b[0]["t"] <= 21.87
-    assert b[0]["text"] == "sidewalk blocked at 11:45, continues 12:15"
+    assert re.fullmatch(r"sidewalk blocked at 11:45 in \d+, continues 12:15", b[0]["text"]), b[0]["text"]  # v26.5.8: the distance is said
     assert b[0]["blocked"]["kind"] == "obstacle" and b[0]["blocked"]["blockClock"] == "11:45"

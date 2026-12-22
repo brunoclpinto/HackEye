@@ -39,7 +39,7 @@ def test_da3_relative_on_recording(variant):
     assert ground < ahead   # relative depth: larger = farther
 
 
-@pytest.mark.parametrize("variant", ["da2-metric-outdoor-small", "unidepth-v2-s"])
+@pytest.mark.parametrize("variant", ["unidepth-v2-s"])
 def test_metric_on_recording(variant):
     import depth
     import gpu_guard

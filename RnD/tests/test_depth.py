@@ -22,10 +22,9 @@ def test_predict_relative_returns_processed_resolution_float32():
 def test_variant_dirs_and_unknown_variant():
     assert depth.VARIANT_DIRS == {
         "da3-small": "depth-anything/DA3-SMALL", "da3-base": "depth-anything/DA3-BASE",
-        "da2-metric-outdoor-small": "depth-anything/DA2-METRIC-OUTDOOR-SMALL-hf",
         "unidepth-v2-s": "unidepth/unidepth-v2-vits14"}
     assert {v: u for v, (u, _, _) in depth.VARIANTS.items()} == {
-        "da3-small": "relative", "da3-base": "relative", "da2-metric-outdoor-small": "metric", "unidepth-v2-s": "metric"}
+        "da3-small": "relative", "da3-base": "relative", "unidepth-v2-s": "metric"}
     with pytest.raises(ValueError, match="unknown depth variant"):
         depth.DepthModel(None, "da3-metric-large")
 
@@ -37,7 +36,7 @@ def test_missing_weights_raise(monkeypatch, tmp_path):
         depth.DepthModel(None, "da3-base")
 
 
-@pytest.mark.parametrize("variant", ["da2-metric-outdoor-small", "unidepth-v2-s"])
+@pytest.mark.parametrize("variant", ["unidepth-v2-s"])
 def test_new_variants_validate_and_report_missing_weights(monkeypatch, tmp_path, variant):
     monkeypatch.setenv("HACKEYE_DEPTH_MODEL_ROOT", str(tmp_path))
     with pytest.raises(FileNotFoundError, match=depth.VARIANT_DIRS[variant].split("/")[1]):

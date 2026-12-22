@@ -10,6 +10,8 @@ At startup `apply_version_policy` compares the two:
   * marker unreadable/corrupt        -> log an error, do nothing.
   * marker == current                -> nothing.
   * marker != current                -> wipe the CONTENTS of runs/ and reviews/,
+                                        remove notes.json and notes.prev.json
+                                        (the notes belong to the version),
                                         then rewrite the marker.
 
 Never wipe on doubt: any ambiguity (bad VERSION, bad marker, a runs/ or
@@ -38,6 +40,7 @@ from typing import Any
 
 MARKER_NAME = ".lab-version"
 WIPE_DIRS = ("runs", "reviews")
+NOTES_FILES = ("notes.json", "notes.prev.json")
 
 
 def _log(msg: str) -> None:
@@ -116,6 +119,22 @@ def _wipe_contents(root: Path) -> int:
     return removed
 
 
+def _remove_notes(lab_dir: Path) -> bool:
+    """Remove the Lab notes files directly inside `lab_dir`; True if any was removed.
+
+    A symlink is unlinked itself, never followed; a directory of that name is left alone.
+    """
+    removed = False
+    for name in NOTES_FILES:
+        p = lab_dir / name
+        if p.is_symlink() or p.is_file():
+            p.unlink()
+            removed = True
+        elif p.exists():
+            _log(f"refusing to remove {p}: not a regular file")
+    return removed
+
+
 def apply_version_policy(lab_dir: Path, version_file: Path) -> dict[str, Any]:
     lab_dir = Path(lab_dir)
     result: dict[str, Any] = {
@@ -124,6 +143,7 @@ def apply_version_policy(lab_dir: Path, version_file: Path) -> dict[str, Any]:
         "wiped": False,
         "runsRemoved": 0,
         "reviewFilesRemoved": 0,
+        "notesRemoved": False,
     }
     current = read_version(version_file)
     if current is None:
@@ -151,6 +171,7 @@ def apply_version_policy(lab_dir: Path, version_file: Path) -> dict[str, Any]:
     try:
         result["runsRemoved"] = _wipe_contents(lab_dir / "runs")
         result["reviewFilesRemoved"] = _wipe_contents(lab_dir / "reviews")
+        result["notesRemoved"] = _remove_notes(lab_dir)
     except OSError as exc:
         _log(f"ERROR: wipe {previous} -> {current} failed ({exc}); marker kept, will retry next start")
         return result
@@ -158,7 +179,7 @@ def apply_version_policy(lab_dir: Path, version_file: Path) -> dict[str, Any]:
     result["wiped"] = True
     _log(
         f"version {previous} -> {current}: removed {result['runsRemoved']} runs, "
-        f"{result['reviewFilesRemoved']} review files"
+        f"{result['reviewFilesRemoved']} review files, notes {'removed' if result['notesRemoved'] else 'none'}"
     )
     return result
 

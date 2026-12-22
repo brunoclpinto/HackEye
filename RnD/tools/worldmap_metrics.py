@@ -32,7 +32,7 @@ THIN = ("pole", "traffic-light", "traffic-light pedestrians", "traffic-sign", "s
 def ray_scan(classes: np.ndarray, face_lut: np.ndarray, kind: np.ndarray, size: int = 200, oc: int = 100, orow: int = 200,
              half_deg: float = 80.0, step_deg: float = 0.5) -> dict:
     """Rays from the user (every ``step_deg`` over +-``half_deg``) over one snapshot: {"gap", "through", "faceCells"} (see the module doc)."""
-    gaps = thru = 0
+    gaps = thru = hit = 0
     for a in np.radians(np.arange(-half_deg, half_deg + 1e-9, step_deg)):
         seq: list[tuple[int, int]] = []
         for k in range(1, 300):
@@ -46,6 +46,7 @@ def ray_scan(classes: np.ndarray, face_lut: np.ndarray, kind: np.ndarray, size: 
         first = next((j for j, v in enumerate(vals) if v != worldmap.UNKNOWN and face_lut[v]), None)
         if first is None:
             continue
+        hit += 1
         j, n = first - 1, 0
         while j >= 0 and vals[j] == worldmap.UNKNOWN:
             n += 1
@@ -58,7 +59,7 @@ def ray_scan(classes: np.ndarray, face_lut: np.ndarray, kind: np.ndarray, size: 
         if any(v != worldmap.UNKNOWN and kind[v] == worldmap.KIND_SURFACE for v in vals[j:j + 30]):
             thru += 1
     cells = int(((classes != worldmap.UNKNOWN) & face_lut[np.minimum(classes, 255)]).sum())
-    return {"gap": gaps, "through": thru, "faceCells": cells}
+    return {"gap": gaps, "through": thru, "faceCells": cells, "rays": hit}      # v26.5.7: "rays" = the rays that meet a face cell (the share's base)
 
 
 def tls_rms(pts: np.ndarray) -> tuple[float, float]:

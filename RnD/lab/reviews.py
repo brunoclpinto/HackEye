@@ -26,7 +26,7 @@ install(__name__, dict.fromkeys(
          "VERDICTS", "_EVENT_KEYS", "ReviewError", "_RunData", "_auto_correct", "_bad",
          "_check_note", "_check_role", "_check_run", "_check_t", "_check_t_end", "_check_text",
          "_check_type", "_check_verdict", "_load", "_lock", "_log", "_now",
-         "_path", "_run_notifications", "_save", "_sorted", "count_for_collision", "create",
+         "_path", "_run_notifications", "_save", "_sorted", "count_for_collision", "delete_for_collision", "create",
          "delete", "export", "list_annotations", "match_key", "recordings_with_reviews", "update",
          "LAB_DIR"),
     "lab.features.reviews"))

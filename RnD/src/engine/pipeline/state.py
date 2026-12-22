@@ -57,8 +57,18 @@ class RunState:
     source: Any = None
     projection: Any = None
     depth_rays: Any = None
+    k_lens: Any = None
+    lens: Any = None
     depth_t: Any = None
     depth_maps: Any = None
+    lidar_in: Any = None
+    lidar: Any = None
+    obj_factor: Any = None
+    obj_lut: Any = None
+    nl_curve: Any = None  # v26.5.16 A1: no-LiDAR distance curve knots (None = off)
+    far_curve: Any = None  # v26.5.21: far-range curve knots of a LiDAR pass (None = off)
+    far_reach: Any = None  # v26.5.21: metres up to which ``far_curve`` is 1.0 (nearM + blendM)
+    lid_cfg: Any = None
     anchor_mode: Any = None
     relative: Any = None
     plane: Any = None
@@ -78,6 +88,7 @@ class RunState:
     corrector: Any = None
     hsig: Any = None
     surf_lut: Any = None
+    gcheck: Any = None
     gd_geo: Any = None
     win_bounds: Any = None
     mser: Any = None
@@ -94,6 +105,16 @@ class RunState:
     cad_s: Any = None
     stat_s: Any = None
     use_gps: Any = None
+    walk_on: Any = None
+    mobile: Any = None
+    cell_scale: Any = None
+    cell_keys: Any = None
+    pan_deg_per_frac: Any = None
+    flow_lens: Any = None
+    walk_psi: Any = None
+    walk_valid: Any = None
+    walk_info: Any = None
+    walk_label: Any = None
     hcum_s: Any = None
     gst: Any = None
     ego: Any = None
@@ -106,6 +127,14 @@ class RunState:
     policy: Any = None
     world: Any = None
     coast: Any = None
+    hold: Any = None  # v26.5.3: engine.tracking.hold.NearHold
+    thin_pole: Any = None  # v26.5.8: roles.thinPole resolved for this rig
+    hold_surf: Any = None
+    side_on: Any = None
+    pb_on: Any = None
+    pb_cfg: Any = None
+    pb_counts: Any = None
+    pb_log: Any = None
     wtracks: Any = None
     wt_course: Any = None  # v26.4.7: image track id -> (seconds, signed lateral m, onCourse) of the previous frame
     decision: Any = None  # v26.4.8: engine.decision.DecisionPass (its ``on`` is False under rule / fallback)
@@ -132,6 +161,7 @@ class RunState:
     blk_kind: Any = None
     blk_seen_t: Any = None
     blk_open: Any = None
+    blk_start_t: Any = None  # v26.5.8: when the blockage in view was first seen
     meas_hist: Any = None
     meas_win: Any = None
     reset_classes: Any = None
@@ -153,6 +183,15 @@ class RunState:
     hz_cfg: Any = None
     hz_source: Any = None
     hz_off: Any = None
+    no_imu: Any = None  # v26.5.17: a phone without gyro / accelerometer arrays (calibration.noImu.* apply)
+    hz_abs: Any = None  # v26.5.7: the absolute gravity horizon is on (mobile rig)
+    tilt: Any = None  # v26.5.7: the tilted pinhole ground geometry is on (mobile rig, depth distances)
+    tilt_features: Any = (
+        None  # v26.5.7: ground features (crosswalk, curb, pothole) keep the tilted ground distance on a phone
+    )
+    roll_on: Any = (
+        None  # v26.5.7: the roll the ground geometry undoes (ego.rollCorrect, or mobileRollCorrect on a mobile rig)
+    )
     raws: Any = None
     last_estimate_t: Any = None
     first_t: Any = None
@@ -211,6 +250,10 @@ class FrameState:
     stat: Any = None
     j: Any = None
     pitch_now: Any = None
+    walk_yaw: Any = None
+    walk_src: Any = None
+    ground_visible: Any = None
+    hold_pose: Any = None
     roll_now: Any = None
     walk_cadence: Any = None
     _roll: Any = None
@@ -219,6 +262,8 @@ class FrameState:
     k: Any = None
     geo: Any = None
     dmap: Any = None
+    lid_scale: Any = None
+    lid_out: Any = None
     items: Any = None
     a_hz: Any = None
     a_raw: Any = None
@@ -276,6 +321,7 @@ class FrameState:
     w_now: Any = None
     speech: Any = None
     blk: Any = None
+    blk_early: Any = None  # v26.5.9: the blockage was computed before the speech policy ran (``speech.blockedTake``)
     th_: Any = None
     bx: Any = None
     by: Any = None

@@ -62,7 +62,8 @@ only_importer_of = { "lab.api" = ["lab.server"] }
 
 [lab.packages."lab.store"]
 may_import = []
-engine = []
+# v26.5.0: recording discovery reads iPhone telemetry headers / sensors (engine.egosignals.iphone, .lidar)
+engine = ["engine.egosignals"]
 
 [lab.packages."lab.jobs"]
 may_import = ["lab.stages", "lab.store"]
@@ -70,7 +71,7 @@ engine = []
 
 [lab.packages."lab.stages"]
 may_import = ["lab.store"]
-engine = ["engine.pipeline", "engine.infer", "engine.reference", "engine.student", "engine.birdseye", "engine.decision"]
+engine = ["engine.pipeline", "engine.infer", "engine.reference", "engine.student", "engine.birdseye", "engine.decision", "engine.egosignals"]
 
 [lab.packages."lab.features"]
 may_import = ["lab.store"]

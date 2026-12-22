@@ -31,7 +31,7 @@ def test_first_adoption_writes_marker_no_wipe(env):
     lab, vf = env
     r = V.apply_version_policy(lab, vf)
     assert r == {"previous": None, "current": "v1.0.0", "wiped": False,
-                 "runsRemoved": 0, "reviewFilesRemoved": 0}
+                 "runsRemoved": 0, "reviewFilesRemoved": 0, "notesRemoved": False}
     assert json.loads((lab / ".lab-version").read_text())["version"] == "v1.0.0"
     assert (lab / "runs" / "abc" / "f.json").exists() and (lab / "reviews" / "r1.json").exists()
 
@@ -107,3 +107,42 @@ def test_symlinked_runs_dir_is_refused(env, tmp_path):
     vf.write_text("v2\n")
     V.apply_version_policy(lab, vf)
     assert (outside / "keep.txt").exists()
+
+
+def test_changed_version_removes_notes(env):
+    lab, vf = env
+    (lab / "notes.json").write_text("{}")
+    (lab / "notes.prev.json").write_text("{}")
+    V.apply_version_policy(lab, vf)                      # first adoption keeps the notes
+    assert (lab / "notes.json").exists() and (lab / "notes.prev.json").exists()
+    vf.write_text("v1.0.1\n")
+    r = V.apply_version_policy(lab, vf)
+    assert r["wiped"] and r["notesRemoved"] is True
+    assert not (lab / "notes.json").exists() and not (lab / "notes.prev.json").exists()
+    assert _kept(lab)
+    vf.write_text("v1.0.2\n")
+    assert V.apply_version_policy(lab, vf)["notesRemoved"] is False      # nothing to remove
+
+
+def test_notes_symlinks_unlinked_not_followed(env, tmp_path):
+    lab, vf = env
+    V.apply_version_policy(lab, vf)
+    outside = tmp_path / "outside.json"
+    outside.write_text("precious")
+    os.symlink(outside, lab / "notes.json")
+    (lab / "notes.prev.json").write_text("{}")
+    vf.write_text("v2\n")
+    r = V.apply_version_policy(lab, vf)
+    assert r["notesRemoved"] is True
+    assert outside.read_text() == "precious"
+    assert not os.path.lexists(lab / "notes.json") and not os.path.lexists(lab / "notes.prev.json")
+
+
+def test_notes_directory_is_left_alone(env):
+    lab, vf = env
+    V.apply_version_policy(lab, vf)
+    (lab / "notes.json").mkdir()
+    (lab / "notes.json" / "x").write_text("x")
+    vf.write_text("v2\n")
+    r = V.apply_version_policy(lab, vf)
+    assert r["wiped"] and r["notesRemoved"] is False and (lab / "notes.json" / "x").exists()

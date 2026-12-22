@@ -136,11 +136,20 @@ def test_click_on_an_item_marker_reads_that_item(page):
     pick = None
     for a in range(int(rq["start"]), int(rq["end"]), 30):
         doc = api(f"/api/runs/{run}/hazards?from={a}&to={a + 30}")
-        for f in doc["frames"]:
+        frames = doc["frames"]
+        for k, f in enumerate(frames):
+            if f["t"] < rq["start"] + 1.0 or k < 1 or k + 1 >= len(frames):
+                continue                                           # v26.5.9: a seek onto the first frame draws no new frame (no status)
             hs = [h for h in f.get("hazards", []) if h.get("distanceM") is not None and h.get("lateralM") is not None]
+            # v26.5.11: the seek can land on the neighbouring frame (t 1.0001 picked, frame at 0.83 drawn): keep items seen on both neighbours
+            near = [{o.get("trackId"): o for o in g.get("hazards", []) if o.get("distanceM") is not None and o.get("lateralM") is not None}
+                    for g in (frames[k - 1], frames[k + 1])]
             for h in hs:
                 if massive.search(h.get("className") or "") or not (3 < h["distanceM"] < 15 and abs(h["lateralM"]) < 6):
                     continue
+                if any((o2 := n.get(h.get("trackId"))) is None or abs(o2["distanceM"] - h["distanceM"]) > 0.3
+                       or abs(o2["lateralM"] - h["lateralM"]) > 0.3 for n in near):
+                    continue                                       # v26.5.11: an item missing on a neighbour frame may not be the drawn one
                 if any(o is not h and not massive.search(o.get("className") or "") and abs(o["distanceM"] - h["distanceM"]) < 1.5
                        and abs(o["lateralM"] - h["lateralM"]) < 1.5 for o in hs):
                     continue                                       # keep the nearest-marker rule out of the test
@@ -333,8 +342,17 @@ def test_hover_on_a_video_item_shows_its_tooltip_and_click_selects_it_on_video_a
 
 
 def box_empty(page):
-    """A point of the video that no item covers: the top-left corner of the image."""
+    """A point of the video that no item covers: the first of a few image corners / edges whose hover shows no item tooltip
+    (the top-left corner is covered by a wall outline in the iPhone footage)."""
     b = page.evaluate(BOX, "#overlay")
+    pts = [(3, 3), (b["w"] - 4, 3), (3, b["h"] - 4), (b["w"] - 4, b["h"] - 4), (b["w"] / 2, 3), (b["w"] / 2, b["h"] - 4)]
+    for dx, dy in pts:
+        x, y = b["l"] + dx, b["t"] + dy
+        page.mouse.move(x - 2, y - 2)
+        page.mouse.move(x, y)
+        page.wait_for_timeout(150)
+        if page.is_hidden("#itemTip"):
+            return x, y
     return b["l"] + 3, b["t"] + 3
 
 

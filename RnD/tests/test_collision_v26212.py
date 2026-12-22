@@ -2,6 +2,8 @@
 "blocked ahead", trunks, predictive speech with a cap, the whole component of an item (plan ``docs/plans/v26.2.12.md``, W1) and the review-9 targets."""
 from __future__ import annotations
 
+import re
+
 import copy
 import types
 
@@ -334,7 +336,7 @@ def test_review9_21_17_an_obstacle_on_the_walkway_is_blocked_at_11_45_and_contin
     b = [e for e in ev["events"] if e["type"] == "speech" and "blocked" in e.get("text", "") and e["t"] <= 30.0]
     assert len(b) == 1, [(e["t"], e["text"]) for e in b]
     assert 20.47 <= b[0]["t"] <= 21.87
-    assert b[0]["text"] == "sidewalk blocked at 11:45, continues 12:15"
+    assert re.fullmatch(r"sidewalk blocked at 11:45 in \d+, continues 12:15", b[0]["text"]), b[0]["text"]  # v26.5.8: the distance is said
     assert b[0]["blocked"]["kind"] == "obstacle" and b[0]["blocked"]["blockClock"] == "11:45"
 
 
@@ -394,8 +396,10 @@ def test_blocked_free_direction_is_the_smallest_angle_past_the_blockage():
 
 def test_blocked_phrase_names_where_it_is_blocked_and_where_it_continues():
     t = CONFIG["blocked"]["templates"]
-    assert t["free"].format(label="sidewalk", clock="11:45", free="12:15") == "sidewalk blocked at 11:45, continues 12:15"
-    assert t["none"].format(label="sidewalk", clock="11:45") == "sidewalk blocked at 11:45"
+    assert t["free"].format(label="sidewalk", clock="11:45", free="12:15", steps="8") == "sidewalk blocked at 11:45 in 8, continues 12:15"
+    assert t["none"].format(label="sidewalk", clock="11:45", steps="8") == "sidewalk blocked at 11:45 in 8"
+    assert t["blocker"].format(label="wall", clock="12:15", free="11:15", steps="9") == "wall blocking at 12:15 in 9, continues 11:15"
+    assert t["blockerNone"].format(label="wall", clock="12:15", steps="9") == "wall blocking at 12:15 in 9"
     m = _fake_map(solid_cols=(-0.6, 0.6))
     r = m.blocked_ahead(CONFIG["blocked"])
     assert r["blockClock"] == "12" and r["label"] == "sidewalk"
@@ -545,9 +549,9 @@ def _events_hash(**ov) -> str:
 
 
 # image source + predictive, every v26.2.12 rule on, speech rate 1.25 (the fixture has no sensors: the c2 heading / cadence / horizon sources do not apply)
-GOLDEN_IMAGE = "db471b9fa75034fe1539ec9314938e55d57642647e33befa710ee8d4832faa6a"
+GOLDEN_IMAGE = "f70556df91d62184cb2e35866334a50c554dec2ec24c47d35af3a17b24e64ada"  # v26.5.8: the "blocked" phrase says its distance and names a wall (was db471b9f...)
 # the new default (map source) + predictive, every v26.2.12 rule on, speech rate 1.25
-GOLDEN_MAP = "5fa473cec608ddad94fb317bbb3975d2ca5ba3312c22bd9545490aeaedca8956"
+GOLDEN_MAP = "dcab638e8543b3aa1e8cc0a78559f963bea8d0ce39304d5e95e9114a7de23c10"  # v26.5.8 (was 5fa473ce...)
 
 
 def test_goldens_of_the_new_defaults_v26212():

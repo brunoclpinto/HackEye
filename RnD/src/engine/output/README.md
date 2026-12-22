@@ -26,7 +26,7 @@ the outline tracing and Douglas-Peucker simplification behind them. Imports only
 |---|---|---|
 | `hazard_dict(it)` | the hazards.json entry of one item (key order is the file's order) | `collision._hazard_dict` |
 | `hazard_json(it, gh, gw, full_all)` | `hazard_dict` plus `outline`, `bboxFull`, `outlineFull` | `collision._hazard_json` |
-| `lane_polygon(geo, lane_half_m, far_distance_m)` | walking-lane trapezoid in image coordinates | `collision._lane_polygon` |
+| `lane_polygon(geo, lane_half_m, far_distance_m, cone_from_m=None)` | walking-lane polygon in image coordinates (4 vertices; 6 once `geometry.dangerConeFromM` widens it) | `collision._lane_polygon` |
 | `region_rows(region, step)` | `[y, left, right]` rows of the walking region, bottom up | `collision._region_rows` |
 
 ## Inputs / outputs

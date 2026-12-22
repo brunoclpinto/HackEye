@@ -10,6 +10,7 @@ import numpy as np
 import numpy.typing as npt
 
 if TYPE_CHECKING:
+    from engine.core.lens import Lens
     from engine.core.types import Region
 
 __all__ = [
@@ -56,7 +57,7 @@ class DepthAnchor:
 
 
 class InitialAnchor:
-    """One-shot depth anchor (``anchor: "initial"``, DA2 metric): a stable but biased absolute level.
+    """One-shot depth anchor (``anchor: "initial"``, an older metric-depth mode): a stable but biased absolute level.
 
     Collects the per-frame ground ratios (as ``DepthAnchor`` would use) of valid frames (>= ``anchorMinCells``
     cells; invalid frames do not count). The running median is usable from ``initialAnchorMinFrames`` (3) valid
@@ -137,6 +138,7 @@ def plane_fit(
     hfov_deg: float,
     projection: str,
     dist_cfg: dict[str, Any],
+    lens: Lens | None = None,
 ) -> PlaneFit | None:
     """Ground plane through the walking-region cells, from the z-depth map and the pixel rays (None = invalid frame).
 
@@ -151,6 +153,9 @@ def plane_fit(
     Height h = c / sqrt(1+a^2+b^2); pitch = asin(-b / sqrt(1+a^2+b^2)) (+ = looking down)."""
     if region is None:
         return None
+    # v26.5.1: a calibrated lens gives the principal point and focal lengths; without one the old hfov-only maths
+    cx, cy = (gw / 2.0, gh / 2.0) if lens is None else (lens.cx, lens.cy)
+    fx, fy = (f, f) if lens is None else (lens.fx, lens.fy)
     rr, cc = np.nonzero(region.mask)
     keep = rr + 0.5 - horizon * gh >= min_rows
     rr, cc = rr[keep], cc[keep]
@@ -164,9 +169,9 @@ def plane_fit(
     min_cells = int(dist_cfg.get("anchorMinCells", 150))
     if ok.sum() < min_cells:
         return None
-    z, px, py = z[ok], cc[ok] + 0.5 - gw / 2.0, rr[ok] + 0.5 - gh / 2.0
+    z, px, py = z[ok], cc[ok] + 0.5 - cx, rr[ok] + 0.5 - cy
     if projection == "fisheye":
-        f_eq = gw / math.radians(hfov_deg)
+        f_eq = gw / math.radians(hfov_deg) if lens is None else lens.fx
         r = np.hypot(px, py)
         theta = r / f_eq
         c_t = np.cos(theta)
@@ -177,7 +182,7 @@ def plane_fit(
         xn = sin_over_r * px / c_t  # X/Z, Y/Z of the ray
         yn = sin_over_r * py / c_t
     else:
-        xn, yn = px / f, py / f
+        xn, yn = px / fx, py / fy
     n = z.size
     if n < min_cells:
         return None
@@ -221,7 +226,8 @@ def plane_fit(
 
 
 class PlaneAnchor:
-    """One-shot plane anchor (``anchor: "plane"``, DA2 metric): scale = camera height / fitted camera height.
+    """One-shot plane anchor (``anchor: "plane"``, metric depth; ``hkm`` uses it, as ``plane-lidar``, only with a
+    LiDAR): scale = camera height / fitted camera height.
 
     Each valid plane fit gives s_t = camera_height_m / h_d. The running median is usable from
     ``initialAnchorMinFrames`` (3) valid frames and frozen at ``initialAnchorFrames`` (6); invalid frames do not
@@ -239,9 +245,34 @@ class PlaneAnchor:
         self.heights: list[float] = []
         self.frozen = False
         self.fit: PlaneFit | None = None
+        self.__dict__.pop("h_track", None)  # v26.5.4: tracking mode's log-EMA of the fitted height (class default None)
 
-    def update(self, fit: PlaneFit | None) -> None:
+    def set_track(self, cfg: dict[str, Any]) -> None:
+        """v26.5.4 (a mobile rig without LiDAR): keep tracking the plane after the freeze. ``value`` is then
+        ``gain * (H / h) * (hRef / h) ** (gamma - 1)`` with ``h`` the log-EMA (``emaSeconds``) of the valid fits'
+        height in depth units and ``H`` the camera height setting: the LiDAR-implied scale of the ground moves with
+        the plane fit height raised to about ``gamma`` (the fit under-reports the swing of the mono depth's level)."""
+        self.track = {
+            "emaSeconds": float(cfg.get("emaSeconds", 8.0)),
+            "gamma": float(cfg.get("gamma", 3.5)),
+            "hRefUnits": float(cfg.get("hRefUnits", 2.46)),
+            "gain": float(cfg.get("gain", 0.96)),
+            "minFraction": float(cfg.get("minFraction", 0.0)),
+        }
+
+    track: dict[str, float] | None = None  # class defaults: no instance attribute unless tracking is on
+    h_track: float | None = None
+
+    def update(self, fit: PlaneFit | None, dt: float = 0.0) -> None:
         self.fit = fit
+        tr = self.track
+        if tr is not None and fit is not None and fit.height_units > 0 and fit.fraction >= tr["minFraction"]:
+            if self.h_track is None:
+                self.h_track = fit.height_units
+            else:
+                a = 1.0 - math.exp(-max(dt, 0.0) / tr["emaSeconds"])
+                lh = math.log(self.h_track)
+                self.h_track = math.exp(lh + a * (math.log(fit.height_units) - lh))
         if self.frozen or fit is None or not fit.height_units > 0:
             return
         self.scales.append(self.camera_height_m / fit.height_units)
@@ -254,7 +285,12 @@ class PlaneAnchor:
 
     @property
     def value(self) -> float | None:
-        return self._med(self.scales)
+        v = self._med(self.scales)
+        if v is None or self.track is None or self.h_track is None:
+            return v
+        t = self.track
+        h = self.h_track
+        return float(t["gain"] * (self.camera_height_m / h) * (t["hRefUnits"] / h) ** (t["gamma"] - 1.0))
 
     @property
     def pitch_deg(self) -> float | None:

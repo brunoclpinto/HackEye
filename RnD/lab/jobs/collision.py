@@ -116,6 +116,7 @@ def _run_job(job: Job, overrides: dict[str, Any], label: str) -> None:
             util._log(f"run {run_id}: worldmap refresh failed: {exc!r}")
         else:
             analysis.birdseye_phase(run_id, cid, job=job)  # v26.4.5: the refiner layer (no-op without weights)
+        analysis.lidar_refresh(run_id, cid)  # v26.5.4: this collision run's LiDAR score (never raises)
         cdocs.update_doc(run_id, cid, status="done", progress=1.0, error=None)
     except errors._Cancelled:
         with cdocs._lock:

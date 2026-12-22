@@ -7,6 +7,7 @@ lazily (it imports `analysis`).
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from typing import Any
 
@@ -15,6 +16,51 @@ import numpy as np
 from lab import recordings
 from lab.stages import worldmap as stage_worldmap
 from lab.store import constants, runs, util
+
+ANCHORS = ("per-frame", "initial", "plane", "plane-lidar", "none")  # v26.5.21: plane-lidar = ``hkm``
+
+
+def ego_sources(sens: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Rule 1 (v26.5.0): which device each ego signal comes from. None for a sensors dict without the ``imu``
+    marker (GoPro GPMF: the camera's own IMU feeds everything, as before, and nothing is added to the output).
+
+    A dict with ``imu.host`` has the phone's IMU: body signals (cadence, stationary, heading / yaw, walking speed)
+    come from the host; pitch / roll / horizon come from the camera IMU when the dict has one that is not the host
+    (``imu.camera`` is a name other than ``"host"``), from the host when the phone is the camera (``imu.camera ==
+    "host"``), else from the image. The sensors dict is one set of arrays (the host's) in v26.5.0: a separate
+    camera IMU stream (an external camera) is a later version, so for it the tilt falls back to the image."""
+    imu = (sens or {}).get("imu")
+    if not isinstance(imu, dict) or not imu.get("host"):
+        return None
+    tilt = "host" if imu.get("camera") == "host" else "image"
+    return {"source": (sens or {}).get("source"), "body": "host", "tilt": tilt}
+
+
+def lidar_provider(rec: dict[str, Any] | None, depth_hw: tuple[int, int], hold_out: int = 0) -> Any:
+    """v26.5.2: the engine's LiDAR input: ``t -> (h, w) float32 LiDAR depth (m, NaN = none) on the depth grid`` of
+    the LiDAR frame
+    nearest to video time ``t`` (within 70 ms, ``stages.lidar.to_grid``: the spec's alignment rule), or None.
+    ``hold_out`` n > 0:
+    every n-th LiDAR frame (record index % n == 0) is withheld (None), for the held-out score. None without LiDAR
+    (the engine
+    never reads files)."""
+    from lab.stages import lidar as stage_lidar
+
+    reader = stage_lidar.open_reader(rec)
+    if reader is None:
+        return None
+    cache: dict[int, np.ndarray[Any, Any]] = {}
+
+    def at(t: float) -> np.ndarray[Any, Any] | None:
+        k = reader.at_video_t(float(t))
+        if k is None or (hold_out > 0 and k % hold_out == 0):
+            return None
+        if k not in cache:
+            cache.clear()
+            cache[k] = stage_lidar.to_grid(reader.read(k)[0], depth_hw[1], depth_hw[0])
+        return cache[k]
+
+    return at
 
 
 def _build_worldmap(run_id: str, cid: str) -> None:
@@ -27,6 +73,46 @@ def _build_worldmap(run_id: str, cid: str) -> None:
     from lab.stages import birdseye  # v26.4.5: the refiner layer, when its weights exist (never raises)
 
     birdseye.birdseye_phase(run_id, cid)
+
+
+SIM_GROUPS: dict[str, tuple[str, ...]] = {
+    "gps": ("gps", "gps_t", "gps_fix", "gps_dop", "gps_utc"),
+    "imu": (
+        "gyro",
+        "gyro_t",
+        "accl",
+        "accl_t",
+        "grav",
+        "grav_t",
+        "heading",
+        "heading_t",
+        "q",
+        "game_q",
+        "game_q_t",
+        "gyro_bias_corrected",
+    ),
+}  # "lidar" has no sensors key: it is the lidar mode "off" (see ``collision_pass``)
+
+
+def simulate_drop_groups(config: dict[str, Any]) -> list[str]:
+    """v26.5.15 (``ego.simulate.drop``): the validated, ordered list of simulated sensor losses (lidar, gps, imu)."""
+    drop = ((config.get("ego") or {}).get("simulate") or {}).get("drop") or []
+    bad = [d for d in drop if d not in ("lidar", "gps", "imu")]
+    if bad:
+        raise ValueError(f"ego.simulate.drop: unknown sensor {bad!r} (lidar, gps, imu)")
+    return [d for d in ("lidar", "gps", "imu") if d in drop]
+
+
+def mask_sensors(sens: dict[str, Any] | None, drop: list[str]) -> dict[str, Any] | None:
+    """The sensors without the dropped groups: a shallow COPY (the ``recordings.sensors_for`` cache is shared and never
+    mutated). Keeps lens, the ``imu`` host marker, source, frame_K / frame_t, shutter, ISO. ``None`` stays ``None``."""
+    if sens is None or not any(d in SIM_GROUPS for d in drop):
+        return sens
+    out = dict(sens)
+    for g in drop:
+        for k in SIM_GROUPS.get(g, ()):
+            out.pop(k, None)
+    return out
 
 
 def collision_pass(
@@ -59,6 +145,11 @@ def collision_pass(
         }
     base_config = collision.load_config()
     base_wcfg = worldmap.load_config()
+    # v26.5.20: each depth model has its own calibration rules: the run's depth profile (config ``depthProfiles``) over
+    # the base config, then the run overrides over both (base < profile < run overrides)
+    base_config, depth_profile = collisions.apply_depth_profile(
+        base_config, constants.canonical_depth(str(doc["request"].get("depth") or doc.get("depth") or "")), overrides
+    )
     collisions.check_overrides(overrides, base_config, base_wcfg)
     config = collisions.apply_overrides(base_config, overrides, "collision")
     wcfg = collisions.apply_overrides(base_wcfg, overrides, "worldmap")
@@ -92,23 +183,50 @@ def collision_pass(
             motion = {"t": z["t"], "dx": z["dx"], "dy": z["dy"]}
             if "resid" in z.files:  # analysisVersion 3: residual flow, the stationary-user signal (v26.1.11)
                 motion["resid"] = z["resid"]
+            if "foe" in z.files:  # v26.5.3: the focus of expansion per frame (fraction of width); older runs: none
+                motion["foe"] = z["foe"]
+    sens = recordings.sensors_for(
+        doc["request"]["recording"]
+    )  # v26.2.11: GoPro telemetry (None: no gpmd stream = v26.2.10 behaviour)
+    sim_drop = simulate_drop_groups(config)
+    sens = mask_sensors(sens, sim_drop)  # v26.5.15: a copy; the sensors_for cache is never touched
+    # v26.5.1: the recording's calibrated lens (telemetry K scaled to the run's grid); GoPro / no K: the hfov-only lens
+    rec = recordings.get_recording(doc["request"]["recording"]) or {}
+    k_lens = collisions.source_lens(
+        sens,
+        settings.hfov_deg,
+        settings.projection,
+        grids.shape[2],
+        grids.shape[1],
+        header_hfov=(rec.get("headerDefaults") or {}).get("hfovDeg"),
+    )
+    if k_lens is not None:
+        settings = dataclasses.replace(settings, lens=k_lens)
     depth = None  # runs without a depth model have no depth.npz
     if (out / "depth.npz").exists():
         with np.load(out / "depth.npz") as z:
             units = str(z["units"]) if "units" in z.files else "metric"  # pre-v26.2.x runs are metric
             anchor: str | None = str(z["anchor"]) if "anchor" in z.files else ""
-            variant = doc["request"].get("depth") or doc.get("depth") or ""
-            if anchor in constants.SUPERSEDED_ANCHORS.get(variant, ()):
+            raw_variant = str(doc["request"].get("depth") or doc.get("depth") or "")
+            variant = constants.canonical_depth(raw_variant)
+            if raw_variant in constants.LEGACY_DEPTH:  # v26.5.21: hkm-depth / hkm-depth-plane maps run as ``hkm``
                 anchor = ""
-            if anchor not in ("per-frame", "initial", "plane", "none"):  # npz field > variant table > default rule
+            if anchor not in ANCHORS:  # npz field > variant table > default rule
                 anchor = constants.DEPTH_ANCHOR.get(variant)
             if anchor is None:
                 anchor = "per-frame" if units == "relative" else "none"
+            # v26.5.20: ``depth.anchor`` forces the anchor mode of the stored map (one map, either anchor, in an A/B)
+            forced = str((config.get("depth") or {}).get("anchor") or "")
+            if forced:
+                if forced not in ANCHORS:
+                    msg = f"depth.anchor {forced!r}: per-frame | initial | plane | plane-lidar | none | ''"
+                    raise collisions.CollisionError(422, msg)
+                anchor = forced
             depth_arr = z["depth"]
             if "kind" in z.files and str(z["kind"]) == "range":  # v26.4.3 student: ray range -> planar z
-                from engine.student.labels import range_to_z
-
-                depth_arr = range_to_z(depth_arr, doc["srcW"], doc["srcH"], settings.hfov_deg).astype(depth_arr.dtype)
+                depth_arr = collisions.range_to_z(
+                    depth_arr, doc["srcW"], doc["srcH"], settings.hfov_deg, settings.lens
+                ).astype(depth_arr.dtype)
             depth = {"t": z["t"], "depth": depth_arr, "units": units, "anchor": anchor}
     cid = job.cid if job is not None else collisions.allocate(run_id)
     cdir = collisions.collision_dir(run_id, cid)
@@ -117,11 +235,18 @@ def collision_pass(
         extra: dict[str, Any] = (
             {"window": window} if window is not None else {}
         )  # full-frame runs call exactly as before
-        sens = recordings.sensors_for(
-            doc["request"]["recording"]
-        )  # v26.2.11: GoPro telemetry (None: no gpmd stream = v26.2.10 behaviour)
         if sens is not None:
             extra["sensors"] = sens
+        lid_cfg = dict((config.get("depth") or {}).get("lidar") or {})
+        if "lidar" in sim_drop:  # v26.5.15: simulated loss = the lidar mode "off" (no provider)
+            lid_cfg["mode"] = "off"
+        if depth is not None and window is None and sens is not None and str(lid_cfg.get("mode", "auto")) != "off":
+            # v26.5.2: the recording's LiDAR (iPhone Pro), optional: the engine uses it on a mobile rig with
+            # anchored depth only
+            provider = lidar_provider(rec, depth["depth"].shape[-2:], int(lid_cfg.get("holdOut", 0)))
+            if provider is not None:
+                extra["lidar"] = provider
+        routes = ego_sources(sens)  # rule 1: host IMU for the body signals; None for GoPro (output unchanged)
         if job is not None:  # only a job reports (a synchronous pass calls exactly as before)
             extra["progress"] = lambda i, n: job.report(0.4 * i / max(n, 1))
         from lab import sounds as lab_sounds  # the Lab-wide sound profile (v26.1.16): the tone intervals
@@ -140,6 +265,8 @@ def collision_pass(
         )
         elapsed = round(time.perf_counter() - t0, 3)
         hazards.setdefault("settings", {})["mount"] = stored["mount"]
+        if sim_drop:
+            hazards["settings"]["simulate"] = {"drop": sim_drop}
         cdir.mkdir(parents=True, exist_ok=True)
         util._write_json(cdir / "hazards.json", hazards)
         util._write_json(cdir / "events.json", events)
@@ -155,6 +282,14 @@ def collision_pass(
                 **hazards.get("settings", {}),
                 "distanceSource": hazards.get("distanceSource"),
                 "projection": hazards.get("projection"),
+                **({"depthProfile": depth_profile} if depth_profile else {}),
+                **({"egoSources": routes} if routes else {}),
+                **({"simulate": {"drop": sim_drop}} if sim_drop else {}),
+                **(
+                    {"lidar": {"mode": str(lid_cfg.get("mode", "auto")), "holdOut": int(lid_cfg.get("holdOut", 0))}}
+                    if "lidar" in extra
+                    else {}
+                ),
             },
             "overrides": overrides,
             "label": "",

@@ -36,7 +36,9 @@ MOVED: list[tuple[str, str, str]] = (
             "RUN_ID_RE",
             "DEPTH_MODELS",
             "DEPTH_ANCHOR",
-            "SUPERSEDED_ANCHORS",
+            "LEGACY_DEPTH",
+            "REMOVED_DEPTH",
+            "DEFAULT_DEPTH",
             "DEPTH_W",
             "DEPTH_H",
             "DEPTH_MIN_REL",
@@ -144,16 +146,17 @@ def test_constants_values() -> None:
     assert constants.ANALYSIS_VERSION == 3
     assert constants.PROFILES == ["default", "production", "half", "quarter"]
     assert constants.RESOLUTIONS == ["544p", "576p", "608p", "640p", "672p", "704p", "736p"]
-    assert constants.DEPTH_MODELS == ("none", "da3-small", "da3-base", "da2-metric-outdoor-small", "unidepth-v2-s", "student", "student-plane")
+    assert constants.DEPTH_MODELS == ("none", "da3-small", "da3-base", "unidepth-v2-s", "student", "student-plane", "hkm")
     assert constants.DEPTH_ANCHOR == {
         "da3-small": "per-frame",
         "da3-base": "per-frame",
-        "da2-metric-outdoor-small": "plane",
         "unidepth-v2-s": "none",
         "student": "none",
         "student-plane": "plane",
+        "hkm": "plane-lidar",
     }
-    assert {"da2-metric-outdoor-small": {"initial"}} == constants.SUPERSEDED_ANCHORS
+    assert {"hkm-depth": "hkm", "hkm-depth-plane": "hkm"} == constants.LEGACY_DEPTH
+    assert constants.canonical_depth("hkm-depth-plane") == "hkm" and constants.canonical_depth("da3-small") == "da3-small"
     assert (constants.DEPTH_W, constants.DEPTH_H) == (120, 68)
     assert constants.DEPTH_MIN_REL == 0.001
     assert (constants.DEPTH_MIN_M, constants.DEPTH_MAX_M) == (0.1, 200.0)
@@ -530,11 +533,11 @@ def test_collision_doc_update_label_and_delete(lab_dir: Path) -> None:
     cd.delete(R1, "c2", 0)
     assert (runs.get_run(R1) or {})["collisions"] == ["c1"]
     assert not cd.collision_dir(R1, "c2").exists()
-    with pytest.raises(
-        errors.CollisionError, match="c1 is the only collision run of this run; it cannot be deleted"
-    ) as e4:
-        cd.delete(R1, "c1", 0)
+    with pytest.raises(errors.CollisionError, match="c1 has 2 reviews") as e4:
+        cd.delete(R1, "c1", 2)
     assert e4.value.status == 409
+    cd.delete(R1, "c1", 0)  # the only one can be deleted (v26.5.8 follow-up)
+    assert (runs.get_run(R1) or {})["collisions"] == []
 
 
 # --------------------------------------------------------------------------
@@ -619,7 +622,7 @@ def test_normalise_resolution_profiles(req_env: str) -> None:
 def test_normalise_orientation_and_side(req_env: str) -> None:
     from lab.store import errors, requests
 
-    base = _req(req_env, recording="Chest-center-0004", profile="736p", depth="da2-metric-outdoor-small")
+    base = _req(req_env, recording="Chest-center-0004", profile="736p", depth="hkm")
     land = {
         "recording": "Chest-center-0004",
         "start": 0.0,
@@ -627,7 +630,7 @@ def test_normalise_orientation_and_side(req_env: str) -> None:
         "model": req_env,
         "profile": "736p",
         "fps": 6.0,
-        "depth": "da2-metric-outdoor-small",
+        "depth": "hkm",
     }
     assert requests._normalise_request({**base, "orientation": "landscape", "side": "left"}) == land
     assert requests._normalise_request({**base, "orientation": "portrait", "side": "left"}) == {
@@ -649,7 +652,7 @@ def test_normalise_errors(req_env: str) -> None:
     cases: list[tuple[dict[str, Any], str]] = [
         (
             _req(req_env, recording="rec1", depth="midas"),
-            "depth must be one of ['none', 'da3-small', 'da3-base', 'da2-metric-outdoor-small', 'unidepth-v2-s', 'student', 'student-plane']",
+            "depth must be one of ['none', 'da3-small', 'da3-base', 'unidepth-v2-s', 'student', 'student-plane', 'hkm']",
         ),
         (_req(req_env, recording="rec1", start=20, end=10), "Range must satisfy 0 <= start < end <= 100.0"),
         (_req(req_env, recording="rec1", fps=61), "fps must be in (0, 60]"),

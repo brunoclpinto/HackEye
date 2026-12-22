@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 __all__ = [
     "PENDING_KEYS",
     "OverrideError",
+    "apply_depth_profile",
     "apply_overrides",
     "check_overrides",
     "is_pending",
@@ -118,6 +119,32 @@ def apply_overrides(config: dict[str, Any], overrides: dict[str, Any], group: st
             raise OverrideError(f"overrides.{group}: {key!r} must be one of {list(allowed)}")
         node[parts[-1]] = value
     return out
+
+
+def depth_profile_name(config: dict[str, Any], variant: str, overrides: dict[str, Any] | None = None) -> str:
+    """v26.5.20: the depth profile a run uses: the collision override ``depth.profile``, else the config's
+    ``depth.profile``, else the run's depth variant name (a variant without a ``depthProfiles`` entry has none)."""
+    return str(_chosen_profile(config, overrides) or variant or "")
+
+
+def _chosen_profile(config: dict[str, Any], overrides: dict[str, Any] | None) -> str:
+    ov = ((overrides or {}).get("collision") or {}).get("depth.profile")
+    return str(ov or (config.get("depth") or {}).get("profile") or "")
+
+
+def apply_depth_profile(
+    config: dict[str, Any], variant: str, overrides: dict[str, Any] | None = None
+) -> tuple[dict[str, Any], str]:
+    """v26.5.20: ``config`` with the depth profile merged in (precedence: base < profile < run overrides; the caller
+    applies the run overrides afterwards). Returns (config, profile name; "" = none applied). A profile named
+    explicitly (override or config) must exist; a variant name without a profile leaves the config untouched."""
+    name = depth_profile_name(config, variant, overrides)
+    profiles = config.get("depthProfiles") or {}
+    if name not in profiles:
+        if _chosen_profile(config, overrides):
+            raise OverrideError(f"overrides.collision: unknown depth profile {name!r}; known {sorted(profiles)}")
+        return config, ""
+    return apply_overrides(config, {"collision": dict(profiles[name])}, "collision"), name
 
 
 def check_overrides(overrides: dict[str, Any], collision_cfg: dict[str, Any], worldmap_cfg: dict[str, Any]) -> None:

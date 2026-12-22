@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from engine.egosignals import android, iphone, lidar, mobile
 from engine.egosignals.cadence import (
     CORROBORATED_RATIO_FRAC,
     estimate_cadence,
@@ -14,8 +15,10 @@ from engine.egosignals.cadence import (
 )
 from engine.egosignals.gpmf import build, concat, extract, hilights, load, parse_payload, save, split_payloads
 from engine.egosignals.imu import (
+    attitude_heading,
     crop,
     default_imu_cfg,
+    device_heading_series,
     estimate_bias,
     gps_course_offset,
     gps_good,
@@ -28,13 +31,16 @@ from engine.egosignals.imu import (
     smooth,
     spans,
     vertical_signals,
+    walking_yaw,
     wrap_deg,
     yaw_rate,
 )
+from engine.egosignals.lidar import LidarReader
 from engine.egosignals.series import (
     IMU_STATIONARY_DEFAULT,
     auto_stationary,
     gps_at,
+    is_mobile,
     motion_series,
     nearest,
     sensor_heading,
@@ -44,11 +50,15 @@ from engine.egosignals.series import (
 __all__ = [
     "CORROBORATED_RATIO_FRAC",
     "IMU_STATIONARY_DEFAULT",
+    "LidarReader",
+    "android",
+    "attitude_heading",
     "auto_stationary",
     "build",
     "concat",
     "crop",
     "default_imu_cfg",
+    "device_heading_series",
     "estimate_bias",
     "estimate_cadence",
     "estimate_stationary",
@@ -63,7 +73,11 @@ __all__ = [
     "heading_series",
     "hilights",
     "hold_last",
+    "iphone",
+    "is_mobile",
+    "lidar",
     "load",
+    "mobile",
     "motion_energy",
     "motion_series",
     "nearest",
@@ -78,6 +92,7 @@ __all__ = [
     "spectrum",
     "split_payloads",
     "vertical_signals",
+    "walking_yaw",
     "window_cadence",
     "wrap_deg",
     "yaw_rate",

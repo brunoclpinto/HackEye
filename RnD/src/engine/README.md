@@ -11,6 +11,10 @@ packages in `tools/js/package.json` + `package-lock.json`, never installed on th
 (recommended + `import/no-cycle` + `no-unused-vars`, 0 errors / 0 warnings on all of `lab/static` + `tests/js`) and `node --test 'tests/js/**/*.test.mjs'`.
 Python-only invocations skip that step.
 
+**Before reporting, clean up:** stop every background shell, wait loop and one-off container you started, then run
+`tools/leftovers.sh` and report its output; it must exit 0 (DECISIONS "How we work", *Clean up when done*). Don't poll with
+`until ! pgrep -f ...` (it matches itself); wait for the background task's notification.
+
 ## Moving code (verbatim)
 
 - Copy whole definitions (function, class, constant block) with a script or editor; **never retype** them.

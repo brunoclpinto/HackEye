@@ -7,6 +7,8 @@ and `engine.core` (`paths`, for the config). The GPU model is `engine.infer.refe
 
 **Fields written:** none.
 
+**Lens (v26.5.2):** `rect_geometry`, `rectify_map_geom` and `grid_to_rect_geom` take an optional `lens` (an `engine.core.lens.Lens` of the SOURCE frame, pixel centres at +0.5; `engine.student.labels.source_plane` / `source_to_rect` / `range_to_z` / `build_range_map` likewise). `lens=None` (GoPro; the default) is the equidistant fisheye of `hfov`, bit for bit. A pinhole lens (iPhone `K` of the written frames; the stage scales `resolved.lens` of the run's c1 to `srcW x srcH` and stores it in `settings.lens`) makes the rectification the identity apart from the window: source pixel = `x * fx + cx - 0.5`, the same focal cap keeps the view inside the window, the principal point follows the window centre's ray. A phone's reader gets the telemetry `frame_t` (per-frame times); the gait uses `sensors_for` (host IMU).
+
 ## Conventions
 Pixel centres on integer coordinates (`cv2.remap`); camera frame x right, y down, z forward; poses are 4x4 camera-to-world;
 planes `n . x + d = 0` (unit `n`); kinds 1 surface, 2 object, 3 mover, 255 unknown; ground frame z = up, x = the first forward
@@ -41,10 +43,12 @@ direction, y to its left, heading counter-clockwise from +x.
   `range` map (student depth variants) exactly, with no secant applied. `depthRange` (z-depth runs only: the map times the secant of each depth cell's source ray, `engine.student.labels.source_plane`, then compared; a range-kind run repeats `depth`) and `biasMedian` per band (signed median of (est - ref) / ref) are score-only: the build's `reference.json` keeps its keys. Output `reference-score.json` in the run folder; tool
   `tools/reference_score.py`; endpoint `GET /api/runs/{id}/reference/score?cid=`.
 
+- **Checking a reference against the sensors (v26.5.2):** `tools/reference_check.py <recording>` scores a library reference against the recording's LiDAR (planar z of the reference range vs the LiDAR frame at the keyframe time, bands 0-1 / 1-2 / 2-3 / 3-5 / 5-8 m: `medAbsRel`, `biasRel`, `biasM`) and its GPS (good fixes, dop <= 2: path-length ratio, rigid-fit rms, per 60 s segments). `build_reference(..., end_s=)` builds the first part of a longer run (tools only). The library directory must be writable by the Lab user (uid 1000); a root-owned mount directory makes the library copy fail (logged).
+
 ### Config keys read
 `gravityAnchor` / `maxTiltCorrDeg` switch and limit the chain's gravity anchoring (C2 in the plan).
 
 Passed in by the caller from `reference.json` (see the file; `pointStride` is the one key beyond the plan: the pixel stride of the
 points used for the plane fit and the hindsight map, on the half-resolution working grid).
 
-`gait` (v26.4.1): `segmentS` 20, `bandHz` [1.2, 2.6], `peakRatio` 3.0, `stepPerHeight` 0.46 (good-GPS corpus 0.44–0.47), `okRatio` [0.75, 1.25] (0.8–1.2 flagged the slow walks Chest-0004/0005).
+`gait` (v26.4.1): `segmentS` 20, `bandHz` [1.2, 2.6], `peakRatio` 3.0, no `stepPerHeight` since v26.5.12 (the expected step per metre is the body model's `stepRatio` of the run, `resolved.stepRatio`; 0.415 without it; the good-GPS corpus of the one user was 0.44–0.47), `okRatio` [0.75, 1.25] (0.8–1.2 flagged the slow walks Chest-0004/0005).

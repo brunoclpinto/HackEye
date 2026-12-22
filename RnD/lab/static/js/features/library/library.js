@@ -3,6 +3,7 @@ import { $, fmtTime, toast } from "../../util/index.js";
 import { setProgress } from "../../util/ui.js";
 import { api } from "../../api.js";
 import { on, emit } from "../../bus.js";
+import { deviceLine, partInfo } from "../../util/recinfo.js";
 import { S, video, recById, isNarrow, notesPanel, reviews } from "../../state.js";
 
 function writeHash() {
@@ -29,6 +30,12 @@ function renderLibrary() {
     tag.textContent = px.status === "ready" ? "proxy ready" : px.status === "missing" ? "no proxy" : px.status;
     li.firstChild.append(tag);
     li.lastChild.textContent = `${fmtTime(r.duration)} · ${r.width}×${r.height} · ${(+r.fps).toFixed(2)} fps · ${r.chapters.length} ch`;
+    const dev = document.createElement("div");
+    dev.className = "sub rec-device";
+    dev.textContent = deviceLine(r);
+    li.append(dev);
+    const part = partInfo(r);
+    if (part) li.append(partRow(part));
     if (px.status === "building") {
       const pr = document.createElement("div");
       pr.className = "progress";
@@ -46,6 +53,23 @@ function renderLibrary() {
     li.addEventListener("click", () => selectRecording(r.id));
     ul.append(li);
   }
+}
+
+/** "part k of n" with links to the previous / next part of the session (v26.5.0, rule 5). */
+function partRow(part) {
+  const row = document.createElement("div");
+  row.className = "sub rec-part";
+  row.append(part.text);
+  for (const [label, id] of [["‹ prev", part.prevId], ["next ›", part.nextId]]) {
+    if (!id) continue;
+    const a = document.createElement("a");
+    a.href = `#rec=${encodeURIComponent(id)}`;
+    a.className = id === part.prevId ? "part-prev" : "part-next";
+    a.textContent = label;
+    a.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); selectRecording(id); });
+    row.append(" · ", a);
+  }
+  return row;
 }
 
 export async function refreshRecordings() {

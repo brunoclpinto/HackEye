@@ -16,6 +16,7 @@ import numpy as np
 
 from lab import recordings
 from lab.stages import collision as stage_collision
+from lab.stages import lidar as stage_lidar
 from lab.stages.frames import _FrameReader
 from lab.store import constants, runs, util
 from lab.store import requests as store_requests
@@ -65,6 +66,11 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
     win = store_requests.run_window(rec, req)
     windowed = not profiles.is_full_window(win, src_w, src_h)
     spec = resolve_input_spec(win["w"], win["h"], profile, None, None)
+    # v26.5.8 (W3): a phone recording (telemetry) is a 4K frame at 18.7 px/deg: the bilinear 3x downscale aliases the
+    # fine texture the GoPro-trained model reads as 'void'. INTER_AREA (antialiased) is the mobile-only input setting;
+    # GoPro recordings keep the bilinear letterbox, bit for bit.
+    mobile_resample = constants.MOBILE_RESAMPLE if rec.get("telemetry") else "linear"
+    interp = cv2.INTER_AREA if mobile_resample == "area" else cv2.INTER_LINEAR
     grid_h = round(constants.GRID_W * src_h / src_w)
     g0, gcols = profiles.grid_columns(win, src_w, constants.GRID_W) if windowed else (0, constants.GRID_W)
     d0, d1 = (
@@ -94,7 +100,7 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         gridH=grid_h,
         srcW=src_w,
         srcH=src_h,
-        inputSpec={"w": spec.dst_w, "h": spec.dst_h, "description": spec.description},
+        inputSpec={"w": spec.dst_w, "h": spec.dst_h, "description": spec.description, "resample": mobile_resample},
         classNames=cache.class_names,
         window=win,
         gridWindow={"c0": g0, "cols": gcols} if windowed else None,
@@ -105,6 +111,15 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         depth_model = cache.get_depth(req["depth"], device)
         util._log(f"run {run_id}: depth {req['depth']}")
     student_depth = depth_model is not None and req["depth"] in constants.STUDENT_DEPTH
+    hkm_cam = None
+    if depth_model is not None and req["depth"] in constants.HKM_DEPTH:  # v26.5.19: focal length, camera height, pitch
+        from lab.stages.depthcond import HkmCamera
+
+        hkm_cam = HkmCamera(rec, str(req.get("depthCond") or "imu"))
+        util._log(
+            f"run {run_id}: hkm depth: K from {hkm_cam.k_source}, camera height {hkm_cam.height_m:.2f} m, "
+            f"pitch from {hkm_cam.pitch_source}"
+        )
     depth_units = "metric" if student_depth else None  # the student's range is metres along the ray (kind "range")
     depth_maps: list[NDArray[Any]] = []
     depth_seconds = 0.0
@@ -126,7 +141,10 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         rel: NDArray[Any] = np.maximum(small_d, constants.DEPTH_MIN_REL).astype(np.float16)
         return rel
 
-    reader = _FrameReader(rec, motion_end=end)
+    # v26.5.1: a phone recording times every frame by the telemetry (``frame_t``: drops and a variable frame rate keep
+    # their real times); no sensors / no per-frame times (GoPro): index / fps as before
+    sens = recordings.sensors_for(rec["id"]) if rec.get("telemetry") else None
+    reader = _FrameReader(rec, motion_end=end, frame_times=(sens or {}).get("frame_t"))
     grids: list[NDArray[Any]] = []
     times: list[float] = []
     t_start = time.perf_counter()
@@ -137,6 +155,8 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             if got is None:
                 break
             frame_t, bgr = got
+            if reader.frame_t is not None and times and frame_t <= times[-1] + 1e-9:
+                continue  # a gap in the video: this tick falls on the frame the last one already took
             if k % kf_every:  # not a keyframe: the keyframe's grid and depth stand in (the collision pass ignores them)
                 i = len(grids)
                 grids.append(grids[-1])
@@ -151,10 +171,10 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
             if depth_model is not None and not student_depth:
                 td = time.perf_counter()
-                raw, depth_units = depth_model.predict(rgb)
+                raw, depth_units = depth_model.predict(rgb, **(hkm_cam.at(frame_t) if hkm_cam else {}))
                 depth_maps.append(_depth_map(raw, depth_units))
                 depth_seconds += time.perf_counter() - td
-            letterboxed, meta = letterbox_with_meta(rgb, spec.dst_w, spec.dst_h)
+            letterboxed, meta = letterbox_with_meta(rgb, spec.dst_w, spec.dst_h, interp)
             class_ids = model.predict_class_grid(letterboxed, spec.dst_w, spec.dst_h)
             grid = grid_from_semantic_mask(class_ids, meta).class_ids
             if student_depth:  # ray range of the same letterboxed frame (one forward when seg is the student too)
@@ -220,7 +240,8 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             depthMsPerFrame=round(depth_seconds * 1000 / len(depth_maps), 1),
         )
     motion = reader.motion_track()
-    np.savez_compressed(out / "motion.npz", **motion)
+    motion_arrays: dict[str, Any] = dict(motion)
+    np.savez_compressed(out / "motion.npz", **motion_arrays)
     n_motion = len(motion["t"])
     util._log(
         f"run {run_id}: motion {n_motion} source frames, {reader.motion_seconds * 1000 / max(n_motion, 1):.2f} ms/frame"
@@ -244,4 +265,8 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         util._log(f"run {run_id}: collision pass failed: {exc!r}")
     if cdoc is not None:
         stage_collision._build_worldmap(run_id, cdoc["id"])
+    try:  # v26.5.0 W3: LiDAR depth score (an extra; nothing runs without a .lidar.bin)
+        stage_lidar.lidar_pass(run_id)
+    except Exception as exc:
+        util._log(f"run {run_id}: lidar score failed: {exc!r}")
     ctx.finish(status="done", progress=1.0)

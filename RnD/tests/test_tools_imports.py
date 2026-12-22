@@ -59,15 +59,6 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
     "course/track_eval.py": {
         "extract_obs": ("extract_doc",),
     },
-    "depth_delta_calibration.py": {
-        "collision": ("focal_px", "load_config", "resolve_class_ids", "resolve_settings", "walking_region"),
-    },
-    "depth_lens_diagnostic.py": {
-        "collision": ("load_config", "resolve_class_ids", "walking_region"),
-    },
-    "depth_lens_fit.py": {
-        "collision": ("load_config", "resolve_class_ids", "walking_region"),
-    },
     # Dynamic: importlib.import_module("collision") / ("worldmap") / ("lab.recordings") ... and the _patched() pairs.
     "equivalence.py": {
         "collision": ("load_config", "resolve_settings", "run_collision"),
@@ -92,9 +83,48 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         ),
         "groundfuse": ("settings",),
     },
-    "make_fixture.py": {},
+    "make_fixture.py": {  # v26.5.7: --lidar stores the recording's LiDAR grids of the window frames
+        "lab": ("recordings",),
+        "lab.recordings": ("get_recording",),
+        "lab.stages": ("collision",),
+    },
+    "offline_pass.py": {  # v26.5.7: the collision + world-map pass in memory and a scratch directory (nothing written into the Lab store)
+        "lab": ("collisions",),
+        "lab.stages": ("collision", "worldmap"),
+        "lab.store": ("runs",),
+    },
+    "ground_lidar_check.py": {  # v26.5.7: ground geometry vs LiDAR-scaled depth, and the wall / surface ray check of the map
+        "offline_pass": ("scratch",),
+        "worldmap": ("KIND_SURFACE", "class_kinds", "load_config"),
+        "engine.worldmap.observer": ("Observer",),
+        "lab": ("analysis", "collisions"),
+        "lab.analysis": ("run_dir",),
+        "lab.collisions": ("collision_dir",),
+        "lab.stages": ("worldmap",),
+        "lab.store": ("runs",),
+        "worldmap_metrics": ("ray_scan",),
+    },
+    "worldmap_through.py": {  # v26.5.8: the through-ray classes of the map behind wall faces
+        "offline_pass": ("scratch",),
+        "worldmap": ("KIND_SURFACE", "UNKNOWN", "build", "class_kinds", "load_config"),
+        "engine.worldmap.fusion": ("Fusion",),
+        "collision": ("load_config",),
+        "lab": ("collisions",),
+        "lab.collisions": ("collision_dir", "resolve"),
+        "lab.stages": ("worldmap",),
+        "lab.store": ("runs",),
+    },
     "sensors_report.py": {
-        "sensors": ("crop", "gps_course_offset", "gps_good", "gps_step_length", "gps_xy", "heading_series", "hilights", "vertical_signals"),
+        "sensors": (
+            "crop",
+            "gps_course_offset",
+            "gps_good",
+            "gps_step_length",
+            "gps_xy",
+            "heading_series",
+            "hilights",
+            "vertical_signals",
+        ),
         "collision": ("_sensor_series", "estimate_cadence", "load_config"),
         "lab.analysis": ("get_run", "run_dir"),
         "lab.collisions": ("collision_dir", "resolve"),
@@ -119,8 +149,74 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.recordings": ("sensors_for",),
         "lab.stages": ("reference",),
     },
+    "mobile_prior_check.py": {  # v26.5.5: the mobile camera-height prior and the no-LiDAR plane gain against LiDAR
+        "collision": ("load_config", "resolve_settings", "run_collision"),
+        "engine.pipeline": ("object_correct", "object_kinds"),
+        "lab.collisions": ("source_lens",),
+        "lab.recordings": ("get_recording", "get_settings", "sensors_for"),
+        "lab.sounds": ("profile",),
+        "lab.stages": ("lidar",),
+        "lab.stages.collision": ("ego_sources", "lidar_provider"),
+        "lab.store": ("constants", "runs"),
+        "worldmap": ("load_config",),
+    },
+    "reference_check.py": {  # v26.5.2: a library reference scored against LiDAR + GPS
+        "engine": ("reference",),
+        "lab.collisions": ("lens_of",),
+        "lab.recordings": ("get_recording", "sensors_for"),
+        "lab.stages": ("lidar", "reference"),
+    },
     "reference_score.py": {
         "lab.stages": ("reference",),
+    },
+    "iphone_check.py": {  # v26.5.0: gates (a)-(e) of the iPhone importer on a real recording
+        "engine.egosignals": ("imu", "iphone", "lidar", "series"),
+    },
+    "foe_check.py": {  # v26.5.3: the FOE walking frame on a stored run (augment motion.npz, psi_w report)
+        "engine.core.lens": ("Lens",),
+        "engine.egosignals": ("foe", "imu", "iphone", "series"),
+        "engine.infer.egoflow": ("ResidualFlowTrack",),
+    },
+    "speech_audit.py": {  # v26.5.4: every speech line / beep of a collision labelled against LiDAR, tracks and the lane
+        "lab": ("collisions", "recordings"),
+        "lab.collisions": ("collision_dir",),
+        "lab.recordings": ("get_recording",),
+        "lab.stages": ("collision", "lidar"),
+        "lab.stages.audit": ("CLASSES", "audit", "classify", "lidar_stats", "tally"),
+        "lab.store": ("runs",),
+        "offline_pass": ("scratch",),
+    },
+    "lidar_flat.py": {},  # v26.5.8 W3: the LiDAR floor-plane fit (numpy only)
+    "domain_gap.py": {  # v26.5.8 W3: flat-ground recall against LiDAR, class shares vs the GoPro fixtures
+        "lab": ("recordings",),
+        "lab.recordings": ("get_recording",),
+        "lab.analysis": ("run_dir",),
+        "lab.stages": ("lidar",),
+        "lidar_flat": ("flat_ground",),
+    },
+    "input_ab.py": {  # v26.5.8 W3: offline input A/B scored with the LiDAR-flat pixels
+        "engine.infer.segmentation.model": ("SegmentationModel",),
+        "lab": ("recordings",),
+        "lab.recordings": ("get_recording", "sensors_for"),
+        "lab.analysis": ("run_dir",),
+        "lab.stages": ("lidar",),
+        "lab.stages.frames": ("_FrameReader",),
+        "letterbox": ("letterbox_with_meta",),
+        "lidar_flat": ("flat_ground",),
+    },
+    "model_ab.py": {  # 2026-12-08: offline model A/B on phone footage, scored with the LiDAR-flat pixels
+        "engine.infer.student": ("StudentRunner",),
+        "input_ab": ("GRID_H", "GRID_W", "prep"),
+        "lab": ("recordings",),
+        "lab.analysis": ("run_dir",),
+        "lab.recordings": ("get_recording", "sensors_for"),
+        "lab.stages": ("lidar",),
+        "lab.stages.frames": ("_FrameReader",),
+        "lidar_flat": ("flat_ground",),
+    },
+    "spot_candidates.py": {  # v26.5.8 W3: frames for the unlabelled-stretch spot
+        "lab.analysis": ("run_dir",),
+        "worldmap_render": ("palette", "snapshot_image"),
     },
     "worldmap_render.py": {
         "lab.analysis": ("LAB_DIR", "run_dir"),
@@ -135,9 +231,13 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
 
 # v26.4.10: the learned-model tools (student, birdseye, tracking, decision, position) moved to HackEye-Models ``learned/``;
 # tools/course/ holds the course evaluation of v26.4.7 (a rule scorer), listed as "course/<file>".
-TOOL_FILES = sorted([p.name for p in TOOLS.glob("*.py")] + [f"course/{p.name}" for p in (TOOLS / "course").glob("*.py")])
+TOOL_FILES = sorted(
+    [p.name for p in TOOLS.glob("*.py")] + [f"course/{p.name}" for p in (TOOLS / "course").glob("*.py")]
+)
 IMPORTABLE_TOOLS = [t for t in TOOL_FILES if t not in SCRIPTS_WITHOUT_MAIN]
-TRIPLES = [(tool, mod, name) for tool, reads in sorted(FACADE_READS.items()) for mod, names in reads.items() for name in names]
+TRIPLES = [
+    (tool, mod, name) for tool, reads in sorted(FACADE_READS.items()) for mod, names in reads.items() for name in names
+]
 
 
 def _load_tool(file_name: str) -> ModuleType:
@@ -208,9 +308,7 @@ def test_every_tool_listed() -> None:
 
 @pytest.mark.parametrize("tool", TOOL_FILES)
 def test_table_covers_static_reads(tool: str) -> None:
-    listed = {
-        (mod, name.split(".")[0]) for mod, names in FACADE_READS.get(tool, {}).items() for name in names
-    }
+    listed = {(mod, name.split(".")[0]) for mod, names in FACADE_READS.get(tool, {}).items() for name in names}
     static = {(mod, name) for mod, names in _static_reads(TOOLS / tool).items() for name in names}
     assert static <= listed, f"{tool} reads names missing from FACADE_READS: {sorted(static - listed)}"
 

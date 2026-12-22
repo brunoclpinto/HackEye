@@ -10,6 +10,7 @@ from fastapi import APIRouter, Body, HTTPException, Query
 from lab import collisions, reviews
 from lab.api import rundata, worldmap
 from lab.api.deps import _cid, _coll_call, _collision, _run
+from lab.stages import audit as audit_stage
 
 router = APIRouter()
 
@@ -71,11 +72,22 @@ def patch_collision(run_id: str, cid: str, body: dict[str, Any]) -> dict[str, An
 
 
 @router.delete("/api/runs/{run_id}/collisions/{cid}")
-def delete_collision(run_id: str, cid: str) -> dict[str, Any]:
+def delete_collision(run_id: str, cid: str, with_reviews: bool = Query(False, alias="withReviews")) -> dict[str, Any]:
+    """409 while it runs, or while it has reviews unless ``?withReviews=true``.
+
+    v26.5.8 follow-up: the UI asks first and names the count."""
     run = _run(run_id)
     _cid(run, cid)
-    count = reviews.count_for_collision(run["request"]["recording"], run_id, cid)
+    rec = run["request"]["recording"]
+    count = reviews.count_for_collision(rec, run_id, cid)
+    if count and with_reviews:
+        doc = collisions.read_doc(run_id, cid) or {}
+        if doc.get("status") == "running":
+            raise HTTPException(409, f"{cid} is still running; cancel it first")
+        reviews.delete_for_collision(rec, run_id, cid)
+        count = 0
     _coll_call(collisions.delete, run_id, cid, count)
+    audit_stage.forget(run_id, cid)
     with rundata._hz_lock:
         rundata._hz_cache.pop((run_id, cid), None)
     with worldmap._wm_lock:

@@ -160,7 +160,7 @@ export function wire() {
 
   // overlay layers
   const layer = (id, key) => $(id).addEventListener("change", (e) => { overlay.layers[key] = e.target.checked; overlay.redraw(); });
-  layer("#maskChk", "mask"); layer("#depthChk", "depth"); layer("#regionChk", "region"); layer("#laneChk", "lane");
+  layer("#maskChk", "mask"); layer("#depthChk", "depth"); layer("#lidarChk", "lidar"); layer("#regionChk", "region"); layer("#laneChk", "lane");
   layer("#horizonChk", "horizon"); layer("#hazardChk", "hazards"); layer("#showAllChk", "showAll");
   const shapeSel = $("#shapeSel");
   try { const v = localStorage.getItem("hackeye.lab.shapes"); if (v === "outlines" || v === "boxes") shapeSel.value = v; } catch { /* storage blocked */ }

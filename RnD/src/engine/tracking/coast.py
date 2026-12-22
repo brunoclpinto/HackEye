@@ -34,7 +34,16 @@ class Coast:
     ``minPoints`` over
     ``minSpanSeconds``); a mover without such a measurement is not coasted."""
 
-    def __init__(self, cfg: dict[str, Any]) -> None:
+    def __init__(self, cfg: dict[str, Any], hold: dict[str, Any] | None = None) -> None:
+        """``hold`` (v26.5.3, mobile rigs, from ``roles.nearHold`` / ``roles.sideHold``): ``{"side": seconds | None,
+        "near": seconds | None, "edgeDeg": margin, "edgeFrac": width share, "nearM": margin, "minSpeedMps": v,
+        "maxPersonMps": v, "maxMps": v, "minAgeS": s}``. A mover whose track is older than ``minAgeS`` and whose
+        velocity (trusted world track, else its line fit) is between ``minSpeedMps`` and ``maxPersonMps`` (people) /
+        ``maxMps`` that left the picture at
+        a side edge (its last bearing within ``edgeDeg`` of the view edge, or its box touching a side edge within
+        ``edgeFrac`` of the width) is held ``side`` seconds, one that left at the bottom (clipped, or nearer than the
+        visible ground + ``nearM``) ``near`` seconds, instead of ``seconds``; its items carry ``held`` "side" /
+        "near"."""
         self.on = bool(cfg.get("enabled", False))
         self.seconds = float(cfg.get("seconds", 2.0))
         self.vehicle_seconds = float(cfg.get("vehicleSeconds", self.seconds))
@@ -48,10 +57,39 @@ class Coast:
         self.last: dict[int, tuple[Item, float]] = {}  # track -> (last measured item, its time)
         self.active: dict[int, dict[str, Any]] = {}  # track -> the running coasting episode
         self.episodes: list[dict[str, Any]] = []
+        h = hold or {}
+        self.side_s: float | None = h.get("side")
+        self.near_s: float | None = h.get("near")
+        self.edge_deg = float(h.get("edgeDeg", 5.0))
+        self.near_m = float(h.get("nearM", 0.5))
+        self.edge_frac = float(h.get("edgeFrac", 0.02))
+        self.min_speed = float(h.get("minSpeedMps", 0.3))  # a parked vehicle at the edge is no mover to hold
+        self.max_person_mps = float(h.get("maxPersonMps", 2.5))  # a faster line fit of a person is noise
+        self.max_mps = float(h.get("maxMps", 8.0))
+        self.min_age_s = float(h.get("minAgeS", 1.0))  # the track must have been followed this long (confirmed)
+        self.flag: dict[
+            int, tuple[bool, bool]
+        ] = {}  # track -> (left at a side edge, left at the bottom) at its last sight
 
-    def observe(self, it: Item, t: float, world: PoseLike) -> None:
+    def observe(
+        self,
+        it: Item,
+        t: float,
+        world: PoseLike,
+        view: tuple[float | None, float, float] | None = None,
+    ) -> None:
+        """``view`` (mobile rigs with a hold): (ground visible from m, left edge bearing, right edge bearing)."""
         if not self.on or it.group != "moving" or it.coasting or it.clipped or world.theta is None:
             return
+        if view is not None:
+            gv, lo, hi = view
+            self.flag[it.track_id] = (
+                it.bearing <= lo + self.edge_deg
+                or it.bearing >= hi - self.edge_deg
+                or it.bbox[0] <= self.edge_frac
+                or it.bbox[2] >= 1.0 - self.edge_frac,  # (its box touches a side edge: it is leaving there)
+                gv is not None and it.distance_m <= gv + self.near_m,
+            )
         th = math.radians(world.theta)
         s_, c_ = math.sin(th), math.cos(th)
         h = self.hist.setdefault(it.track_id, [])
@@ -79,6 +117,7 @@ class Coast:
         return vx, vy
 
     def _end(self, tid: int, t: float, why: str) -> None:
+        self.flag.pop(tid, None)
         ep = self.active.pop(tid, None)
         if ep is not None:
             ep["t1"], ep["end"] = round(t, 2), why
@@ -116,6 +155,19 @@ class Coast:
             e = ext(tid) if ext is not None else None
             v = (e["vx"], e["vy"]) if e is not None else self._velocity(tid)
             horizon_s = self.vehicle_seconds if it0.class_name == "vehicle" else self.seconds
+            held = ""
+            fl = self.flag.get(tid)
+            if (
+                fl is not None
+                and v is not None
+                and self.min_speed <= math.hypot(*v) <= (self.max_person_mps if it0.people else self.max_mps)
+                and t_last - tracks[tid].first_t >= self.min_age_s - 1e-9
+                and (it0.people or it0.moving is True)  # (a vehicle of unknown motion is no mover to hold)
+            ):  # (a confirmed track, a believable velocity; the flags exist on a mobile rig only)
+                if self.side_s is not None and fl[0]:
+                    held, horizon_s = "side", max(horizon_s, self.side_s)
+                elif self.near_s is not None and fl[1]:
+                    held, horizon_s = "near", max(horizon_s, self.near_s)
             if v is None or t - t_last > horizon_s + 1e-9 or t - t_last <= 0:
                 if t - t_last > horizon_s + 1e-9:
                     self._end(tid, t, "expired")
@@ -179,7 +231,12 @@ class Coast:
                 map_world=None,
                 image_dl=None,
                 srcsel="track" if e is not None else it0.srcsel,
+                held=held,
             )
+            if held == "side" and it0.from_side and it0.speak:
+                g.speak = (
+                    True  # a mover that came across our path from a side and left the picture there: named from memory
+                )
             if tid not in self.active:
                 self.active[tid] = {
                     "track": tid,
@@ -188,6 +245,7 @@ class Coast:
                     "steps0": round(steps_to(fwd, step_len), 1),
                     "speedMps": round(math.hypot(*v), 2),
                     "moving": it0.moving,
+                    **({"held": held, "bearing0": round(bearing, 1)} if held else {}),
                 }
             tr = tracks[tid]
             tr.last_t, tr.last_distance, tr.last_lateral = t, fwd, right
