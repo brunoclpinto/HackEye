@@ -2762,4 +2762,4 @@ Key numbers: L, hindsight mean |dev| DA2 1.85 m, hkm-depth 1.58 (-0.27 [-0.28, -
   - "Cost (app timings)": per-stage p50 / p90, top 5, an fps sparkline and thermal.
 - **Reviews:** app verdicts carry `source: "app"`; no `source` means lab, so the stored files and the export are unchanged for Lab verdicts. App verdicts don't auto-correct Lab events.
 - **Fix:** `tests/test_tools_imports.py` lists the L1 tools; its resolver now imports `from pkg import submodule` names.
-- **Verification:** `check.sh` green (the full suite had 3 failures before the fix, all in the tool table); E2E after the re-analysis (see the result below).
+- **Verification:** `check.sh` green (the full suite had 3 failures before the fix, all in the tool table). E2E after the re-analysis: 114 / 114 old tests passed. The new tests passed 5 / 5 three times in a row after three test-side fixes: expand the collapsed panel, scroll before clicking the sparkline, wait for the toggle-event message. Total 119 / 119.

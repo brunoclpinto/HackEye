@@ -65,6 +65,7 @@ def test_panels_appear_only_for_a_recording_with_sidecars(page):
     _mock_library(page2)
     page2.goto(page.url)
     page2.wait_for_selector("#secApp:not([hidden])")
+    page2.click("#secApp > summary")  # the panel is a collapsed <details>
     assert page2.locator("#secCost").is_visible() and page2.locator("#appAnalyse").is_visible()
     assert "app live + timings" in page2.inner_text("#recList")
     page2.close()
@@ -77,7 +78,7 @@ def test_only_timings_shows_the_analyse_button_and_the_cost_but_no_compare(page)
     page.wait_for_selector("#secApp:not([hidden])")
     page.click("#secApp > summary")
     assert page.locator("#appAnalyse").is_visible()
-    assert "no live sidecar" in page.inner_text("#appMsg")
+    page.wait_for_function("() => document.querySelector('#appMsg').textContent.includes('no live sidecar')")  # set on the toggle event
     assert page.locator("#secCost").is_visible()
 
 
@@ -95,8 +96,10 @@ def test_cost_table_sparkline_and_thermal(page):
     assert "2.00 fps reached" in page.inner_text("#costSummary") and "80 %" in page.inner_text("#costSummary")
     assert page.locator("#costFps polyline").count() == 1
     assert "0:00 nominal" in page.inner_text("#costThermal") and "0:40 fair" in page.inner_text("#costThermal")
-    box = page.locator("#costFps").bounding_box()
-    page.mouse.click(box["x"] + box["width"] * 0.5, box["y"] + box["height"] / 2)      # the middle of the 60 s span
+    spark = page.locator("#costFps")
+    spark.scroll_into_view_if_needed()
+    box = spark.bounding_box()
+    spark.click(position={"x": box["width"] * 0.5, "y": box["height"] / 2})      # the middle of the 60 s span
     page.wait_for_function("() => Math.abs(document.querySelector('#video').currentTime - 29.5) < 1.5")
     assert not page.errors, page.errors
 
