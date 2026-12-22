@@ -144,7 +144,7 @@ For Claude Code in Xcode. Everything you need is in the repo. Work through the s
 
 ## Golden data (built by the Lab, read-only)
 - **In git:** `common/fixtures/parity/<case>/`, layout in device-parity.md §2.1. Each case has `manifest.json` (window, mode `lidar` / `nolidar`, stage list, skipped attributes), `inputs/*.npy`, `stages/<stage>.jsonl`, `events.json`, `hazards.json`, plus `frames/seg/` and `frames/depth/` for the model front end. See `common/fixtures/parity/README.md`.
-- **Full replay (outside git):** the same layout for 0–450 s. The user copies it to the Mac by SFTP from `/home/megabeast/media/hackeye/parity/` when step X8 needs it; tests read its path from the `HACKEYE_PARITY_FULL` environment variable (skip when unset).
+- **Full replay (outside git):** the same layout for 0–450 s. On the Mac it is in `~/HackEyeExtras/parity/` (the user copies it there); tests read its path from the `HACKEYE_PARITY_FULL` environment variable (set it to `~/HackEyeExtras/parity` in the test plan; skip when unset).
 - **Read `common/fixtures/parity/README.md` first; it is authoritative where it differs from device-parity.md §2.1.** What the 60 MB git cap forced:
   - six cases: windows `t0003-0015`, `t0068-0080` and `t0269-0281` (12 s each), modes `lidar` and `nolidar`;
   - `nolidar` cases reuse the inputs of the `lidar` case of the same window (`inputsFrom` in the manifest);
@@ -157,7 +157,8 @@ For Claude Code in Xcode. Everything you need is in the repo. Work through the s
   - skipped attributes are listed in each manifest.
 - **Finding the fixtures in tests:** simulator / macOS tests read them from the repo through `#filePath` (walk up to the repo root, then `common/fixtures/parity/`). Tests that must run on the device bundle only the files they need as test resources.
 - **Arrays are NPY v1:** write a small Swift NPY reader in step X2 (`HackEyeTests/Parity/NPY.swift`: header parse, `<f8 <f4 <f2 |u1 <i4 <i8`, C order).
-- **Seg reference for the device check:** `/home/megabeast/repos/HackEye-Models/models/ref-seg/*.npz` (SFTP), used in X1.
+- **Seg reference for the device check:** `~/HackEyeExtras/ref-seg/*.npz` on the Mac, used in X1.
+- **Mac extras folder `~/HackEyeExtras/`** (outside the repo, copied by the user): `seg-fp16/` (fp16 seg packages, X1 only), `ref-seg/` (X1), `parity/` (full replay, X8).
 
 ## Steps
 
@@ -165,7 +166,7 @@ For Claude Code in Xcode. Everything you need is in the repo. Work through the s
 Run the prompt in the section "A1: prompt for Claude Code in Xcode" above. Commit: `HKA26.2 A1: device build fixes`.
 
 ### X1: model timing on the A14 (the seg gate)
-- **Models:** `Apple/Models/Workflows/Live/Resources/`: `Seg-Yolo26m-sem-HackEye26.1-48-1280x736-int8`, `…-736x1280-int8`, `Depth-HKM26.1.6-fastvit-640x352-int8`. The fp16 seg packages are in HackEye-Models `models/`, copied to Documents for the benchmark only, like the existing `DepthCandidates` flow in `HackEyeBenchmarks.swift`.
+- **Models:** `Apple/Models/Workflows/Live/Resources/`: `Seg-Yolo26m-sem-HackEye26.1-48-1280x736-int8`, `…-736x1280-int8`, `Depth-HKM26.1.6-fastvit-640x352-int8`. The fp16 seg packages are in `~/HackEyeExtras/seg-fp16/` on the Mac, copied to the app's Documents for the benchmark only, like the existing `DepthCandidates` flow in `HackEyeBenchmarks.swift`.
 - **Benchmark:** add `testLiveModelTimings` to `HackEyeBenchmarks`. For each package and orientation, use `.cpuAndNeuralEngine` and `.all`: 10 warm-up runs then 50 timed runs (median, p90), compile time, first-prediction time, and the compute plan (`MLComputePlan`: ops off the ANE). Also time seg + depth back to back in one frame, which is the real per-frame model cost.
 - **HKM portrait:** check that the HKM package accepts 352x640 (enumerated shapes). If it doesn't, write it in the log.
 - **Numeric check:** run the seg packages on the reference npz canvases (`ref-seg`). Upsample the logits 8x bilinear (`align_corners=False`), take the argmax, blank the padding, and report agreement with the npz `grid` on valid pixels.
