@@ -103,12 +103,12 @@ Both sidecars are JSON Lines, append-only and flushed per line, like the telemet
 
 ```json
 {"type": "header", "spec": "hackeye-live/1", "name": "...", "configSha256": "...", "labVersion": "v26.5.22"}
-{"type": "speech", "t": 123460.10, "frameT": 123460.03, "role": "...", "text": "...", "trackId": 12, "urgency": 2,
+{"type": "speech", "t": 123460.10, "frameT": 123460.03, "role": "...", "text": "...", "trackId": 12, "urgency": "danger",
  "clock": 12, "clockText": "...", "pan": 0.0, "spokenT": 123460.31}
 {"type": "tone", "t": 123461.00, "frameT": 123460.97, "kind": "collision-center", "frequencyHz": 880, "durationSeconds": 0.08,
  "gain": 1.0, "chirp": null, "pan": 0.0, "playedT": 123461.01}
 {"type": "beeps", "t": 123461.00, "tEnd": 123463.5, "kind": "...", "label": "...", "clock": 12, "minSteps": 2.1,
- "urgency": 3, "text": "..."}
+ "urgency": "danger", "text": "..."}
 {"type": "end", "t": 124050.3, "speech": 41, "tones": 380, "beeps": 22}
 ```
 

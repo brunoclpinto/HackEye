@@ -20,7 +20,7 @@ import Foundation
 /// Every piece of mutable state lives on one private serial queue: `consume` and the sensor callbacks only
 /// enqueue work, so the camera is never blocked. A finished part's video is finished in a Task (it is async)
 /// while new frames already go to the next part; `stop()` awaits all of those.
-public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sendable {
+public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingSink, @unchecked Sendable {
   public let id = "CaptureFeed"
 
   private let settings: CaptureSettings
@@ -50,9 +50,23 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
     let telemetry: TelemetryWriter
     let lidar: LidarFileWriter?
     var counters: Counters
+    /// Sidecars of the live workflow (`LiveRecordingSink`); nil until `beginLive`. One pair per part.
+    var timings: TimingsWriter?
+    var live: LiveEventsWriter?
+    /// The last frames written to the `.mov` (host time and telemetry index), to give sidecar lines their `src`.
+    var recentFrames: [(t: Double, i: Int)] = []
     var lidarHeaderWritten = false
     var lidarFailed = false
     var headerWritten = false
+
+    func noteFrame(t: Double, index: Int) {
+      recentFrames.append((t, index))
+      if recentFrames.count > 512 { recentFrames.removeFirst(256) }
+    }
+
+    func index(forFrameT t: Double) -> Int? {
+      recentFrames.last(where: { $0.t == t })?.i
+    }
 
     init(
       name: String, folder: URL, orientation: VideoOrientation?, rotationDeg: Int,
@@ -80,6 +94,11 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
   private var motionInfo: (mode: MotionRecorder.Mode, referenceFrame: String, rateHz: Double)?
   private var startHostT = 0.0
   private var startUTC = ""
+  /// Set by `beginLive`: from then on every part gets a timings and a live sidecar.
+  private var liveInfo: LiveSidecarInfo?
+  /// ARKit mode: the planes known now (not removed), so a new part can start with them.
+  private var planeState: [String: TelemetryPlane] = [:]
+  private var lastFrameHostT = 0.0
 
   private var part: Part?
   private var partCount = 0
@@ -243,6 +262,9 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
         emit(
           TelemetryEvent(t: hostTime, kind: .orientationChanged, value: orientation.rawValue), kind: .other
         )
+      case .plane(let plane):
+        planeState[plane.id] = plane.event == .remove ? nil : plane
+        emit(plane, kind: .other)
     }
   }
 
@@ -252,6 +274,7 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
 
   private func handle(_ frame: CameraFrame) {
     guard let camera, part != nil else { return }
+    lastFrameHostT = frame.hostTime
     let frameStart = DispatchTime.now().uptimeNanoseconds
     switchPartIfReady(for: frame.deviceOrientation, camera: camera)
     guard let part else { return }
@@ -284,6 +307,12 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
             lensPos: frame.lensPosition.map(Double.init), K: k
           )
         )
+        part.noteFrame(t: frame.hostTime, index: index)
+        if let pose = frame.arkit {
+          part.telemetry.append(
+            TelemetryARPose(t: frame.hostTime, T: pose.T, tracking: pose.tracking, reason: pose.reason)
+          )
+        }
       case .dropped(let reason):
         part.counters.drops += 1
         part.telemetry.append(TelemetryDrop(t: frame.hostTime, reason: reason))
@@ -296,7 +325,8 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
     }
 
     if !part.headerWritten, part.counters.frames > 0,
-      !camera.hasDepth || lensCalibration != nil || part.counters.frames >= Self.headerFrameLimit
+      !camera.hasDepth || lensCalibration != nil || camera.arkit != nil
+        || part.counters.frames >= Self.headerFrameLimit
     {
       writeHeader(part)
     }
@@ -319,18 +349,26 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
     }
     if !lensCalibrationChecked {
       lensCalibrationChecked = true
-      if let data = depth.depthData.cameraCalibrationData {
+      if let data = depth.depthData?.cameraCalibrationData {
         lensCalibration = LensCalibration(data)
       }
     }
     // The first depth frame of a part is always written (it carries the file header); then every Nth.
     guard !part.lidarHeaderWritten || (part.counters.depthSeen - 1) % Self.depthStride == 0 else { return }
     let orientation = part.orientation ?? .landscapeLeft
-    guard
-      let record = DepthMapRotation.uprightRecord(
-        from: depth.depthData, t: depth.hostTime, videoT: videoTime, orientation: orientation
+    let rotated: LidarRecord?
+    if let data = depth.depthData {
+      rotated = DepthMapRotation.uprightRecord(
+        from: data, t: depth.hostTime, videoT: videoTime, orientation: orientation
       )
-    else { return }
+    } else if let map = depth.arkit {
+      rotated = DepthMapRotation.uprightRecord(
+        arkit: map, t: depth.hostTime, videoT: videoTime, orientation: orientation
+      )
+    } else {
+      rotated = nil
+    }
+    guard let record = rotated else { return }
     do {
       if !part.lidarHeaderWritten {
         var calibration: LidarFileHeader.Calibration?
@@ -342,12 +380,23 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
             extrinsicToVideo: lens.extrinsicMatrix
           )
         }
-        try lidar.writeHeader(
-          LidarFileHeader(
-            name: part.name, depthW: record.w, depthH: record.h, orientation: orientation,
-            rotationAppliedDeg: part.rotationDeg, calibration: calibration
+        var sensor: String?
+        if calibration == nil, let map = depth.arkit {
+          // ARKit: the colour image's intrinsics and size are the reference of the scaled depth intrinsics.
+          calibration = LidarFileHeader.Calibration(
+            intrinsicMatrix: [
+              [Double(map.fx), 0, Double(map.cx)], [0, Double(map.fy), Double(map.cy)], [0, 0, 1],
+            ],
+            referenceW: Double(map.imageW), referenceH: Double(map.imageH)
           )
+        }
+        if depth.arkit != nil { sensor = "arkit" }
+        var fileHeader = LidarFileHeader(
+          name: part.name, depthW: record.w, depthH: record.h, orientation: orientation,
+          rotationAppliedDeg: part.rotationDeg, calibration: calibration
         )
+        fileHeader.sensor = sensor
+        try lidar.writeHeader(fileHeader)
         part.lidarHeaderWritten = true
       }
       try lidar.append(record)
@@ -370,7 +419,86 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
     partCount += 1
     new.number = partCount
     if sessionName == nil { sessionName = new.name }
+    let previous = part?.name
     part = new
+    if let liveInfo { openSidecars(new, info: liveInfo, previous: previous) }
+    // ARKit: the planes still known at the turn start the new part, so each part stands alone.
+    for plane in planeState.values.sorted(by: { $0.id < $1.id }) {
+      var snapshot = plane
+      snapshot.event = .update
+      snapshot.t = lastFrameHostT
+      new.telemetry.append(snapshot)
+    }
+  }
+
+  // MARK: - Sidecars (on `queue`)
+
+  /// Creates `<name>.timings.jsonl` and `<name>.live.jsonl` for `part` and writes their headers. A file that
+  /// cannot be created is skipped (the recording goes on).
+  private func openSidecars(_ part: Part, info: LiveSidecarInfo, previous: String?) {
+    let segment = SidecarSegment(session: sessionName ?? part.name, part: part.number, previous: previous)
+    let version = ProcessInfo.processInfo.operatingSystemVersion
+    do {
+      let timings = try TimingsWriter(url: part.folder.appendingPathComponent("\(part.name).timings.jsonl"))
+      timings.writeHeader(
+        TimingsHeader(
+          name: part.name, device: DeviceInfo.modelIdentifier,
+          os: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
+          configSha256: info.configSha256, labVersion: info.labVersion, models: info.models,
+          scheduler: info.scheduler, stages: info.stages, every: info.motionEvery, segment: segment
+        )
+      )
+      part.timings = timings
+    } catch {
+      print("[CaptureFeed] cannot create the timings sidecar: \(error)")
+    }
+    do {
+      let live = try LiveEventsWriter(url: part.folder.appendingPathComponent("\(part.name).live.jsonl"))
+      live.writeHeader(
+        LiveHeader(
+          name: part.name, configSha256: info.configSha256, labVersion: info.labVersion, segment: segment
+        )
+      )
+      part.live = live
+    } catch {
+      print("[CaptureFeed] cannot create the live sidecar: \(error)")
+    }
+  }
+
+  // MARK: - LiveRecordingSink
+
+  public func beginLive(info: LiveSidecarInfo) {
+    queue.async {
+      guard self.started, !self.stopping else { return }
+      self.liveInfo = info
+      if let part = self.part, part.timings == nil, part.live == nil {
+        self.openSidecars(part, info: info, previous: part.number > 1 ? self.previousName : nil)
+      }
+    }
+  }
+
+  public func timings(frame: TimingsFrame) {
+    queue.async {
+      guard let part = self.part, let writer = part.timings else { return }
+      var line = frame
+      if let index = part.index(forFrameT: frame.frameT) { line.src = index }
+      writer.append(line)
+    }
+  }
+
+  public func timings(motion: TimingsMotion) {
+    queue.async {
+      guard let part = self.part, let writer = part.timings else { return }
+      var line = motion
+      if let index = part.index(forFrameT: motion.frameT) { line.src = index }
+      writer.append(line)
+    }
+  }
+
+  public func live(event: LiveEvent) {
+    queue.async {
+      self.part?.live?.append(event)
+    }
   }
 
   /// Switches to the prepared part when the frame is in its orientation; otherwise starts, keeps or cancels
@@ -486,6 +614,9 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
       )
     )
     part.lidar?.finish()
+    let endT = HostClock.now()
+    part.timings?.finish(t: endT, sourceFrames: c.frames)
+    part.live?.finish(t: endT)
     if c.frames == 0 {
       try? FileManager.default.removeItem(at: part.folder)
       print("[CaptureFeed] no frames, removed \(part.name)")
@@ -543,8 +674,16 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, @unchecked Sen
         ),
         motion: .init(rateHz: motionInfo.rateHz, referenceFrame: motionInfo.referenceFrame),
         location: .init(),
-        lidar: .init(enabled: camera.hasDepth, file: camera.hasDepth ? "\(name).lidar.bin" : nil),
-        segment: .init(session: sessionName ?? name, part: part.number, previous: part.number > 1 ? previousName : nil)
+        lidar: camera.arkit == nil
+          ? TelemetryHeader.Lidar(enabled: camera.hasDepth, file: camera.hasDepth ? "\(name).lidar.bin" : nil)
+          : nil,
+        segment: .init(session: sessionName ?? name, part: part.number, previous: part.number > 1 ? previousName : nil),
+        depth: camera.arkit == nil
+          ? nil
+          : TelemetryHeader.Depth(
+            enabled: camera.hasDepth, sensor: "arkit", file: camera.hasDepth ? "\(name).lidar.bin" : nil
+          ),
+        arkit: camera.arkit
       )
     )
   }

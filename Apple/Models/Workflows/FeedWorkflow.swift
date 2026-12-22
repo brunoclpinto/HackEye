@@ -69,14 +69,24 @@ public nonisolated enum VideoOrientation: String, Codable, Sendable {
 
 // MARK: - Frames and events
 
-/// One synchronised LiDAR depth map, as delivered: sensor orientation, unfiltered, `DepthFloat16` metres.
+/// One synchronised LiDAR depth map. Exactly one of `depthData` (AVFoundation: sensor orientation, unfiltered,
+/// `DepthFloat16` metres) and `arkit` (ARKit `sceneDepth`: Float32 metres + confidence) is set.
 public nonisolated struct DepthFrame: @unchecked Sendable {
-  public let depthData: AVDepthData
+  public let depthData: AVDepthData?
+  /// ARKit `sceneDepth` (HKA26.2), in the sensor's native orientation like the video.
+  public let arkit: ARKitDepthMap?
   /// Host time of the depth map.
   public let hostTime: Double
 
   public init(depthData: AVDepthData, hostTime: Double) {
     self.depthData = depthData
+    self.arkit = nil
+    self.hostTime = hostTime
+  }
+
+  public init(arkit: ARKitDepthMap, hostTime: Double) {
+    self.depthData = nil
+    self.arkit = arkit
     self.hostTime = hostTime
   }
 }
@@ -96,16 +106,20 @@ public nonisolated struct CameraFrame: @unchecked Sendable {
   /// native orientation (rotation angle 0); a workflow that wants upright pixels rotates them to this orientation.
   /// A recording starts a new part when it changes (plan v26.1.1, changes 1 and 2). Nil for Meta.
   public let deviceOrientation: VideoOrientation?
+  /// ARKit mode only (HKA26.2): the camera pose and tracking state of this frame. For ARKit the sample buffer
+  /// wraps `ARFrame.capturedImage` (see `ARKitSampleBuffer`), so the writers see an ordinary frame.
+  public let arkit: ARKitFrameInfo?
 
   public init(
     sampleBuffer: CMSampleBuffer, hostTime: Double, depth: DepthFrame? = nil, lensPosition: Float? = nil,
-    deviceOrientation: VideoOrientation? = nil
+    deviceOrientation: VideoOrientation? = nil, arkit: ARKitFrameInfo? = nil
   ) {
     self.sampleBuffer = sampleBuffer
     self.hostTime = hostTime
     self.depth = depth
     self.lensPosition = lensPosition
     self.deviceOrientation = deviceOrientation
+    self.arkit = arkit
   }
 }
 
@@ -118,6 +132,8 @@ public nonisolated enum CameraEvent: @unchecked Sendable {
   case interruption(hostTime: Double, began: Bool, reason: String)
   /// The device turned. Frames follow it; their own `orientation` says when the pixels changed.
   case orientationChanged(hostTime: Double, orientation: VideoOrientation)
+  /// ARKit mode only: a horizontal plane anchor was added, updated (throttled to 2 Hz per anchor) or removed.
+  case plane(TelemetryPlane)
 }
 
 // MARK: - Capture description
@@ -156,13 +172,16 @@ public nonisolated struct CameraCaptureInfo: Sendable {
   public var rotationAppliedDeg: Int
   /// LiDAR depth is delivered with the frames.
   public var hasDepth: Bool
+  /// Set when the frames come from an ARKit session (HKA26.2): the header gets `depth.sensor = "arkit"` and
+  /// an `arkit` block.
+  public var arkit: ARKitCaptureInfo?
 
   public init(
     source: Source, deviceType: String, position: String, uniqueID: String,
     formatW: Int, formatH: Int, fieldOfViewDeg: Double?, geometricDistortionCorrection: Bool?,
     stabilization: String, zoom: Double?, hdr: Bool?, colorSpace: String?,
     intrinsicsDelivery: Bool, fps: Double, orientation: VideoOrientation?,
-    rotationAppliedDeg: Int, hasDepth: Bool
+    rotationAppliedDeg: Int, hasDepth: Bool, arkit: ARKitCaptureInfo? = nil
   ) {
     self.source = source
     self.deviceType = deviceType
@@ -181,6 +200,7 @@ public nonisolated struct CameraCaptureInfo: Sendable {
     self.orientation = orientation
     self.rotationAppliedDeg = rotationAppliedDeg
     self.hasDepth = hasDepth
+    self.arkit = arkit
   }
 }
 

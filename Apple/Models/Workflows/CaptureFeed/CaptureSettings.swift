@@ -32,21 +32,27 @@ public nonisolated struct CaptureSettings: Sendable {
     public static let side = "captureFeed.side"
     /// Metres; 0 means not set.
     public static let userHeightM = "captureFeed.userHeightM"
+    /// ARKit recording mode (HKA26.2): an ARSession replaces the AVCapture session. Default off.
+    public static let arkit = "captureFeed.arkit"
   }
 
   public var enabled: Bool
   public var location: MountLocation
   public var side: MountSide
   public var userHeightM: Double?
+  /// Record through ARKit (world tracking, sceneDepth, planes) instead of the AVCapture session. Only used
+  /// while `enabled` is on.
+  public var arkit = false
 
-  /// Reads the saved settings (defaults: off, chest, center, no height).
+  /// Reads the saved settings (defaults: off, chest, center, no height, ARKit off).
   public static func current(_ defaults: UserDefaults = .standard) -> CaptureSettings {
     let height = defaults.double(forKey: Key.userHeightM)
     return CaptureSettings(
       enabled: defaults.bool(forKey: Key.enabled),
       location: MountLocation(rawValue: defaults.string(forKey: Key.location) ?? "") ?? .chest,
       side: MountSide(rawValue: defaults.string(forKey: Key.side) ?? "") ?? .center,
-      userHeightM: height > 0 ? height : nil
+      userHeightM: height > 0 ? height : nil,
+      arkit: defaults.bool(forKey: Key.arkit)
     )
   }
 }

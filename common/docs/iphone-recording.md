@@ -9,13 +9,15 @@ The user asked for it on 2026-11-29: "prepare an md file for xcode claude-agent 
 
 **Owners:** the iOS side implements the recording described here. The Lab side (Linux machine, `RnD/`) writes the importer, a lens profile for iPhone cameras and the checks. Questions or changes: write them in `Apple/memory/` and tell the user. The user relays them, or the two sessions talk through Remote Control when connected.
 
-## 1. One recording = up to three files
+## 1. One recording = up to five files
 
 | File | Required | What |
 |---|---|---|
 | `<name>.mov` | yes | The video (section 2). |
 | `<name>.telemetry.jsonl` | yes | Header + per-frame data + IMU + GPS + events (section 4). |
-| `<name>.lidar.bin` | **optional** | LiDAR depth frames (section 5). A setting in the app turns it on or off; the Lab works with or without it. |
+| `<name>.lidar.bin` | **optional** | LiDAR depth frames (section 5). A setting in the app turns it on or off; the Lab works with or without it. With ARKit on (section 5) it holds ARKit `sceneDepth`. |
+| `<name>.timings.jsonl` | **optional** (HKA26.2) | Step costs of the live workflow while recording (section 10). |
+| `<name>.live.jsonl` | **optional** (HKA26.2) | Speech and beeps of the live workflow while recording (section 10). |
 
 - **Name:** `<Location>-<side>-iphone-<NNNN>`, for example `Chest-center-iphone-0001`.
   - `Location` is one of `Chest` / `Head` / `Hand`, and `side` is one of `left` / `center` / `right`, as in the Lab's GoPro clips (`Chest-center-0004`).
@@ -145,7 +147,18 @@ A file without `end` is still read, and the Lab treats it as cut off at the last
   - `depthDataFormat`: `kCVPixelFormatType_DepthFloat16` (**depth in metres, not disparity**);
   - `isFilteringEnabled = false` (filtering fills holes with invented values: the Lab wants only measured pixels, with their confidence).
 - **Rate:** every 2nd or 3rd video frame (10–15 Hz) is enough; the Lab works at 6 fps.
-- **Not ARKit:** ARKit (`sceneDepth`) takes over the camera and its frame format. Use it only if `builtInLiDARDepthCamera` cannot give a usable video format, and say so in the header.
+- **ARKit mode (HKA26.2, optional):** with the app's `ARKit` switch on (`captureFeed.arkit`, shown only while Capture feed is on, Wide camera only), an `ARSession` replaces the AVCapture session. The default is off and then nothing in this document changes. Contract: `common/docs/device-parity.md` section 5.
+  - **Session:** `ARWorldTrackingConfiguration`, `worldAlignment = .gravity`, `planeDetection = [.horizontal]`, `frameSemantics = .sceneDepth` when the phone supports it (LiDAR). The video format is ARKit's default; if the default runs at 60 fps it is replaced by its 30 fps variant of the same size (the spec's 30 fps), and the default is then written as `arkit.defaultFormat`. CoreMotion, GPS and the thermal events keep running as before.
+  - **Frames:** `ARFrame.capturedImage` (YUV 420f, sensor-landscape like the AVCapture frames) goes through the same writer, rotation and part logic; `K` is `ARFrame.camera.intrinsics`, rotated to the written pixels as usual; `exposureS` comes from `ARCamera.exposureDuration` (no `iso`, no `lensPos`).
+  - **Clock:** `ARFrame.timestamp` is on the `ProcessInfo.systemUptime` base (`mach_absolute_time`, no sleep), the same base as `CMClockGetHostTimeClock()`, so it is used as host time as it is. The app measures `HostClock.now() - systemUptime` once at the start: under 50 ms it is ignored, otherwise it is added to every ARKit time and written as `arkit.clockOffsetS`. `clocks.videoPts` is still checked against the host clock on the device.
+  - **Header:** `depth: {"enabled": true, "sensor": "arkit", "file": "<name>.lidar.bin"}` replaces `lidar` (`enabled` is false and `file` absent on a phone without LiDAR; the sensor stays `arkit`), and `arkit: {"format": [w, h, fps], "worldAlignment": "gravity", "sceneDepth": true, "planeDetection": "horizontal"}` is added (plus `clockOffsetS` and `defaultFormat` when they apply). `camera.deviceType` stays `builtInWideAngleCamera`; `fieldOfViewDeg`, `lensCalibration`, `stabilization` (`unknown`) are not known from ARKit.
+  - **Depth file:** the same `HELIDAR1` container, file header `sensor: "arkit"`. `sceneDepth.depthMap` (Float32 m, usually 256x192) is stored as Float16, with its **confidence map** (`hasConfidence = 1`, 0 low / 1 medium / 2 high) and the intrinsics of the colour image scaled to the depth size; both are rotated upright like the video. `calibration.intrinsicMatrix` is the colour image's, with `referenceW` / `referenceH` its size. Every 2nd frame is written, as with AVCapture.
+  - **`arpose`** (one line per video frame, written after its `frame` line):
+    `{"type": "arpose", "t": 123456.80, "T": [16 floats, column-major camera-to-world, gravity-aligned world], "tracking": "normal|limited|notAvailable", "reason": "initializing|excessiveMotion|insufficientFeatures|relocalizing|null"}`. `reason` is `null` unless `tracking` is `limited`.
+  - **`plane`** (anchor add, update throttled to 2 Hz per anchor, remove):
+    `{"type": "plane", "t": 123456.80, "id": "<uuid>", "event": "add|update|remove", "center": [x, y, z], "extent": [x, z], "T": [16 floats], "alignment": "horizontal", "classification": "floor|wall|ceiling|table|seat|door|window|none"}`. `center` is in the anchor's own coordinates, `T` is anchor-to-world. A `remove` repeats the last known values. **Parts:** a new part (orientation change) starts with an `update` line for every plane still known, so each part stands alone.
+  - **The pose is recorded, not used:** the live workflow does not use it (the Lab default has `ego.poseSource = "legacy"`).
+  - **Without ARKit support** on the phone, or on the Ultra Wide / Telephoto entries, the switch has no effect and the normal AVCapture path runs.
 - **Check on the device:** list which `activeFormat`s of `builtInLiDARDepthCamera` support depth (`supportedDepthDataFormats` not empty), with their video size and fps. Pick the largest that gives 30 fps video. If that forces 4:3 or a lower resolution, that is fine; write it in `camera.formatW/H`.
   - The list goes into `Apple/memory/` once. The Lab side wants to see it.
 
@@ -200,7 +213,7 @@ then one record per depth frame:
 
 ## 8. Constraints that still apply
 
-- **Recording only.** Do not run Core ML models during a recording walk: it heats the phone and costs frames (decision in `Apple/memory/a14_student_benchmark.md`). The real-frame sanity check of the student runs later, on frames from these recordings.
+- **Recording only, with one exception (HKA26.2).** Do not run Core ML models during a recording walk: it heats the phone and costs frames (decision in `Apple/memory/a14_student_benchmark.md`). The real-frame sanity check of the student runs later, on frames from these recordings. **Exception:** the live workflow (`common/docs/device-parity.md`) may run its Core ML models while recording; that is its purpose, and its cost is what the timings sidecar (section 10) measures. Recordings made with it running carry `.timings.jsonl` and `.live.jsonl`.
 - Do not change the existing detection / speech behaviour of the app for this. Recording is a separate mode or a DevDebug option.
 - `DebugFrameSaver` (HEIC per frame) is not needed for Lab recordings; the video replaces it. Keep it for its current debug use.
 
@@ -230,9 +243,18 @@ Spec v2 makes the recording format platform-neutral so an Android app can write 
 
 **Open until a real Android recording exists:** the Android axis map and sign tests are synthetic; the camera-clock sync, the `K` transform and the depth sources are untested on a device (section 11 of the Android spec lists the checks).
 
+## 10. Sidecars (optional, HKA26.2)
+
+Two more files can sit next to the `.mov`, written while recording by the live workflow (the on-device run of the Lab default). Both are JSON Lines, append-only and flushed per line (crash safe), with the same host-time `t` as the telemetry. Older recordings have none; the Lab reads a recording with or without them. The exact schema is `common/docs/device-parity.md` section 4:
+- **`<name>.timings.jsonl`** (`hackeye-timings/1`): a `header` (device, OS, config sha256, Lab version, models and compute units, scheduler, stage names), one `frame` line per processed frame (`frameT`, `i`, `src`, `droppedSince`, `queueMs`, per-stage `stages` in ms, `totalMs`, `thermal`), `motion` lines for the per-source-frame motion step, and an `end` line with `frames`, `sourceFrames`, `dropped`, `fps`, and `stagesP50` / `stagesP90` / `totalP50` / `totalP90`. Percentiles are linear interpolation (numpy default); `fps` is `(frames - 1)` over the time between the first and last processed frame.
+- **`<name>.live.jsonl`** (`hackeye-live/1`): a `header`, then the live run's `speech`, `tone` and `beeps` lines (the Lab's `events.json` items plus `frameT`, `spokenT` / `playedT`, `skipped` / `skipReason`), and an `end` line with the counts. `tone.chirp` is written as `null` when absent. `urgency` is the Lab's string (`none`, `danger`, `final`).
+- **Parts:** one pair per part, in the part's folder, named like the part (`<part name>.timings.jsonl`), so each part is a self-contained recording. Both headers carry `segment` (`session`, `part`, `previous`) like the telemetry's. A line goes to the part that is current when it is written; `src` is the telemetry `frame.i` of that part's `.mov` (found by the frame's `frameT`). The `end` line of a part counts only that part's lines (`sourceFrames` = the part's frame count).
+- **Written only when the live workflow runs.** Recording alone writes neither file.
+
 ## Changes
 - v1 (2026-11-29): first version.
 - v2 (2026-12-06): section 9, the platform-neutral spec v2 (Android). The iPhone v1 format is unchanged.
+- 2026-12-22 (HKA26.2 A1): the optional ARKit mode (section 5: `depth.sensor = "arkit"`, `arkit` header block, `arpose` and `plane` lines, ARKit `sceneDepth` with confidence in the `HELIDAR1` file), the optional sidecars `.timings.jsonl` and `.live.jsonl` (section 10) and the live-workflow exception in section 8. With ARKit off nothing changes.
 
 ## Future idea (parked 2026-12-20, not to implement yet)
 Record several **back** cameras at once (wide + ultra-wide, maybe telephoto) with `AVCaptureMultiCamSession`. The aim is more field-of-view variety for the depth model: the wide camera's LiDAR labels can be reprojected into the ultra-wide with the factory extrinsics. The front camera is **not** considered (user decision).

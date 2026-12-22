@@ -85,3 +85,29 @@ The port follows the Python stage order (`RnD/src/engine/pipeline/stages.py` `ST
 
 ## Delivery
 Commit per phase on `HKA26.2`, push, and send one mail per finished phase (paths, not attachments; device steps as Xcode prompts). Each phase starts as soon as the previous one ends (autonomous phases).
+
+## A1: prompt for Claude Code in Xcode
+
+Status: prompt ready 2026-12-22. The A1 Swift (ARKit recording mode, timings / live sidecars, tests) was written on Linux without a compiler; this is its first build. Design notes and the spots most likely to need a fix: `Apple/docs/DECISIONS.md`, entry "HKA26.2 A1".
+
+```
+In HackEye, pull branch HKA26.2 (git pull). Phase A1 of Apple/docs/plans/HKA26.2.md was written without a compiler. Read the entry "HKA26.2 A1" in Apple/docs/DECISIONS.md and the sections 4 and 5 of common/docs/device-parity.md first.
+
+1. Build the HackEye app for the iPhone 12 Pro Max with no new warnings. Fix every compile error you meet, keeping the design (do not redesign), and write down each one (file, error, fix) for the reply. Likely spots: ARPlaneAnchor.classification case names (ARKitCapture.classificationName), the CMSetAttachment mode constants (ARKitSampleBuffer), implicit `.init` members for the optional `lidar` / `depth` arguments of TelemetryHeader, default-actor isolation (everything new must be `nonisolated` like its neighbours).
+2. Run the HackEyeTests on a simulator (iPhone 17, iOS 26): the existing 52 tests plus the new ones in ARKitRecordTests.swift and SidecarTests.swift (JSON keys of arpose / plane / header arkit and depth blocks / timings / live lines, p50 / p90 summary, ARKit depth record, sample buffer wrapper, arkit setting default). All must pass; fix the code, not the expectations, unless the expectation contradicts common/docs/device-parity.md.
+3. On the iPhone 12 Pro Max, two recordings of 30 s each with Capture feed on, chest-height, walking or turning slowly:
+   a. ARKit switch off. Portrait for 15 s, then landscape for 15 s.
+   b. ARKit switch on. Portrait for 15 s, then landscape for 15 s.
+   The ARKit switch is under the Capture feed switch on the main menu, Wide camera only.
+4. Copy the recording folders off the device (devicectl) and check, per part (a recording turns into one linked part per orientation):
+   - List the files of each part and the line count per type of the .telemetry.jsonl (header, frame, imu, gps, event, drop, arpose, plane, end).
+   - ARKit off: the files and the header must be as before (lidar block, no depth / arkit block, no arpose / plane lines); a quick diff of the key sets against a v26.1.1 recording is enough.
+   - ARKit on: header has depth {enabled, sensor "arkit", file} and the arkit block (format, worldAlignment, sceneDepth, planeDetection; report the format and whether defaultFormat / clockOffsetS are present); clocks.videoPts is "host"; frame lines = .mov frames; arpose lines = frame lines (about 30 Hz: report the mean rate from the t values); plane lines are present (adds, updates at most 2 Hz per id, report the count and the classifications); the first lines of the second part are `update` plane lines.
+   - The lidar.bin parses (HELIDAR1 header JSON with sensor "arkit", then DFRM records: report depthW x depthH, record count, hasConfidence, the share of confidence 2 / 1 / 0 in one frame); spot-check one depth frame against the video frame at the same t.
+   - Report the real ARKit default video format and fps, and the difference between the first arpose t and HostClock-based frame t (the ARKit time must be on the host clock).
+   - No timings / live files are written yet (nothing calls the sink).
+5. If you changed code: commit "HKA26.2 A1: device build fixes" and push to HKA26.2. Do not commit recordings.
+6. Reply with: the compile errors and fixes, the test result (n / n), the file list and line counts per part, the arpose rate, the ARKit format, the depth file facts, any frame drops (drop lines, longest gap between frame t values), thermal state at the end, and anything that behaves unexpectedly (for example heat, dropped frames, planes never arriving, a wrong orientation).
+```
+
+Reviewer note (Opus, A1): during the ARKit-on test, watch the console for "ARSession is retaining N ARFrames" or capture stalls. The writers hold `capturedImage` buffers from ARKit's pool; if the pool starves, copy the buffer (or drop when the writer queue is busy) and report it.

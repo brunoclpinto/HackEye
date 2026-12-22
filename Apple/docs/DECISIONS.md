@@ -65,3 +65,29 @@ One entry per version: what prompted it, the decisions made with the user, the i
 - Meta: compressed buffers written with DTS = PTS (assumes no B-frames); `uniqueID` from the SDK's device selector.
 - No per-pixel LiDAR confidence from AVFoundation (`hasConfidence = 0`).
 - The app going to the background ends the recording (iPhone cameras can't run there; no background location).
+
+## HKA26.2 A1 — ARKit recording mode and recording sidecars (written on Linux, not built yet)
+**Prompt.** The user wants the Lab default workflow on the phone (audio only), an ARKit on/off switch shown only while recording is on, a JSON with the workflow's per-step timings, and a JSON with the live speech and beeps (plan `plans/HKA26.2.md`, contract `common/docs/device-parity.md` sections 4 and 5). Phase A1 is the recording side only. The user approved writing Swift on the Linux machine for this milestone (no Xcode here: nothing was compiled, the first build is the Xcode prompt at the end of the plan).
+
+**What.**
+- **Switch:** `captureFeed.arkit` (`CaptureSettings.arkit`, default off) with a VoiceOver-labelled toggle in `Main.view.swift`, visible only while Capture feed is on.
+- **Backend:** `Models/Workflows/ARKit/ARKitCapture` (an `ARSession` with world tracking, `.gravity`, horizontal planes, `sceneDepth` when supported). `CameraIphone.connect` takes this path instead of building the AVCapture session when Capture feed and ARKit are on, for the Wide camera only; its `start` / `stop` / `disconnect` / `captureInfo` branch on it. Off = the old code path, untouched.
+- **Frames:** `ARFrame.capturedImage` is wrapped in a `CMSampleBuffer` (`ARKitSampleBuffer`: host-time PTS, the camera-intrinsic attachment, the EXIF exposure time), so `CameraFrame.sampleBuffer`, `VideoFileWriter`, the rotation and the part logic work unchanged. `CameraFrame` only gained an optional `arkit` (pose, tracking); `DepthFrame` now holds either `AVDepthData` or an `ARKitDepthMap`; `CameraEvent` gained `.plane`; `CameraCaptureInfo` gained `arkit`.
+- **Depth:** `DepthMapRotation.uprightRecord(arkit:)` makes the `HELIDAR1` record: Float32 to Float16, depth and the new per-pixel confidence rotated upright, the colour intrinsics scaled to the depth size. The file header gets `sensor: "arkit"` and the colour intrinsics as calibration.
+- **Telemetry:** `arpose` after every frame line, `plane` lines (adds, updates throttled to 2 Hz per anchor, removes), header `depth: {enabled, sensor: "arkit", file}` instead of `lidar`, and the `arkit` block.
+- **Sidecars (infrastructure):** `Models/Workflows/Live/Sidecars/`: `TimingsWriter`, `LiveEventsWriter`, their Codable records, `JSONLineFile` (one write per line) and the `LiveRecordingSink` protocol (`beginLive(info:)`, `timings(frame:)`, `timings(motion:)`, `live(event:)`) that `CaptureFeedWorkflow` implements. Nothing calls the sink yet; the live workflow is phase A2.
+
+**Decisions and conversions.**
+- **Host clock:** `ARFrame.timestamp` is `systemUptime`-based (`mach_absolute_time`, no sleep), which is the base of `CMClockGetHostTimeClock()`, so the conversion is the identity. `ARKitClock` measures `HostClock.now() - systemUptime` once; under 50 ms is the two reads not being simultaneous and is ignored, otherwise it is kept and written as `arkit.clockOffsetS`. The existing `clocks.videoPts` check against the host clock still runs. To confirm on the device.
+- **Video format:** ARKit's default. If the default is 60 fps it is replaced by its 30 fps variant of the same size (the Lab spec fixes 30 fps and the `arpose` rate follows the frames); the default is written as `arkit.defaultFormat`. This is a small deviation from "default format" in the contract.
+- **Parts:** the existing design stays (one linked part per orientation, files per part). The ARKit stream is not split: frames go to the current part like AVCapture frames, `arpose` goes with them, and a new part starts with an `update` line for every plane still known. Sidecars are one pair per part, in the part's folder, with `segment` in both headers; a line goes to the part current when it arrives, and `src` is rewritten to the part's telemetry `frame.i` by `frameT` (the live workflow cannot know the per-part index). The timings `end` line uses the part's frame count as `sourceFrames`.
+- **Sidecars exist only after `beginLive`:** a plain recording writes neither file, so the existing recordings stay as they are.
+- **`reason` and `chirp` are written as `null`** like in the contract; other optional fields are left out when nil, like the rest of the telemetry.
+- **`urgency` in `live.jsonl` is the Lab's string** (`none`, `danger`, `final`): the contract's example shows integers, but it says the fields are exactly the Lab's `events.json` items, which carry strings.
+- **CoreMotion, GPS, thermal** run as before. The phone's orientation is tracked by the same `UIDevice` notifications (plus the rotation coordinator on the wide device); frames are sensor-landscape in both modes.
+- **Plane classification** is read with `ARPlaneAnchor.classification` (floor, wall, ceiling, table, seat, door, window, else `none`).
+
+**Known / possible issues (device test).**
+- Written without a compiler: expect a few compile fixes at the first build (Xcode prompt in the plan). Spots most likely to need one: `ARPlaneAnchor.classification` case names, the `CMSetAttachment` mode constants, `.init` implicit members in the optional `lidar` / `depth` header arguments.
+- Not yet checked on the device: the actual default ARKit format and fps, that `ARFrame.timestamp` is on the host clock, the arpose rate (~30 Hz), whether `sceneDepth` arrives with every frame, heat and dropped frames with ARKit (it also runs tracking and plane detection), the rotation coordinator reading when the wide device is not in a running session.
+- ARKit recording is for the Wide camera of a phone that supports world tracking; elsewhere the switch is ignored.

@@ -23,7 +23,7 @@ nonisolated private func droppedReasonName(_ sampleBuffer: CMSampleBuffer) -> St
 }
 
 /// The phone's current orientation, written by the camera actor and read by the delegates on the output queue.
-nonisolated private final class DeviceOrientationBox: @unchecked Sendable {
+nonisolated final class DeviceOrientationBox: @unchecked Sendable {
   private let lock = NSLock()
   private var current: VideoOrientation
   
@@ -150,6 +150,8 @@ public actor CameraIphone: Camera {
   private var synchronizer: AVCaptureDataOutputSynchronizer?
   /// The video delegate, or the synchronizer delegate on the LiDAR device.
   private var delegate: NSObject?
+  /// ARKit mode (HKA26.2): replaces `session` and its outputs.
+  private var arkit: ARKitCapture?
   private var events: (@Sendable (CameraEvent) -> Void)?
   private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
   private var rotationObservation: NSKeyValueObservation?
@@ -196,6 +198,15 @@ public actor CameraIphone: Camera {
       return
     }
     
+    // ARKit recording (HKA26.2): the Wide camera only, and only where ARKit world tracking runs.
+    let captureSettings = CaptureSettings.current()
+    if captureSettings.enabled, captureSettings.arkit, device.deviceType == .builtInWideAngleCamera,
+      ARKitCapture.isSupported
+    {
+      await connectARKit(events: events)
+      return
+    }
+
     let useLidar = lidarDevice != nil && CaptureSettings.current().enabled
     let activeDevice = useLidar ? (lidarDevice ?? device) : device
     self.activeDevice = activeDevice
@@ -335,10 +346,12 @@ public actor CameraIphone: Camera {
     }
     setState(.disconnecting)
     
-    guard let session = self.session else {
+    let session = self.session
+    if session == nil, arkit == nil {
       setState(.disconnected(.noSession))
       return
     }
+    arkit?.stop()
     rotationObservation?.invalidate()
     rotationObservation = nil
     rotationCoordinator = nil
@@ -353,23 +366,26 @@ public actor CameraIphone: Camera {
     synchronizer?.setDelegate(nil, queue: nil)
     synchronizer = nil
     
-    session.beginConfiguration()
-    
-    if let output {
-      output.setSampleBufferDelegate(nil, queue: nil)
+    if let session {
+      session.beginConfiguration()
+      
+      if let output {
+        output.setSampleBufferDelegate(nil, queue: nil)
+      }
+      
+      if let depthOutput = self.depthOutput { session.removeOutput(depthOutput) }
+      if let output = self.output { session.removeOutput(output) }
+      if let input = self.input { session.removeInput(input) }
+      
+      session.commitConfiguration()
     }
-    
-    if let depthOutput = self.depthOutput { session.removeOutput(depthOutput) }
-    if let output = self.output { session.removeOutput(output) }
-    if let input = self.input { session.removeInput(input) }
-    
-    session.commitConfiguration()
     
     self.videoConnection = nil
     self.output = nil
     self.depthOutput = nil
     self.input = nil
     self.delegate = nil
+    self.arkit = nil
     self.events = nil
     self.session = nil
     
@@ -395,6 +411,11 @@ public actor CameraIphone: Camera {
     
     setState(.starting)
     
+    if let arkit {
+      arkit.start()
+      setState(.started)
+      return
+    }
     guard let session else {
       await forceDisconnect()
       setState(.disconnected(.noSession))
@@ -430,6 +451,11 @@ public actor CameraIphone: Camera {
     }
     setState(.stopping)
     
+    if let arkit {
+      arkit.stop()
+      setState(.stopped)
+      return
+    }
     guard let session else {
       await forceDisconnect()
       setState(.disconnected(.noSession))
@@ -514,9 +540,9 @@ private extension CameraIphone {
     }
   }
   
-  func observeSession(_ session: AVCaptureSession, events: @escaping @Sendable (CameraEvent) -> Void) {
-    let center = NotificationCenter.default
-    notificationTokens.append(center.addObserver(
+  /// Follows the phone's physical orientation (also used in ARKit mode, which has no capture session).
+  func observeDeviceOrientation() {
+    notificationTokens.append(NotificationCenter.default.addObserver(
       forName: UIDevice.orientationDidChangeNotification, object: nil, queue: nil
     ) { [weak self] _ in
       Task { @MainActor in
@@ -524,6 +550,11 @@ private extension CameraIphone {
         await self?.deviceOrientationChanged(orientation)
       }
     })
+  }
+  
+  func observeSession(_ session: AVCaptureSession, events: @escaping @Sendable (CameraEvent) -> Void) {
+    let center = NotificationCenter.default
+    observeDeviceOrientation()
     notificationTokens.append(center.addObserver(
       forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: nil
     ) { note in
@@ -560,6 +591,9 @@ private extension CameraIphone {
 /// Feed description and orientation
 public extension CameraIphone {
   func captureInfo() -> CameraCaptureInfo? {
+    if let arkit {
+      return arkit.captureInfo(uniqueID: device.uniqueID, orientation: orientationBox.value)
+    }
     guard let videoConnection else { return nil }
     let format = activeDevice.activeFormat
     let dims = format.videoDimensions
@@ -583,5 +617,34 @@ public extension CameraIphone {
       rotationAppliedDeg: 0,
       hasDepth: depthOutput != nil
     )
+  }
+}
+
+/// ARKit recording mode (HKA26.2)
+private extension CameraIphone {
+  /// Connects the ARKit backend instead of the AVCapture session. The phone's orientation is tracked as in
+  /// the normal path (frames are sensor-landscape in both), and every frame is tagged with it.
+  func connectARKit(events: @escaping @Sendable (CameraEvent) -> Void) async {
+    activeDevice = device
+    let physical = await MainActor.run { () -> UIDeviceOrientation in
+      UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+      return UIDevice.current.orientation
+    }
+    generatingDeviceOrientation = true
+    deviceAngle = Self.rotationAngle(for: physical)
+    // The coordinator needs only the device, not a running session.
+    let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+    let angle = deviceAngle ?? coordinator.videoRotationAngleForHorizonLevelCapture
+    lastReportedAngle = angle
+    orientationBox = DeviceOrientationBox(VideoOrientation(rotationAngle: angle) ?? .portrait)
+    
+    let capture = ARKitCapture(orientation: orientationBox, events: events)
+    self.arkit = capture
+    self.delegate = capture
+    self.events = events
+    self.rotationCoordinator = coordinator
+    observeRotation(of: coordinator)
+    observeDeviceOrientation()
+    setState(.connected)
   }
 }

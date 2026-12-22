@@ -80,6 +80,7 @@ private struct CaptureFeedSettingsView: View {
   @AppStorage(CaptureSettings.Key.side) private var side = MountSide.center.rawValue
   /// Metres; 0 means not set.
   @AppStorage(CaptureSettings.Key.userHeightM) private var userHeightM = 0.0
+  @AppStorage(CaptureSettings.Key.arkit) private var arkit = false
 
   /// Height the stepper starts from when no height is set yet.
   private let defaultStartHeightM = 1.70
@@ -95,6 +96,12 @@ private struct CaptureFeedSettingsView: View {
         }
 
       if enabled {
+        Toggle("ARKit", isOn: $arkit)
+          .accessibilityLabel("ARKit recording")
+          .accessibilityHint(
+            "Records through ARKit with world tracking, depth and planes instead of the plain camera. Applies to the Wide camera."
+          )
+
         Picker("Location", selection: $location) {
           ForEach(MountLocation.allCases, id: \.rawValue) { option in
             Text(locationLabel(option)).tag(option.rawValue)
