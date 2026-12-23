@@ -39,16 +39,20 @@ public nonisolated struct PipelineInputs: Sendable {
     public var sounds: JSONValue
     public var worldmapConfig: JSONValue
     public var sensors: Sensors?
-    /// The LiDAR provider is on (S4 adds the provider itself).
+    /// The LiDAR provider is on.
     public var lidarProvided: Bool
+    /// The LiDAR provider: video time -> the LiDAR depth (m, float32, NaN = none) on the depth grid, or nil.
+    public var lidar: (@Sendable (Double) -> [Float]?)?
 
     public init(grids: [ClassGrid], times: [Double], classNames: [String], config: JSONValue,
                 settings: CollisionSettings, motion: MotionInput?, depth: DepthInput?, window: (c0: Int, cols: Int)? = nil,
-                sounds: JSONValue = .null, worldmapConfig: JSONValue = .null, sensors: Sensors?, lidarProvided: Bool) {
+                sounds: JSONValue = .null, worldmapConfig: JSONValue = .null, sensors: Sensors?, lidarProvided: Bool,
+                lidar: (@Sendable (Double) -> [Float]?)? = nil) {
         self.grids = grids; self.times = times; self.classNames = classNames; self.config = config
         self.settings = settings; self.motion = motion; self.depth = depth; self.window = window
         self.sounds = sounds; self.worldmapConfig = worldmapConfig; self.sensors = sensors
         self.lidarProvided = lidarProvided
+        self.lidar = lidar
     }
 }
 
@@ -70,6 +74,7 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var worldmapConfig: JSONValue = .null
     public var sensors: Sensors?
     public var lidarProvided = false
+    public var lidarIn: (@Sendable (Double) -> [Float]?)?
 
     // MARK: setup
     public var n = 0, gh = 0, gw = 0
@@ -155,9 +160,25 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var policy = SpeechPolicy()
     /// The online world map (S5); nil until X6 ports it.
     public var smap: AnyObject?
-    /// The LiDAR depth (S4); nil until X5 ports it.
-    public var lidar: LidarHeight?
     public var kfEvery = 1
+    // S3 / S4 setup
+    public var dscale: DepthScale?
+    public var gaitCheck: DepthScale?
+    public var anchor: PlaneAnchor?
+    public var lidar: LidarDepth?
+    public var objFactor: Double?
+    public var lidCfg: JSONValue = .null
+    public var nlCurve: [(Double, Double)]?
+    public var farCurve: [(Double, Double)]?
+    public var farReach = 0.0
+    public var gcheck: GroundCheck?
+    public var ego = Ego()
+    public var scale: GaitScale!
+    public var mover: OwnMotion!
+    public var jumpCfg: JSONValue = .null
+    public var resetClasses: Set<String> = []
+    public var peopleClasses: Set<String> = []
+    public var fused: AnyObject?
 
     // MARK: carried from frame to frame
     public var prevGroup: String?
@@ -172,6 +193,17 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var lastEstimateT = -Double.infinity
     public var firstT: Double?
     public var prevT = 0.0
+    public var tracks = OrderedMap<Int, Track>()
+    public var nextId = 1
+    public var nextLanePartId = CoreTypes.lanePartIdBase
+    public var lastHardPanT = -Double.infinity
+    public var prevHeading: Double?
+    public var heldSpeed: Double?
+    public var heldT = -Double.infinity
+    public var egoHist: [(Double, Double)] = []
+    public var egoHistT0: Double?
+    public var cSource: String?
+    public var depthScaleSource: String?
 
     init(settings: CollisionSettings) { self.settings = settings }
 }
@@ -180,6 +212,13 @@ public nonisolated final class RunState: @unchecked Sendable {
 /// height (median over 10 s), nil until measured.
 public nonisolated protocol LidarHeight: AnyObject {
     func heightM() -> Double?
+}
+
+/// `lid_out`: the ego block's LiDAR fields of the frame.
+public nonisolated struct LidarOut: Sendable {
+    public var lidarPixels: Int
+    public var lidarHeightM: Double?
+    public var lidarPitchDeg: Double?
 }
 
 // py: engine/pipeline/state.py:FrameState
@@ -221,6 +260,53 @@ public nonisolated final class FrameState: @unchecked Sendable {
     public var gNow: GpsState?
     // S2: surface_crosswalk
     public var cwChange: String?
+    // S3: detection
+    public var k: Double?
+    public var geo: FrameGeo?
+    public var dmap: DepthMap?
+    public var lidScale: Double?
+    public var lidOut: LidarOut?
+    public var items: [Item]?
+    public var aHz: Double?
+    public var aRaw: Double?
+    public var aCells: Int?
+    // S3: tracking
+    public var panShift: Double?
+    public var matches: OrderedMap<Int, Int>?
+    public var tid: Int?
+    public var tr: Track?
+    public var minSpan: Double?
+    public var rawClosing: Double?
+    public var aC: Double?
+    public var dS: Double?
+    public var aT: Double?
+    // S4: depthscale
+    /// (a fresh empty list by default, like the Python field)
+    public var wit: [(Double, Double)]? = []
+    public var r: Double?
+    public var priorC: Double?
+    public var level: Double?
+    public var aNow: Double?
+    public var ds: Double?
+    public var dcRep: JSONValue?
+    public var sigRows: Double?
+    public var scTotal: Double?
+    public var walls: JSONValue?
+    public var dUse: Double?
+    public var yL: Double?
+    public var rawC: Double?
+    // S3: tracking_jump
+    public var dBefore: Double?
+    public var dBeforeT: Double?
+    // S4: egostate
+    public var depthDistances: Bool?
+    public var egoSpeed: Double?
+    public var egoWin: Double?
+    public var egoMotion: Double?
+    public var egoSettled: Bool?
+    public var turned: Bool?
+    // S4: depthscale_report
+    public var depthScaleOut: Double?
 
     public init() {}
 }

@@ -51,11 +51,9 @@ struct S2SceneTests {
     @Test("S2 scene stages match the golden dumps", arguments: cases)
     func sceneStages(_ name: String) throws {
         let golden = try GoldenCase(name)
-        // ground_visible uses the LiDAR ground-plane camera height once the LiDAR has measured it: S4 (X5) ports
-        // the LiDAR depth, so a lidar case checks it on the nolidar twin only (same inputs, setting height).
-        let exclude: Set<String> = golden.mode == "lidar" ? ["egosignals_lookup.ground_visible"] : []
-        let report = try GoldenReplay(golden: golden).run(stages: Self.sceneStages, exclude: exclude)
-        // every 4th of 72 frames x (6 + 10 + 21 + 1) writes, less the exclusions
+        // (ground_visible reads the LiDAR ground-plane camera height once the LiDAR has measured it: S4)
+        let report = try GoldenReplay(golden: golden).run(stages: Self.sceneStages)
+        // every 4th of 72 frames x (6 + 10 + 21 + 1) writes
         #expect(report.checked >= 18 * 37, "\(name): \(report.summary)")
         #expect(report.mismatches.isEmpty, "\(name): \(report.summary)")
     }

@@ -44,6 +44,35 @@ indirect enum Canon {
     }
 
     static func f64opt(_ a: [Double]?) -> Canon { a.map { f64($0) } ?? .null }
+
+    /// A float16 array (values already rounded to half precision).
+    static func f16(_ a: [Float], shape: [Int]) -> Canon {
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(a.count * 2)
+        for v in a { withUnsafeBytes(of: Float16(v).bitPattern.littleEndian) { bytes.append(contentsOf: $0) } }
+        return .array(shape: shape, dtype: "float16", values: a.map(Double.init), bytes: bytes)
+    }
+
+    static func i32(_ a: [Int32], shape: [Int]) -> Canon {
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(a.count * 4)
+        for v in a { withUnsafeBytes(of: v.littleEndian) { bytes.append(contentsOf: $0) } }
+        return .array(shape: shape, dtype: "int32", values: a.map(Double.init), bytes: bytes)
+    }
+
+    /// A config / JSON value as it is.
+    static func json(_ v: JSONValue) -> Canon {
+        switch v {
+        case .null: return .null
+        case .bool(let b): return .bool(b)
+        case .string(let s): return .string(s)
+        case .array(let a): return .list(a.map(json))
+        case .object(let o): return .dict(o.keys.map { ($0, json(o[$0] ?? .null)) })
+        default:
+            if let i = v.int, case .number(let tok) = v, Int(tok) != nil { return .int(i) }
+            return .opt(v.double)
+        }
+    }
 }
 
 // MARK: - Golden case
@@ -102,9 +131,11 @@ struct GoldenCase {
                                anchor: anchor)
         let lidarOn = FileManager.default.fileExists(atPath: inp.appendingPathComponent("lidar/index.json").path)
             && (cfg.section("depth").section("lidar")["mode"].string ?? "auto") != "off"
+        let provider = lidarOn ? try StoredLidar(inp.appendingPathComponent("lidar")) : nil
         inputs = PipelineInputs(grids: grids, times: times, classNames: info["classNames"].strings ?? [], config: cfg,
                                 settings: settings, motion: motion, depth: depth, sounds: info["sounds"],
-                                worldmapConfig: deviceConfig.raw["worldmap"], sensors: sensors, lidarProvided: lidarOn)
+                                worldmapConfig: deviceConfig.raw["worldmap"], sensors: sensors, lidarProvided: lidarOn,
+                                lidar: provider.map { p in { @Sendable t in p.at(t) } })
     }
 
     /// Changes the inputs (negative controls).
@@ -120,6 +151,41 @@ struct GoldenCase {
             if let i = v["i"].int { out[i] = v }
         }
         return out
+    }
+}
+
+/// The LiDAR provider of a stored case (RnD/tools/parity_golden.py:StoredLidar): the record nearest in video time
+/// (stable sort) within `maxGapS`, its stored grid on the depth grid (float32, NaN = none).
+final class StoredLidar: Sendable {
+    let record: [Int], row: [Int]
+    let order: [Int], sortedT: [Double]
+    let maxGapS: Double, holdOut: Int
+    let grids: [[Float]]
+
+    init(_ dir: URL) throws {
+        let ix = try JSONValue.parse(Data(contentsOf: dir.appendingPathComponent("index.json")))
+        record = ix["record"].ints ?? []
+        row = ix["row"].ints ?? []
+        let vt = ix["videoT"].doubles ?? []
+        order = vt.indices.sorted { vt[$0] != vt[$1] ? vt[$0] < vt[$1] : $0 < $1 }
+        sortedT = order.map { vt[$0] }
+        maxGapS = ix["maxGapS"].double ?? 0.07
+        holdOut = ix["holdOut"].int ?? 0
+        let g = try NPY(url: dir.appendingPathComponent("grids.npy"))
+        let v = g.floats, per = g.shape[1] * g.shape[2]
+        grids = (0..<g.shape[0]).map { Array(v[($0 * per)..<(($0 + 1) * per)]) }
+    }
+
+    func at(_ t: Double) -> [Float]? {
+        if sortedT.isEmpty { return nil }
+        let j = NP.searchLeft(sortedT, t)
+        let cand = [j - 1, j].filter { $0 >= 0 && $0 < sortedT.count }
+        let best = cand.min { abs(sortedT[$0] - t) < abs(sortedT[$1] - t) }!
+        if abs(sortedT[best] - t) > maxGapS { return nil }
+        let pos = order[best]
+        if holdOut > 0 && record[pos] % holdOut == 0 { return nil }
+        precondition(row[pos] >= 0, "LiDAR record \(record[pos]) queried at t=\(t) has no stored grid")
+        return grids[row[pos]]
     }
 }
 
@@ -158,7 +224,7 @@ struct GoldenReplay {
                 var gv = g
                 if let ref = g["$same"].string { gv = seen[ref] ?? .null } else { seen[key] = g }
                 guard names.contains(st.name), !exclude.contains(key) else { continue }
-                guard let v = SceneCanon.value(attr, s, f) else {
+                guard let v = SceneCanon.value(attr, s, f) ?? ObjectCanon.value(attr, s, f) else {
                     report.mismatches.append("\(key): no Swift value")
                     continue
                 }
@@ -314,8 +380,11 @@ enum Compare {
             if gs != shape { return fail("shape golden \(gs), Swift \(shape)") }
             if g["dtype"].string != dtype { return fail("dtype golden \(g["dtype"].string ?? "?"), Swift \(dtype)") }
             let fin = vals.filter(\.isFinite)
+            // numpy's mean of a float16 array: a float32 pairwise sum, divided, rounded to float16
+            let mean = dtype == "float16" ? Double(Float16(NP16.pairwiseSum(fin.map(Float.init)[...]) / Float(fin.count)))
+                : NP.mean(fin)
             let stats: [(String, Double?)] = fin.isEmpty ? [("mean", nil), ("min", nil), ("max", nil)]
-                : [("mean", NP.mean(fin)), ("min", fin.min()), ("max", fin.max())]
+                : [("mean", mean), ("min", fin.min()), ("max", fin.max())]
             for (k, x) in stats {
                 let gv = g[k]
                 if let x {
@@ -327,7 +396,7 @@ enum Compare {
             }
             let sha = SHA256.hash(data: Data(bytes)).map { String(format: "%02x", $0) }.joined()
             if sha != g["sha256"].string {
-                if dtype == "float64" || dtype == "float32" { floatSha += 1 } else { fail("sha256 differs (\(dtype))") }
+                if dtype.hasPrefix("float") { floatSha += 1 } else { fail("sha256 differs (\(dtype))") }
             }
         }
     }
