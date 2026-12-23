@@ -18,13 +18,21 @@ public nonisolated enum JSONValue: Sendable, Equatable {
     case number(String)
     case string(String)
     case array([JSONValue])
-    case object([String: JSONValue])
+    /// An object, keys in file order (Python dicts keep insertion order, and the engine iterates them).
+    case object(JSONObject)
 
     // MARK: Access (Python-style: `cfg["ego"]["imu"]["pitchSign"].double`)
 
     public subscript(key: String) -> JSONValue {
-        if case .object(let o) = self, let v = o[key] { return v }
-        return .null
+        get {
+            if case .object(let o) = self, let v = o[key] { return v }
+            return .null
+        }
+        set {
+            guard case .object(var o) = self else { return }
+            o[key] = newValue
+            self = .object(o)
+        }
     }
 
     public subscript(index: Int) -> JSONValue {
@@ -64,8 +72,39 @@ public nonisolated enum JSONValue: Sendable, Equatable {
     }
 
     public var object: [String: JSONValue]? {
-        if case .object(let o) = self { return o }
+        if case .object(let o) = self { return o.values }
         return nil
+    }
+
+    /// The (key, value) pairs of an object in file order (Python `d.items()`), nil for anything else.
+    public var items: [(key: String, value: JSONValue)]? {
+        if case .object(let o) = self { return o.keys.map { ($0, o.values[$0] ?? .null) } }
+        return nil
+    }
+
+    /// Python truthiness (`x or default`): null, false, 0, "", [] and {} are false.
+    public var truthy: Bool {
+        switch self {
+        case .null: return false
+        case .bool(let b): return b
+        case .number: return (double ?? 0) != 0
+        case .string(let s): return !s.isEmpty
+        case .array(let a): return !a.isEmpty
+        case .object(let o): return !o.keys.isEmpty
+        }
+    }
+
+    /// Python `{**self, **other}` for two objects (other's keys win; new keys are appended in other's order).
+    public func merged(_ other: JSONValue) -> JSONValue {
+        guard case .object(var o) = self else { return other }
+        for (k, v) in other.items ?? [] { o[k] = v }
+        return .object(o)
+    }
+
+    /// Python `d.get(key) or {}`: the value when truthy, else an empty object.
+    public func section(_ key: String) -> JSONValue {
+        let v = self[key]
+        return v.truthy ? v : .object(JSONObject())
     }
 
     public var doubles: [Double]? { array?.compactMap(\.double) }
@@ -97,7 +136,7 @@ public nonisolated enum JSONValue: Sendable, Equatable {
         case .object(let o):
             out += "{"
             // Python sorts str keys by code point.
-            for (i, k) in o.keys.sorted(by: { $0.unicodeScalars.lexicographicallyPrecedes($1.unicodeScalars) }).enumerated() {
+            for (i, k) in o.values.keys.sorted(by: { $0.unicodeScalars.lexicographicallyPrecedes($1.unicodeScalars) }).enumerated() {
                 if i > 0 { out += "," }
                 Self.writeString(k, to: &out)
                 out += ":"
@@ -263,7 +302,7 @@ public nonisolated enum JSONValue: Sendable, Equatable {
 
         mutating func object() throws -> JSONValue {
             i += 1
-            var out: [String: JSONValue] = [:]
+            var out = JSONObject()
             skipSpace()
             if i < bytes.count, bytes[i] == UInt8(ascii: "}") { i += 1; return .object(out) }
             while true {
@@ -283,4 +322,33 @@ public nonisolated enum JSONValue: Sendable, Equatable {
             }
         }
     }
+}
+
+/// A JSON object that keeps its keys in insertion (file) order, like a Python dict.
+public nonisolated struct JSONObject: Sendable, Equatable {
+    public private(set) var keys: [String] = []
+    public private(set) var values: [String: JSONValue] = [:]
+
+    public init() {}
+
+    public subscript(key: String) -> JSONValue? {
+        get { values[key] }
+        set {
+            if let v = newValue {
+                if values.updateValue(v, forKey: key) == nil { keys.append(key) }
+            } else {
+                removeValue(forKey: key)
+            }
+        }
+    }
+
+    @discardableResult
+    public mutating func removeValue(forKey key: String) -> JSONValue? {
+        guard let v = values.removeValue(forKey: key) else { return nil }
+        keys.removeAll { $0 == key }
+        return v
+    }
+
+    // Python dicts compare equal regardless of order.
+    public static func == (a: JSONObject, b: JSONObject) -> Bool { a.values == b.values }
 }

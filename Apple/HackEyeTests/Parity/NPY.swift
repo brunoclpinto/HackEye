@@ -55,7 +55,7 @@ nonisolated struct NPY {
         case "<f8": return load(Double.self)
         case "<f4": return load(Float.self).map(Double.init)
         case "<f2": return load(Float16.self).map(Double.init)
-        case "|u1": return load(UInt8.self).map(Double.init)
+        case "|u1", "|b1": return load(UInt8.self).map(Double.init)
         case "<i4": return load(Int32.self).map(Double.init)
         case "<i8": return load(Int64.self).map(Double.init)
         default: return []
