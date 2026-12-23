@@ -174,6 +174,86 @@ final class LiveModelBenchmarks: XCTestCase {
     }
 }
 
+// MARK: - S1 front end on the device (HKA26.2 X2)
+
+extension LiveModelBenchmarks {
+
+    /// The app's S1 classes with the real models on the Lab's frames (Documents/LiveCheck): `SegModel` on the
+    /// letterboxed inputs against the Lab's argmax at the input size and against its 240x135 grid (contract: >= 99.5 %
+    /// identical cells), and `HkmDepthModel` on the Lab's 640x352 depth inputs with the Lab's cond against the Lab's
+    /// metres (contract: median relative error <= 2 %, p95 <= 5 %).
+    func testLiveFrontEndOnDevice() async throws {
+        let root = HackEyeBenchmarks.documentsURL.appendingPathComponent("LiveCheck", isDirectory: true)
+        let segDir = root.appendingPathComponent("seg"), depthDir = root.appendingPathComponent("depth")
+        guard FileManager.default.fileExists(atPath: segDir.appendingPathComponent("grid.npy").path),
+              FileManager.default.fileExists(atPath: depthDir.appendingPathComponent("metres.npy").path) else {
+            throw XCTSkip("Stage LiveCheck/seg and LiveCheck/depth first (Apple/memory/a14_live_models.md).")
+        }
+        let cfg = try DeviceConfig.bundled()
+        var report: [String: Any] = [:]
+
+        // Seg: grid cells.
+        let seg = try SegModel(config: cfg.inference.seg)
+        let grid = try NPYArray(url: segDir.appendingPathComponent("grid.npy"))
+        let meta = Letterbox.params(srcW: 3840, srcH: 2160, dstW: 1280, dstH: 736)
+        let sky = UInt8(try XCTUnwrap(cfg.inference.seg.classID("nature sky")))
+        var segPct: [Double] = []
+        for i in 0..<grid.shape[0] {
+            let rgb = try Self.rgb(png: segDir.appendingPathComponent("\(i).png"))
+            let ids = try seg.classIDs(letterboxed: rgb)
+            let g = SegGrid.grid(classIDs: ids, meta: meta, gridW: 240, gridH: 135, skyClass: sky)
+            let n = 240 * 135
+            var same = 0
+            grid.bytes.withUnsafeBufferPointer { e in
+                for k in 0..<n where g.data[k] == e[grid.offset + i * n + k] { same += 1 }
+            }
+            segPct.append(100 * Double(same) / Double(n))
+        }
+        print("BENCH|live|s1|segGridCells%|" + segPct.map { String(format: "%.3f", $0) }.joined(separator: ","))
+        report["segGridCellsPct"] = segPct
+        for p in segPct { XCTAssertGreaterThanOrEqual(p, 99.5) }
+
+        // Depth: metres.
+        let depth = try HkmDepthModel(config: cfg.inference.depth)
+        let cond = try NPYArray(url: depthDir.appendingPathComponent("cond.npy")).floats
+        let camera = try NPYArray(url: depthDir.appendingPathComponent("camera.npy")).doubles
+        let metresNPY = try NPYArray(url: depthDir.appendingPathComponent("metres.npy"))
+        let metres = metresNPY.floats
+        let n = metresNPY.shape[1] * metresNPY.shape[2]
+        var med: [Double] = [], p95: [Double] = []
+        for i in 0..<metresNPY.shape[0] {
+            let input = try Self.rgb(png: depthDir.appendingPathComponent("\(i).png"))
+            let e = try depth.expNet(input: input, cond: Array(cond[(4 * i)..<(4 * i + 4)]))
+            let scale = HkmDepth.canonicalScale(cfg.inference.depth, fx: camera[4 * i], fy: camera[4 * i + 1], srcW: 3840, srcH: 2160)
+            let m = HkmDepth.metres(expNet: e.data, scale: scale)
+            let rel = (0..<n).map { Double(abs(m[$0] - metres[i * n + $0]) / metres[i * n + $0]) }.sorted()
+            med.append(rel[n / 2] * 100); p95.append(rel[n * 95 / 100] * 100)
+        }
+        print("BENCH|live|s1|depthRelErr%|median " + med.map { String(format: "%.3f", $0) }.joined(separator: ",")
+              + " p95 " + p95.map { String(format: "%.3f", $0) }.joined(separator: ","))
+        report["depthMedianRelErrPct"] = med
+        report["depthP95RelErrPct"] = p95
+        for (a, b) in zip(med, p95) { XCTAssertLessThanOrEqual(a, 2); XCTAssertLessThanOrEqual(b, 5) }
+        try Self.writeJSON(report, "live_s1_device.json")
+    }
+
+    /// RGB bytes of a PNG as stored.
+    static func rgb(png: URL) throws -> ImageU8 {
+        let image = try XCTUnwrap(UIImage(contentsOfFile: png.path)?.cgImage, "cannot decode \(png.lastPathComponent)")
+        let w = image.width, h = image.height
+        let space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        var rgba = [UInt8](repeating: 0, count: w * h * 4)
+        rgba.withUnsafeMutableBytes { buf in
+            let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            ctx?.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        var rgb = [UInt8](repeating: 0, count: w * h * 3)
+        for k in 0..<(w * h) { for c in 0..<3 { rgb[k * 3 + c] = rgba[k * 4 + c] } }
+        return ImageU8(width: w, height: h, channels: 3, data: rgb)
+    }
+}
+
 // MARK: - Helpers
 
 extension LiveModelBenchmarks {
@@ -404,5 +484,31 @@ struct NPYArray {
         }
         let shapeText = value("shape").map { String($0.dropFirst().prefix { $0 != ")" }) } ?? ""
         shape = shapeText.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+    }
+
+    private var count: Int { shape.reduce(1, *) }
+
+    private func load<T>(_ t: T.Type) -> [T] {
+        bytes.withUnsafeBytes { raw in
+            Array(UnsafeRawBufferPointer(rebasing: raw[offset...]).bindMemory(to: T.self).prefix(count))
+        }
+    }
+
+    /// `<f4` / `<f8` / `<f2` as Float.
+    var floats: [Float] {
+        switch descr {
+        case "<f4": return load(Float.self)
+        case "<f8": return load(Double.self).map(Float.init)
+        case "<f2": return load(Float16.self).map(Float.init)
+        default: return []
+        }
+    }
+
+    var doubles: [Double] {
+        switch descr {
+        case "<f8": return load(Double.self)
+        case "<f4": return load(Float.self).map(Double.init)
+        default: return []
+        }
     }
 }

@@ -52,10 +52,18 @@ the letterbox bars (source 3840x2160, rows 8-727).
 - `ref-seg/*.npz` check: not written; the plan's check was run on the parity frames above instead. Add it once the npz
   layout is visible.
 
+## S1 front end on the device (X2, 2026-12-23)
+`testLiveFrontEndOnDevice`: the app's `SegModel` / `HkmDepthModel` (Live/Inference) on the Lab's frames.
+- Seg grid 240x135 against the Lab's grid: 99.904 / 99.935 / 99.836 / 99.920 % identical cells (contract >= 99.5 %).
+- Depth metres against the Lab's (PyTorch) metres, same cond: median relative error 0.64-0.76 %, p95 2.2-3.2 %
+  (contract: median <= 2 %, p95 <= 5 %).
+
 ## How to rerun
+`devicectl copy to` replaces the destination folder: stage `seg/` and `depth/` together and copy once.
 ```
-ST=$(mktemp -d)/LiveCheck; mkdir -p $ST/seg; F=common/fixtures/parity/t0003-0015__lidar/frames/seg
-cp $F/*.png $ST/seg/; unzip -q $F/expected.npz -d $ST/seg; echo '{"srcW": 3840, "srcH": 2160}' > $ST/seg/meta.json
+ST=$(mktemp -d)/LiveCheck; mkdir -p $ST/seg $ST/depth; P=common/fixtures/parity/t0003-0015__lidar/frames
+cp $P/seg/*.png $ST/seg/; unzip -q $P/seg/expected.npz -d $ST/seg; echo '{"srcW": 3840, "srcH": 2160}' > $ST/seg/meta.json
+cp $P/depth/*.png $ST/depth/; unzip -q $P/depth/expected.npz -d $ST/depth
 xcrun devicectl device copy to --device <udid> --domain-type appDataContainer --domain-identifier pt.brulai.HackEye \
   --source $ST --destination Documents/LiveCheck
 # fp16: --source ~/HackEyeExtras/seg-fp16 --destination Documents/LiveModels

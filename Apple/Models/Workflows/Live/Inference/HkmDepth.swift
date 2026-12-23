@@ -1,0 +1,118 @@
+//
+//  HkmDepth.swift
+//  HackEye
+//
+//  The HKM26.1 depth half of the Lab's inference pass (HKA26.2 S1, engine/infer/depth/hkm.py and
+//  lab/stages/inference.py `_depth_map`): INTER_AREA input preparation, the cond vector, metres =
+//  exp(net) * f / 300 (the Core ML package already applies the exp), and the stored 120x68 float16 map.
+//
+
+import CoreML
+import Foundation
+
+public nonisolated enum HkmDepth {
+
+    /// Network input (w, h): landscape for a landscape (or square) frame, portrait otherwise.
+    // py: engine/infer/depth/hkm.py:input_size
+    public static func inputSize(_ c: DeviceConfig.Depth, width: Int, height: Int) -> (w: Int, h: Int) {
+        width >= height ? c.inputLandscape : c.inputPortrait
+    }
+
+    /// INTER_AREA to the input width (height `round(h * ow / w)`), then INTER_AREA to the input height.
+    // py: engine/infer/depth/hkm.py:prepare_input
+    public static func prepareInput(_ c: DeviceConfig.Depth, rgb: ImageU8) -> ImageU8 {
+        let (ow, oh) = inputSize(c, width: rgb.width, height: rgb.height)
+        let midH = max(1, pyRound(Double(rgb.height) * Double(ow) / Double(rgb.width)))
+        var img = Resize.area(rgb, width: ow, height: midH)
+        if midH != oh { img = Resize.area(img, width: ow, height: oh) }
+        return img
+    }
+
+    /// Metres per canonical unit: `0.5 * (fx * ow / w + fy * oh / h) / 300`.
+    // py: engine/infer/depth/hkm.py:canonical_scale
+    public static func canonicalScale(_ c: DeviceConfig.Depth, fx: Double, fy: Double, srcW: Int, srcH: Int) -> Double {
+        let (ow, oh) = inputSize(c, width: srcW, height: srcH)
+        return 0.5 * (fx * Double(ow) / Double(srcW) + fy * Double(oh) / Double(srcH)) / c.canonicalFocal
+    }
+
+    /// The cond vector: [(h - 1.4) / 0.5, pitch / 30 deg, sin(pitch), cos(pitch) - 1] (pitch in rad, + = down);
+    /// zeros when both are missing; one missing = pitch 0 / height 1.4 m.
+    // py: HackEye-Models learned/depth/student.py:cond_features (as called by engine/infer/depth/hkm.py:HkmDepth.predict)
+    public static func cond(_ c: DeviceConfig.Cond, heightM: Double?, pitchDeg: Double?) -> [Float] {
+        if heightM == nil, pitchDeg == nil { return [Float](repeating: 0, count: c.dim) }
+        // float32 throughout, as the torch code (checked against the corpus cond vectors bit for bit).
+        let h = Float(heightM ?? c.heightRefM)
+        let p = Float(pitchDeg ?? 0) * Float(Double.pi / 180)
+        return [(h - Float(c.heightRefM)) / Float(c.heightScaleM), p / Float(c.pitchScaleRad), sinf(p), cosf(p) - 1]
+    }
+
+    /// Metres (planar z) of the model's exp output: `exp(net) * scale`, in float32 as torch.
+    public static func metres(expNet: [Float], scale: Double) -> [Float] {
+        let s = Float(scale)
+        return expNet.map { $0 * s }
+    }
+
+    /// The stored depth map: INTER_AREA to the grid, non-finite or <= 0 -> NaN, clipped to `clipM`, float16.
+    // py: lab/stages/inference.py:_run_job._depth_map (metric units, full frame)
+    public static func stored(_ c: DeviceConfig.Depth, metres: ImageF32) -> [Float16] {
+        let small = Resize.area(metres, width: c.grid.w, height: c.grid.h)
+        let lo = Float(c.clipM.min), hi = Float(c.clipM.max)
+        return small.data.map { v in
+            guard v.isFinite, v > 0 else { return Float16.nan }
+            return Float16(min(max(v, lo), hi))
+        }
+    }
+}
+
+/// The bundled HKM depth package.
+public nonisolated final class HkmDepthModel: @unchecked Sendable {
+    public let config: DeviceConfig.Depth
+    private let model: MLModel
+    private let condArray: MLMultiArray
+
+    public static func resourceName(_ c: DeviceConfig.Depth) -> String { "\(c.model)-int8" }
+
+    public init(config: DeviceConfig.Depth, bundle: Bundle = .main, computeUnits: MLComputeUnits = .cpuAndNeuralEngine) throws {
+        self.config = config
+        let name = Self.resourceName(config)
+        guard let url = bundle.url(forResource: name, withExtension: "mlmodelc") else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: name])
+        }
+        let cfg = MLModelConfiguration()
+        cfg.computeUnits = computeUnits
+        model = try MLModel(contentsOf: url, configuration: cfg)
+        let shape = model.modelDescription.inputDescriptionsByName["cond"]?.multiArrayConstraint?.shape
+            ?? [1, NSNumber(value: config.cond.dim)]
+        condArray = try MLMultiArray(shape: shape, dataType: .float32)
+    }
+
+    /// exp(net) at the model output (H/4 x W/4 of the input) for a prepared input and cond.
+    public func expNet(input: ImageU8, cond: [Float]) throws -> ImageF32 {
+        for i in 0..<cond.count { condArray[i] = NSNumber(value: cond[i]) }
+        let pb = try PixelBuffers.bgra(from: input)
+        let out = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: [
+            "image": MLFeatureValue(pixelBuffer: pb), "cond": MLFeatureValue(multiArray: condArray)]))
+        guard let a = out.featureValue(for: "depth")?.multiArrayValue else { throw CocoaError(.coderValueNotFound) }
+        let h = a.shape[a.shape.count - 2].intValue, w = a.shape[a.shape.count - 1].intValue
+        let sh = a.strides[a.shape.count - 2].intValue, sw = a.strides[a.shape.count - 1].intValue
+        var v = [Float](repeating: 0, count: w * h)
+        if a.dataType == .float16 {
+            let p = a.dataPointer.assumingMemoryBound(to: Float16.self)
+            for y in 0..<h { for x in 0..<w { v[y * w + x] = Float(p[y * sh + x * sw]) } }
+        } else {
+            let p = a.dataPointer.assumingMemoryBound(to: Float.self)
+            for y in 0..<h { for x in 0..<w { v[y * w + x] = p[y * sh + x * sw] } }
+        }
+        return ImageF32(width: w, height: h, data: v)
+    }
+
+    /// The stored depth map of an RGB source frame with its camera inputs.
+    // py: engine/infer/depth/hkm.py:HkmDepth.predict + lab/stages/inference.py:_run_job._depth_map
+    public func depth(rgb: ImageU8, camera: HkmCamera.Inputs) throws -> (metres: ImageF32, stored: [Float16]) {
+        let input = HkmDepth.prepareInput(config, rgb: rgb)
+        let e = try expNet(input: input, cond: HkmDepth.cond(config.cond, heightM: camera.heightM, pitchDeg: camera.pitchDeg))
+        let scale = HkmDepth.canonicalScale(config, fx: camera.fx, fy: camera.fy, srcW: rgb.width, srcH: rgb.height)
+        let m = ImageF32(width: e.width, height: e.height, data: HkmDepth.metres(expNet: e.data, scale: scale))
+        return (m, HkmDepth.stored(config, metres: m))
+    }
+}
