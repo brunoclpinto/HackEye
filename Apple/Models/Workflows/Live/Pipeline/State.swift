@@ -158,8 +158,16 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var cwClass: Int?
     public var cwMarks: [(Double, String)] = []
     public var policy = SpeechPolicy()
-    /// The online world map (S5); nil until X6 ports it.
-    public var smap: AnyObject?
+    /// The online world map the static rules read (`roles.staticSource` "map").
+    public var smap: StaticMap?
+    public var mapMs: [Double] = []
+    /// `source`: where the items' positions come from; `map_mode` = mode "map" with a static map.
+    public var srcCfg: JSONValue = .null
+    public var mapMode = false
+    public var srcCounts: [String: Int] = ["map": 0, "track": 0, "image": 0]
+    /// The world tracks' `on` and trusted lookup for `map_source` (set by the world tracks, X6).
+    public var wtOn = false
+    public var wtTrusted: TrustedTrackLookup = { _, _ in nil }
     public var kfEvery = 1
     // S3 / S4 setup
     public var dscale: DepthScale?
@@ -307,6 +315,11 @@ public nonisolated final class FrameState: @unchecked Sendable {
     public var turned: Bool?
     // S4: depthscale_report
     public var depthScaleOut: Double?
+    // S5: worldmap_step
+    public var corridorOut: JSONValue?
+    public var frameIn: JSONValue?
+    public var seenNow: Set<Int>?
+    public var g: Item?
 
     public init() {}
 }

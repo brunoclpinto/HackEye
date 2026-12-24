@@ -152,6 +152,11 @@ enum ObjectCanon {
         case "turned": return .opt(f.turned)
         // depthscale_report
         case "depth_scale_out": return .opt(f.depthScaleOut)
+        // worldmap_step
+        case "corridor_out": return f.corridorOut.map(Canon.json) ?? .null
+        case "frame_in": return f.frameIn.map(Canon.json) ?? .null
+        case "g": return f.g.map(item) ?? .null
+        case "seen_now": return f.seenNow.map { ids in .list(ids.sorted { String($0) < String($1) }.map { .int($0) }) } ?? .null
         default: return nil
         }
     }

@@ -15,7 +15,8 @@ import Testing
 @Suite("S3 objects + S4 depth (parity)")
 struct S3ObjectsTests {
 
-    static let stages = ["detection", "tracking", "depthscale", "tracking_jump", "egostate", "depthscale_report"]
+    static let stages = ["detection", "tracking", "depthscale", "tracking_jump", "egostate", "depthscale_report",
+                         "worldmap_step"]
 
     /// The track state the later S3 stages write (roles, the said / done flags, memory ids, `lhist`, `df_prev`, the
     /// confirmation run) and what follows from it (matching, new ids): checked once `tracking_coast` ...
@@ -26,6 +27,8 @@ struct S3ObjectsTests {
         // an item matched to a track the Lab had already dropped (`tracking_unseen`) keeps that track's smoothed contact
         // row: d_use drifts on a few frames of t0068 (the item distances it feeds are checked by the later stages)
         "depthscale.d_use",
+        // the track ids seen this frame: the ids follow `next_id`, which drifts while `tracking_unseen` is not ported
+        "worldmap_step.seen_now",
     ]
 
     @Test("The legacy numpy RandomState draws match numpy")

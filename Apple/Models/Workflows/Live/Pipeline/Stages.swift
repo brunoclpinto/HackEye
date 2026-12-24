@@ -417,6 +417,19 @@ public nonisolated enum Stages {
         s.cwClass = s.classNames.firstIndex(of: s.cwName)
         s.cwMarks = []
         s.scale = GaitScale(s.egoCfg, priorStepM: s.stepLen)
+        // v26.2.1: the online world map the static rules read (roles.staticSource "map")
+        s.smap = nil
+        if (s.roles["staticSource"].string ?? "image") == "map" && s.n > 0 {
+            s.smap = StaticMap(present: Array(0..<min(s.classNames.count, 256)), classNames: s.classNames, config: s.config,
+                               hfovDeg: s.settings.hfovDeg, cameraHeightM: s.settings.cameraHeightM,
+                               useHorizon: s.settings.useHorizon, kLens: s.kLens, latOff: s.latOff,
+                               projection: s.projection, source: s.source, laneHalf: s.laneHalf, stepLen: s.stepLen,
+                               objMode: s.objMode, wcfg: s.worldmapConfig, tilt: s.tilt, gh: s.gh, gw: s.gw)
+        }
+        s.mapMs = []
+        s.srcCfg = s.config.section("source")  // v26.2.11: where the items' positions come from
+        s.mapMode = (s.srcCfg["mode"].string ?? "image") == "map" && s.smap != nil
+        s.srcCounts = ["map": 0, "track": 0, "image": 0]
         // S5 / S6 (X6, X7): policy (speech), world memory, holds, coast, world tracks, decision, static map, beeps,
         // blocked ... are set up by their steps.
         s.mover = OwnMotion(s.config.section("motion"))  // the own velocity of the movers
@@ -927,7 +940,67 @@ public nonisolated enum Stages {
 
     // MARK: - not yet ported (no-ops)
 
-    static func worldmapStep(_ s: RunState, _ f: FrameState) {}  // S5, X6
+    /// The ego block of `frame_in` (`ego_sens` keys after the speed / heading block).
+    static func egoSensJSON(_ e: EgoSens) -> [(String, JSONValue)] {
+        guard e.present else { return [] }
+        let gps: JSONValue = e.gps.map {
+            jobj([("lat", jopt($0.lat)), ("lon", jopt($0.lon)), ("speedMps", jopt($0.speedMps)), ("dop", jnum($0.dop)),
+                  ("fix", jint($0.fix)), ("good", .bool($0.good))])
+        } ?? .null
+        var d: [(String, JSONValue)] = [("pitchDeg", jopt(e.pitchDeg)), ("rollDeg", jopt(e.rollDeg)), ("gps", gps)]
+        if let v = e.rollCorrectDeg { d.append(("rollCorrectDeg", jnum(v))) }
+        if let v = e.horizonImageY { d.append(("horizonImageY", jnum(v))) }
+        if let v = e.pitchRateDegS { d.append(("pitchRateDegS", jnum(v))) }
+        return d
+    }
+
+    // py: engine/pipeline/stages.py:worldmap_step
+    static func worldmapStep(_ s: RunState, _ f: FrameState) {
+        f.corridorOut = nil
+        guard let smap = s.smap else { return }
+        if s.walkOn { smap.setWalkYaw(f.walkYaw) }  // the map's corridor and "ahead" tests follow the walking axis
+        // the map of this frame (causal), fed with the same ego values the hazards.json stores
+        var ego: [(String, JSONValue)] = [("speedMps", jopt(roundOpt(f.egoSpeed, 2))), ("headingDeg", jopt(roundOpt(f.heading, 1))),
+                                          ("stationary", .bool(f.stationary)),
+                                          ("depthPitchDeg", s.plane ? jopt(roundOpt(s.anchor?.pitchDeg, 1)) : .null)]
+        ego += egoSensJSON(f.egoSens)
+        f.frameIn = jobj([("horizon", jnum(pyRound(s.horizon, 4))), ("scale", jnum(pyRound(s.scale.value, 3))),
+                          ("depthScale", jopt(f.depthScaleOut)), ("dcorr", f.dcRep ?? .null), ("ego", jobj(ego))])
+        let frameIn = f.frameIn ?? .null
+        let items = f.items ?? []
+        if f.keyframe {
+            smap.update(f.t, f.i, frameIn, f.dmap, f.grid.data)
+            s.mapMs.append(smap.ms)
+            for it in items { smap.measure(it) }
+        } else {  // no image: dead-reckon the pose, read the map there, keep the items' measured places
+            smap.advance(f.t, f.i, frameIn)
+        }
+        if s.mapMode && f.keyframe {
+            var tr: [Int: Track] = [:]
+            for (k, v) in s.tracks.items { tr[k] = v }
+            mapSource(items, tr, smap, wtOn: s.wtOn, trusted: s.wtTrusted, s.srcCfg, f.t, s.stepLen, f.egoMotion ?? f.egoSpeed,
+                      &s.srcCounts,
+                      imageNearM: s.mobile && f.lidScale != nil ? (s.srcCfg["lidarNearM"].double ?? 0.0) : 0.0)
+        }
+        f.seenNow = Set(items.map(\.trackId))
+        var out = items
+        for (tid, tr) in s.tracks.items {
+            if f.seenNow?.contains(tid) == true || tr.ghostSrc == nil { continue }
+            f.g = smap.ghost(tr, f.t)
+            guard let g = f.g else {
+                tr.ghostSrc = nil
+                tr.ghostT0 = nil
+                continue
+            }
+            tr.ghostT0 = tr.ghostT0 ?? f.t
+            tr.lastT = f.t
+            tr.presentRun += f.keyframe ? 1 : 0  // counted on keyframes
+            g.presentRun = tr.presentRun
+            out.append(g)
+        }
+        f.items = out
+        f.corridorOut = smap.corridor()
+    }
     static func trackingCoast(_ s: RunState, _ f: FrameState) {}  // S3, X4
     static func motionRoles(_ s: RunState, _ f: FrameState) {}  // S3, X4
     static func trackingJumpFinal(_ s: RunState, _ f: FrameState) {}  // S3, X4
