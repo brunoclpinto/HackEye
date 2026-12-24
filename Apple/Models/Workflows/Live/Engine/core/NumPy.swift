@@ -69,7 +69,10 @@ public nonisolated enum NP {
     public static func arange(_ start: Double, _ stop: Double, _ step: Double) -> [Double] {
         let n = Int(((stop - start) / step).rounded(.up))
         guard n > 0 else { return [] }
-        return (0..<n).map { start + Double($0) * step }
+        // numpy's DOUBLE_fill: a[0] = start, a[1] = start + step, then start + i * delta with delta = a[1] - a[0]
+        // (fused multiply-add on arm64)
+        let delta = (start + step) - start
+        return (0..<n).map { $0 == 0 ? start : ($0 == 1 ? start + step : start.addingProduct(Double($0), delta)) }
     }
 
     /// `np.hanning(n)`.
