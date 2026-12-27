@@ -161,6 +161,16 @@ async function startAnalysis() {
   await submitAnalysis(body, false);
 }
 
+/** HKA26.2 L2: one click, a run on exactly the frames the app analysed (the recording's timings sidecar), default settings. */
+async function analyseAppFrames() {
+  if (!S.rec?.timings) return;
+  const body = { recording: S.rec.id, model: $("#modelSel").value, profile: $("#profileSel").value || "default",
+    frameTimesFrom: S.rec.timings.split("/").pop(), orientation: $("#orientSel").value, side: $("#sideSel").value };
+  if ($("#depthSel").value && $("#depthSel").value !== "none") body.depth = $("#depthSel").value;
+  body.device = $("#deviceSel").value;
+  await submitAnalysis(body, false);
+}
+
 /** POST the run request. A finished run with the same settings comes back `reused`: say so and offer Re-analyse (force). */
 async function submitAnalysis(body, force) {
   const note = $("#reusedNote");
@@ -388,6 +398,7 @@ export async function loadRun(runId, { seek = true, t } = {}) {
 
 export function wire() {
   on("load-runs", loadRuns);
+  on("analyse-app-frames", analyseAppFrames);
   on("watch-active-run", watchActiveRun);
   on("set-busy", setBusy);
   on("unload-run", unloadRun);

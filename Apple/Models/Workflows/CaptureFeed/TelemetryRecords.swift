@@ -28,9 +28,14 @@ public nonisolated struct TelemetryHeader: Codable, Sendable {
   public var video: Video
   public var motion: Motion
   public var location: Location
-  public var lidar: Lidar
+  /// v1 depth block (AVCapture LiDAR). Nil in ARKit mode, where `depth` is written instead.
+  public var lidar: Lidar?
   /// Parts of one Start..Stop: a new part starts at every orientation change (plan v26.1.1, change 1).
   public var segment: Segment?
+  /// ARKit mode (HKA26.2): `{enabled, sensor: "arkit", file}` replaces `lidar`.
+  public var depth: Depth?
+  /// ARKit mode (HKA26.2): format, world alignment, scene depth, plane detection.
+  public var arkit: ARKitCaptureInfo?
 
   public struct Segment: Codable, Sendable {
     /// Name of the first part of the session.
@@ -118,6 +123,19 @@ public nonisolated struct TelemetryHeader: Codable, Sendable {
   public struct Lidar: Codable, Sendable {
     public var enabled: Bool
     public var file: String?
+  }
+
+  /// Spec v2 depth block (`common/docs/iphone-recording.md` section 9).
+  public struct Depth: Codable, Sendable, Equatable {
+    public var enabled: Bool
+    public var sensor: String
+    public var file: String?
+
+    public init(enabled: Bool, sensor: String, file: String?) {
+      self.enabled = enabled
+      self.sensor = sensor
+      self.file = file
+    }
   }
 }
 

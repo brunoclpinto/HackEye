@@ -2740,3 +2740,26 @@ Key numbers: L, hindsight mean |dev| DA2 1.85 m, hkm-depth 1.58 (-0.27 [-0.28, -
 **Rules / process.** The Lab default and the `tools/ab` target are `hkm`; `sensor_ab.RUNS` picks the latest default `hkm` runs, falling back to the v26.5.20 DA2-era runs while the cron has not re-created them. The hindsight truth stays keyed to the old c1 hazards. Opus does the bump, the restart (the cron re-creates the four default runs with `hkm`), the E2E, the `~/models` cleanup, the Xcode prompt (`testDA2Timings`) and the mail.
 
 **Known issues.** I / GI trade-off above; the far curve is a 3-4 % correction on thin 6-10 m truth (flat beyond 10 m); warnings are scored against the DA2-era c1 until the new default runs exist; the gate files `stages.py`, `sensor_ab.py`, `nearwarn.py`, `reviewscore.py` carried baseline lint / mypy findings (fixed, behaviour unchanged).
+
+## v26.5.22 L1 (2026-12-22): device parity kit for HKA26.2 (no VERSION bump yet)
+
+- **User:** the Lab default goes onto the iPhone with audio only; the Swift port is done by Claude Code in Xcode; the app is Swift only (no OpenCV); the live workflow runs free (latest frame wins).
+- **Built:**
+  - `tools/export_device_config.py` → `common/config/device/hkm-v26.5.22.json` (sha256 959c20a6…);
+  - `tools/parity_golden.py` → `common/fixtures/parity/` (six 12 s cases, 55 MB) + full 0–450 s replay in `~/media/hackeye/parity/` (347 MB);
+  - the `frameTimes` / `frameTimesFrom` run option.
+- **Verified:** replaying 0–907 s from the stored inputs gives `events.json` / `hazards.json` identical to the Lab's `c1`; `verify` is bit-exact on every case; `check.sh` green.
+- **Deviations from device-parity.md §2.1, forced by the 60 MB cap:** 12 s windows, stage dumps every 4th frame, digests from 64 elements, `$same` references, LiDAR stored as provider answers (see `common/fixtures/parity/README.md`).
+- **VERSION:** the bump to v26.5.22 (Lab wipe + E2E) happens with L2, the import / compare work. L1 changes no run output.
+
+## v26.5.22 (2026-12-22): app sidecar import, app-vs-Lab compare, cost view (HKA26.2 L2)
+
+- **Recordings:** each recording dict now carries `timings` / `live`; ARKit recordings show `depthSensor: "arkit"`. `iphone.extract` adds `arpose_t` / `arpose` / `arpose_tracking` / `planes` only when the telemetry has ARKit lines, so the output for older recordings is unchanged.
+- **API:** `GET /api/recordings/{id}/live`, `GET /api/recordings/{id}/timings`, `GET /api/runs/{id}/collisions/{cid}/compare-app`. The compare reuses `match_events` (A = app, B = Lab). App events outside the run's analysed span are reported as `outsideRun`.
+- **UI:**
+  - "App vs Lab (live)": the diff lists, median audio latency, and verdicts on app rows;
+  - "Analyse app frames": a run with `frameTimesFrom` = the timings sidecar, using the Analyse panel's current settings;
+  - "Cost (app timings)": per-stage p50 / p90, top 5, an fps sparkline and thermal.
+- **Reviews:** app verdicts carry `source: "app"`; no `source` means lab, so the stored files and the export are unchanged for Lab verdicts. App verdicts don't auto-correct Lab events.
+- **Fix:** `tests/test_tools_imports.py` lists the L1 tools; its resolver now imports `from pkg import submodule` names.
+- **Verification:** `check.sh` green (the full suite had 3 failures before the fix, all in the tool table). E2E after the re-analysis: 114 / 114 old tests passed. The new tests passed 5 / 5 three times in a row after three test-side fixes: expand the collapsed panel, scroll before clicking the sparkline, wait for the toggle-event message. Total 119 / 119.

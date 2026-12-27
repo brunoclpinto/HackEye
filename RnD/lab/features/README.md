@@ -12,7 +12,8 @@ The small per-feature stores of the Lab and the collision A/B comparison. May im
 | `issues.py` | `CATALOGUE`, `IssuesError`, `list_issues`, `update`, `reset`, `export_items` | `issues.*` |
 | `sounds.py` | `SoundsError`, `FIELDS`, `get`, `put`, `reset`, `profile` | `sounds.*` |
 | `display.py` | `DisplayError`, `MAPPING_RE`, `get`, `put`, `reset`, `default_opacity` | `display.*` |
-| `compare.py` | `_flatten`, `_settings_diff`, `_events`, `_same`, `match_events`, `compare` | `collisions.*` |
+| `compare.py` | `_flatten`, `_settings_diff`, `_events`, `lab_events`, `_same`, `match_events`, `compare` | `collisions.*` |
+| `appsidecars.py` | v26.5.22: `read_live`, `live_doc`, `compare_app`, `cost_doc`, `sidecar_path`, `SidecarError` (the app's `.live.jsonl` / `.timings.jsonl`; `compare_app` reuses `compare.match_events`) | `api.appsidecars` |
 
 `reviews`, `notes`, `issues`, `sounds`, `display` and `collisions` delete these names and forward each to its home through
 `lab/_forward.py`, so `monkeypatch.setattr(issues, "CATALOGUE", path)` rebinds `lab.features.issues.CATALOGUE`.

@@ -1,0 +1,7 @@
+{"type":"header","spec":"hackeye-live/1","name":"Walk-center-iphone-0001","configSha256":"abababababababababababababababababababababababababababababababab","labVersion":"v26.5.22"}
+{"type":"speech","t":1002.1,"frameT":1002.0,"role":"danger","text":"Pole ahead","trackId":3,"urgency":"danger","clock":12,"clockText":"12","pan":0.0,"spokenT":1002.3}
+{"type":"tone","t":1002.02,"frameT":1002.0,"kind":"collision-center","frequencyHz":880,"durationSeconds":0.08,"gain":1.0,"chirp":null,"pan":0.0,"playedT":1002.05}
+{"type":"speech","t":1005.1,"frameT":1005.0,"role":"danger","text":"Person left","trackId":4,"urgency":"none","clock":10,"pan":-0.5,"spokenT":1005.2}
+{"type":"beeps","t":1007.1,"frameT":1007.0,"tEnd":1008.6,"kind":"collision-center","label":"pole","clock":12,"minSteps":2.1,"urgency":"danger","text":"pole"}
+{"type":"speech","t":1010.9,"frameT":1010.8,"role":"danger","text":"Stairs","trackId":9,"urgency":"none","clock":12,"skipped":true,"skipReason":"busy"}
+{"type":"end","t":1011.0,"speech":3,"tones":1,"beeps":1}

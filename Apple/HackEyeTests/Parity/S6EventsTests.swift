@@ -1,0 +1,42 @@
+//
+//  S6EventsTests.swift
+//  HackEyeTests
+//
+//  HKA26.2 X7: event parity. Replaying a case must produce the Lab's `events.json` (text, order, role, label, kind,
+//  counts, `t`) and its `hazards.json` within the §3 tolerances (device-parity.md).
+//
+
+import Foundation
+import Testing
+@testable import HackEye
+
+@Suite("S6 events + hazards (parity)")
+struct S6EventsTests {
+
+    /// The walking-frame diagnostics the offline harness adds (shifts / segments; see the X3 log entry): not part of
+    /// the live engine.
+    static let offlineOnly: Set<String> = ["shiftsS", "segments", "segmentIqrDeg"]
+
+    static func strip(_ v: JSONValue) -> JSONValue {
+        guard case .object(var o) = v else { return v }
+        for k in offlineOnly { o.removeValue(forKey: k) }
+        return .object(o)
+    }
+
+    @Test("events.json and hazards.json match the Lab", arguments: S2SceneTests.cases)
+    func documents(_ name: String) throws {
+        let golden = try GoldenCase(name)
+        let s = Pipeline().run(golden.inputs)
+        let gEvents = try JSONValue.parse(Data(contentsOf: golden.dir.appendingPathComponent("events.json")))
+        var out: [String] = []
+        var sha = 0
+        let gev = gEvents["events"].array ?? [], sev = s.eventsDoc["events"].array ?? []
+        #expect(gev.count == sev.count, "\(name): \(gev.count) golden events, \(sev.count) Swift")
+        Compare.values(gEvents, Canon.json(s.eventsDoc), "events", &out, &sha)
+        var gHaz = try JSONValue.parse(Data(contentsOf: golden.dir.appendingPathComponent("hazards.json")))
+        gHaz["settings"]["walkingFrame"] = Self.strip(gHaz["settings"]["walkingFrame"])
+        Compare.values(gHaz, Canon.json(s.hazardsDoc), "hazards", &out, &sha)
+        let detail = out.prefix(25).joined(separator: "\n")
+        #expect(out.isEmpty, "\(name): \(out.count) mismatches:\n\(detail)")
+    }
+}

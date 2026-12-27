@@ -22,6 +22,8 @@ public nonisolated struct LidarFileHeader: Codable, Sendable {
   public var orientation: VideoOrientation
   public var rotationAppliedDeg: Int
   public var calibration: Calibration?
+  /// Depth source in spec v2 (`arkit`); left out for the v1 AVCapture LiDAR files.
+  public var sensor: String?
 
   public struct Calibration: Codable, Sendable {
     /// 3x3, row-major rows, in the reference dimensions.

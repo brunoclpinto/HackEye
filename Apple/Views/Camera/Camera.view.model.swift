@@ -47,12 +47,19 @@ class CameraViewModel: ObservableObject {
     switch state {
       case .connected, .stopped:
         await device.start()
+        let capture = CaptureSettings.current()
+        let live = LiveSettings.enabled()
         if
           !camera.isRegistration,
-          CaptureSettings.current().enabled,
+          capture.enabled || live,
           await device.state == .started
         {
-          hub.setWorkflows([CaptureFeedWorkflow(settings: CaptureSettings.current())])
+          // Capture feed records; Live guidance (HKA26.2) speaks and beeps, and writes its sidecars into the recording.
+          let recorder = capture.enabled ? CaptureFeedWorkflow(settings: capture) : nil
+          var workflows: [any FeedWorkflow] = []
+          if let recorder { workflows.append(recorder) }
+          if live { workflows.append(LiveWorkflow(sink: recorder, capture: capture)) }
+          hub.setWorkflows(workflows)
           if let info = await device.captureInfo() {
             await hub.start(camera: info)
           }

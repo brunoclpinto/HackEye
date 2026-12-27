@@ -81,6 +81,7 @@ export async function refreshRecordings() {
     if (S.rec.proxy?.status === "ready" && S.loadedVideoRec !== S.rec.id) attachVideo();
     else updateStageMsg();
   }
+  emit("render-app-panels");
   const building = S.recs.some((r) => r.proxy?.status === "building");
   clearTimeout(S.recPoll);
   if (building) S.recPoll = setTimeout(refreshRecordings, 2000);
@@ -138,6 +139,7 @@ export async function selectRecording(id, { keepRun = false } = {}) {
     if (isNarrow()) { $("#secLib").open = false; $("#stage").scrollIntoView({ behavior: "smooth", block: "start" }); }
   }
   emit("sync-default-range");
+  emit("render-app-panels");
   writeHash();
 }
 

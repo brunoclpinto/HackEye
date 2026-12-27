@@ -80,6 +80,9 @@ private struct CaptureFeedSettingsView: View {
   @AppStorage(CaptureSettings.Key.side) private var side = MountSide.center.rawValue
   /// Metres; 0 means not set.
   @AppStorage(CaptureSettings.Key.userHeightM) private var userHeightM = 0.0
+  @AppStorage(CaptureSettings.Key.arkit) private var arkit = false
+  /// HKA26.2: the Lab default run live, audio only (on by default).
+  @AppStorage(LiveSettings.key) private var liveGuidance = true
 
   /// Height the stepper starts from when no height is set yet.
   private let defaultStartHeightM = 1.70
@@ -95,6 +98,23 @@ private struct CaptureFeedSettingsView: View {
         }
 
       if enabled {
+        Toggle("ARKit", isOn: $arkit)
+          .accessibilityLabel("ARKit recording")
+          .accessibilityHint(
+            "Records through ARKit with world tracking, depth and planes instead of the plain camera. Applies to the Wide camera."
+          )
+      }
+
+      Toggle("Live guidance", isOn: $liveGuidance)
+        .accessibilityHint("Speaks and beeps about obstacles ahead while a camera runs")
+        .onChange(of: liveGuidance) { _, isOn in
+          if isOn {
+            LocationRecorder.requestAuthorizationIfNeeded()
+          }
+        }
+
+      if enabled || liveGuidance {
+
         Picker("Location", selection: $location) {
           ForEach(MountLocation.allCases, id: \.rawValue) { option in
             Text(locationLabel(option)).tag(option.rawValue)

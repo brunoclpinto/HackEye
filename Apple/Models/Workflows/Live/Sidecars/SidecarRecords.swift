@@ -1,0 +1,388 @@
+//
+//  SidecarRecords.swift
+//  HackEye
+//
+//  One Codable type per line of `<name>.timings.jsonl` and `<name>.live.jsonl` (contract
+//  `common/docs/device-parity.md` section 4). Field names are the contract's. Optional fields are left out of
+//  the JSON when nil, except `chirp`, which is written as `null` like in the contract.
+//  All `t` values are host time in seconds, the clock of `telemetry.jsonl`.
+//
+
+import Foundation
+
+/// The spec identifiers written into the sidecars.
+public nonisolated enum SidecarSpec {
+  public static let timings = "hackeye-timings/1"
+  public static let live = "hackeye-live/1"
+}
+
+/// Position of a part in a recorded chain (same meaning as the telemetry header's `segment`).
+public nonisolated struct SidecarSegment: Codable, Sendable, Equatable {
+  public var session: String
+  public var part: Int
+  public var previous: String?
+
+  public init(session: String, part: Int, previous: String? = nil) {
+    self.session = session
+    self.part = part
+    self.previous = previous
+  }
+}
+
+// MARK: - What the live workflow tells the recorder once
+
+/// Identity of the live run, for the sidecar headers. Given by the live workflow in `beginLive(info:)`.
+public nonisolated struct LiveSidecarInfo: Sendable, Equatable {
+  public var configSha256: String
+  public var labVersion: String
+  /// `seg` / `depth` to their file and compute units.
+  public var models: [String: TimingsHeader.ModelInfo]
+  /// `free` for the free-running scheduler.
+  public var scheduler: String
+  /// Stage names in pipeline order.
+  public var stages: [String]
+  /// The `motion` lines are written for every Nth source frame (1 = every frame); nil leaves the key out.
+  public var motionEvery: Int?
+
+  public init(
+    configSha256: String, labVersion: String, models: [String: TimingsHeader.ModelInfo] = [:],
+    scheduler: String = "free", stages: [String] = [], motionEvery: Int? = nil
+  ) {
+    self.configSha256 = configSha256
+    self.labVersion = labVersion
+    self.models = models
+    self.scheduler = scheduler
+    self.stages = stages
+    self.motionEvery = motionEvery
+  }
+}
+
+// MARK: - timings.jsonl
+
+public nonisolated struct TimingsHeader: Codable, Sendable, Equatable {
+  public struct ModelInfo: Codable, Sendable, Equatable {
+    public var file: String
+    public var computeUnits: String
+
+    public init(file: String, computeUnits: String) {
+      self.file = file
+      self.computeUnits = computeUnits
+    }
+  }
+
+  public var type = "header"
+  public var spec = SidecarSpec.timings
+  public var name: String
+  /// Model identifier, for example `iPhone13,4`.
+  public var device: String
+  /// For example `27.2.1` (no `iOS ` prefix).
+  public var os: String
+  public var configSha256: String
+  public var labVersion: String
+  public var models: [String: ModelInfo]
+  public var scheduler: String
+  public var stages: [String]
+  /// The `motion` lines cover every Nth source frame.
+  public var every: Int?
+  /// Which part of a chain this file belongs to.
+  public var segment: SidecarSegment?
+
+  public init(
+    name: String, device: String, os: String, configSha256: String, labVersion: String,
+    models: [String: ModelInfo], scheduler: String, stages: [String], every: Int? = nil,
+    segment: SidecarSegment? = nil
+  ) {
+    self.name = name
+    self.device = device
+    self.os = os
+    self.configSha256 = configSha256
+    self.labVersion = labVersion
+    self.models = models
+    self.scheduler = scheduler
+    self.stages = stages
+    self.every = every
+    self.segment = segment
+  }
+}
+
+/// One processed (analysed) frame.
+public nonisolated struct TimingsFrame: Codable, Sendable, Equatable {
+  public var type = "frame"
+  /// When processing finished.
+  public var t: Double
+  /// The camera timestamp of the frame. The recorder finds the part by it.
+  public var frameT: Double
+  /// 0-based index of the processed frame.
+  public var i: Int
+  /// Source frame index. The caller gives the index in its own count of frames; the recorder replaces it with
+  /// the telemetry `frame.i` of the part's `.mov` when it can find the frame by `frameT`.
+  public var src: Int
+  /// Source frames skipped since the previous processed frame.
+  public var droppedSince: Int
+  public var queueMs: Double
+  /// Milliseconds per stage (`seg`, `depth`, `motion`, `preprocess`, `audio` and the rule stages).
+  public var stages: [String: Double]
+  public var totalMs: Double
+  /// `ProcessInfo.ThermalState` as `nominal`, `fair`, `serious` or `critical`.
+  public var thermal: String
+
+  public init(
+    t: Double, frameT: Double, i: Int, src: Int, droppedSince: Int, queueMs: Double,
+    stages: [String: Double], totalMs: Double, thermal: String
+  ) {
+    self.t = t
+    self.frameT = frameT
+    self.i = i
+    self.src = src
+    self.droppedSince = droppedSince
+    self.queueMs = queueMs
+    self.stages = stages
+    self.totalMs = totalMs
+    self.thermal = thermal
+  }
+}
+
+/// The per-source-frame motion step.
+public nonisolated struct TimingsMotion: Codable, Sendable, Equatable {
+  public var type = "motion"
+  public var t: Double
+  public var frameT: Double
+  /// As in `TimingsFrame.src`.
+  public var src: Int
+  public var ms: Double
+
+  public init(t: Double, frameT: Double, src: Int, ms: Double) {
+    self.t = t
+    self.frameT = frameT
+    self.src = src
+    self.ms = ms
+  }
+}
+
+public nonisolated struct TimingsEnd: Codable, Sendable, Equatable {
+  public var type = "end"
+  public var t: Double
+  /// Processed frames.
+  public var frames: Int
+  /// Source frames of the part (the `.mov`'s frame count).
+  public var sourceFrames: Int
+  /// `sourceFrames - frames`, not below 0.
+  public var dropped: Int
+  /// `(frames - 1) / (last frame t - first frame t)`; 0 with fewer than two frames.
+  public var fps: Double
+  public var stagesP50: [String: Double]
+  public var stagesP90: [String: Double]
+  public var totalP50: Double
+  public var totalP90: Double
+
+  public init(
+    t: Double, frames: Int, sourceFrames: Int, dropped: Int, fps: Double,
+    stagesP50: [String: Double], stagesP90: [String: Double], totalP50: Double, totalP90: Double
+  ) {
+    self.t = t
+    self.frames = frames
+    self.sourceFrames = sourceFrames
+    self.dropped = dropped
+    self.fps = fps
+    self.stagesP50 = stagesP50
+    self.stagesP90 = stagesP90
+    self.totalP50 = totalP50
+    self.totalP90 = totalP90
+  }
+}
+
+// MARK: - live.jsonl
+
+public nonisolated struct LiveHeader: Codable, Sendable, Equatable {
+  public var type = "header"
+  public var spec = SidecarSpec.live
+  public var name: String
+  public var configSha256: String
+  public var labVersion: String
+  public var segment: SidecarSegment?
+
+  public init(name: String, configSha256: String, labVersion: String, segment: SidecarSegment? = nil) {
+    self.name = name
+    self.configSha256 = configSha256
+    self.labVersion = labVersion
+    self.segment = segment
+  }
+}
+
+/// The Lab's `events.json` items (`RnD/lab/CONTRACTS.md` section 7.15) plus the contract's additions
+/// (`frameT`, `spokenT` / `playedT`, `skipped`). `urgency` is the Lab's string (`none`, `danger`, `final`).
+public nonisolated struct LiveSpeech: Codable, Sendable, Equatable {
+  public var type = "speech"
+  public var t: Double
+  public var frameT: Double
+  public var role: String
+  public var text: String
+  public var trackId: Int?
+  public var urgency: String?
+  public var clock: Int?
+  public var clockText: String?
+  public var pan: Double?
+  /// When the speech actually started.
+  public var spokenT: Double?
+  /// True when the audio layer dropped the utterance (still busy); `skipReason` says why.
+  public var skipped: Bool?
+  public var skipReason: String?
+
+  public init(
+    t: Double, frameT: Double, role: String, text: String, trackId: Int? = nil, urgency: String? = nil,
+    clock: Int? = nil, clockText: String? = nil, pan: Double? = nil, spokenT: Double? = nil,
+    skipped: Bool? = nil, skipReason: String? = nil
+  ) {
+    self.t = t
+    self.frameT = frameT
+    self.role = role
+    self.text = text
+    self.trackId = trackId
+    self.urgency = urgency
+    self.clock = clock
+    self.clockText = clockText
+    self.pan = pan
+    self.spokenT = spokenT
+    self.skipped = skipped
+    self.skipReason = skipReason
+  }
+}
+
+public nonisolated struct LiveTone: Codable, Sendable, Equatable {
+  public struct Chirp: Codable, Sendable, Equatable {
+    public var count: Int
+    public var gapSeconds: Double
+    public var attackSeconds: Double
+
+    public init(count: Int, gapSeconds: Double, attackSeconds: Double) {
+      self.count = count
+      self.gapSeconds = gapSeconds
+      self.attackSeconds = attackSeconds
+    }
+  }
+
+  public var type = "tone"
+  public var t: Double
+  public var frameT: Double
+  public var kind: String
+  public var role: String?
+  public var trackId: Int?
+  public var urgency: String?
+  public var frequencyHz: Double
+  public var durationSeconds: Double
+  public var gain: Double?
+  /// Written as `null` when absent.
+  public var chirp: Chirp?
+  public var pan: Double?
+  /// When the tone actually started.
+  public var playedT: Double?
+  public var skipped: Bool?
+  public var skipReason: String?
+
+  public init(
+    t: Double, frameT: Double, kind: String, role: String? = nil, trackId: Int? = nil, urgency: String? = nil,
+    frequencyHz: Double, durationSeconds: Double, gain: Double? = nil, chirp: Chirp? = nil, pan: Double? = nil,
+    playedT: Double? = nil, skipped: Bool? = nil, skipReason: String? = nil
+  ) {
+    self.t = t
+    self.frameT = frameT
+    self.kind = kind
+    self.role = role
+    self.trackId = trackId
+    self.urgency = urgency
+    self.frequencyHz = frequencyHz
+    self.durationSeconds = durationSeconds
+    self.gain = gain
+    self.chirp = chirp
+    self.pan = pan
+    self.playedT = playedT
+    self.skipped = skipped
+    self.skipReason = skipReason
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type, t, frameT, kind, role, trackId, urgency, frequencyHz, durationSeconds, gain, chirp, pan
+    case playedT, skipped, skipReason
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(type, forKey: .type)
+    try container.encode(t, forKey: .t)
+    try container.encode(frameT, forKey: .frameT)
+    try container.encode(kind, forKey: .kind)
+    try container.encodeIfPresent(role, forKey: .role)
+    try container.encodeIfPresent(trackId, forKey: .trackId)
+    try container.encodeIfPresent(urgency, forKey: .urgency)
+    try container.encode(frequencyHz, forKey: .frequencyHz)
+    try container.encode(durationSeconds, forKey: .durationSeconds)
+    try container.encodeIfPresent(gain, forKey: .gain)
+    try container.encode(chirp, forKey: .chirp)
+    try container.encodeIfPresent(pan, forKey: .pan)
+    try container.encodeIfPresent(playedT, forKey: .playedT)
+    try container.encodeIfPresent(skipped, forKey: .skipped)
+    try container.encodeIfPresent(skipReason, forKey: .skipReason)
+  }
+}
+
+/// One beeps episode: what the review panel and the timeline show.
+public nonisolated struct LiveBeeps: Codable, Sendable, Equatable {
+  public var type = "beeps"
+  public var t: Double
+  public var tEnd: Double
+  public var kind: String
+  public var role: String?
+  public var trackId: Int?
+  public var label: String?
+  public var clock: Int?
+  public var minSteps: Double?
+  public var urgency: String?
+  public var text: String
+
+  public init(
+    t: Double, tEnd: Double, kind: String, role: String? = nil, trackId: Int? = nil, label: String? = nil,
+    clock: Int? = nil, minSteps: Double? = nil, urgency: String? = nil, text: String
+  ) {
+    self.t = t
+    self.tEnd = tEnd
+    self.kind = kind
+    self.role = role
+    self.trackId = trackId
+    self.label = label
+    self.clock = clock
+    self.minSteps = minSteps
+    self.urgency = urgency
+    self.text = text
+  }
+}
+
+public nonisolated struct LiveEnd: Codable, Sendable, Equatable {
+  public var type = "end"
+  public var t: Double
+  public var speech: Int
+  public var tones: Int
+  public var beeps: Int
+
+  public init(t: Double, speech: Int, tones: Int, beeps: Int) {
+    self.t = t
+    self.speech = speech
+    self.tones = tones
+    self.beeps = beeps
+  }
+}
+
+/// One line of the live sidecar between header and end.
+public nonisolated enum LiveEvent: Sendable, Equatable {
+  case speech(LiveSpeech)
+  case tone(LiveTone)
+  case beeps(LiveBeeps)
+
+  /// Time used to route the line to a part and to order it.
+  public var t: Double {
+    switch self {
+      case .speech(let e): return e.t
+      case .tone(let e): return e.t
+      case .beeps(let e): return e.t
+    }
+  }
+}

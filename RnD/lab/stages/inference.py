@@ -87,7 +87,13 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
 
     start, end, fps = req["start"], req["end"], req["fps"]
     kf_every = int(req.get("keyframeEvery", 1))  # v26.4.9: the networks run on every kf_every-th frame only
-    n_target = int(np.ceil((end - start) * fps - 1e-9))
+    # v26.5.22: an explicit frame list (``frameTimes``) replaces the fixed rate; the nearest source frame of each time
+    ticks: list[float] = (
+        [float(t) for t in req["frameTimes"]]
+        if req.get("frameTimes")
+        else [start + k / fps for k in range(int(np.ceil((end - start) * fps - 1e-9)))]
+    )
+    n_target = len(ticks)
     out = runs.run_dir(run_id)
     masks_dir = out / "masks"
     if masks_dir.exists():
@@ -151,12 +157,12 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
     try:
         for k in range(n_target):
             ctx.check_cancel()
-            got = reader.read(start + k / fps)
+            got = reader.read(ticks[k])
             if got is None:
                 break
             frame_t, bgr = got
-            if reader.frame_t is not None and times and frame_t <= times[-1] + 1e-9:
-                continue  # a gap in the video: this tick falls on the frame the last one already took
+            if (reader.frame_t is not None or req.get("frameTimes")) and times and frame_t <= times[-1] + 1e-9:
+                continue  # a gap in the video (or two listed times on one frame): the frame the last tick already took
             if k % kf_every:  # not a keyframe: the keyframe's grid and depth stand in (the collision pass ignores them)
                 i = len(grids)
                 grids.append(grids[-1])

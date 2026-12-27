@@ -142,7 +142,7 @@ Phone recordings (spec `common/docs/iphone-recording.md` v1 + section 9 v2, `com
 
 | name | kind | purpose |
 |---|---|---|
-| `iphone.extract` / `read_telemetry` / `lens_from` / `map_axes` | functions | iOS telemetry (CoreMotion `imu` lines), v26.5.0; **unchanged in v26.5.5** |
+| `iphone.extract` / `read_telemetry` / `lens_from` / `map_axes` | functions | iOS telemetry (CoreMotion `imu` lines), v26.5.0; **unchanged in v26.5.5**; v26.5.22 (HKA26.2 L2): `read_telemetry` also returns the raw `arpose` / `planes` lines and `extract` adds `arpose_t`, `arpose` ((N, 4, 4) row-major camera-to-world), `arpose_tracking` (index into `iphone.ARPOSE_TRACKING`) and `planes` **only when the file has ARKit lines** (other output unchanged; `common/docs/device-parity.md` section 5) |
 | `lidar.open` -> `LidarReader` | function / class | the `HELIDAR1` depth container (iOS LiDAR `.lidar.bin`, Android `.depth.bin`; header `sensor` = `lidar` / `tof` / `arcore`) |
 | `android.extract` / `read_telemetry` | functions | Android telemetry: per-sensor `accl` / `gyro` / `grav` / `rotvec` lines, camera-clock `sync`, `K`, fused `gps` |
 | `android.orientation_of`, `map_axes`, `enu_to_nwu`, `quat_mul` | functions | display rotation -> axis map key; ROTATION_VECTOR (ENU) -> the CoreMotion x-north / y-west / z-up frame |

@@ -9,6 +9,7 @@ The REST endpoints of the Lab as FastAPI `APIRouter`s (v26.3.0 p5-06). Handler b
 | `deps` | `_collision()` (503 while `collision` cannot import), `_recording()`, `_run()` (404), `_coll_call`, `_cid` |
 | `system` | `GET /api/version`, `POST /api/client-log`; `frontend_router`: `GET /`; `STATIC_DIR`, `VERSION_FILE`, `_last_wipe` |
 | `recordings` | list, proxy build, `/media/{name}`, per-recording settings (+ validators) |
+| `appsidecars` | v26.5.22 (HKA26.2 L2): `GET /api/recordings/{id}/live`, `GET /api/recordings/{id}/timings`, `GET /api/runs/{id}/collisions/{cid}/compare-app` (`lab.features.appsidecars`); registered right after `recordings` |
 | `config` | `GET /api/config/collision`, `GET /api/models` |
 | `runs` | submit, cancel, list, get |
 | `collisions` | collision re-runs: start, cancel, list, compare, label, delete |

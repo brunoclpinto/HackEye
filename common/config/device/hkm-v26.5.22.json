@@ -1,0 +1,1921 @@
+{
+  "spec": "hackeye-device-config/1",
+  "labVersion": "v26.5.22",
+  "depthProfile": "hkm",
+  "collision": {
+    "version": "v26.2.14",
+    "defaultMount": "chest",
+    "defaultHfovDeg": 118,
+    "mountPresets": {
+      "chest": {
+        "label": "Chest",
+        "horizon": 0.45,
+        "cameraHeightM": 1.3
+      },
+      "head": {
+        "label": "Head / helmet",
+        "horizon": 0.4,
+        "cameraHeightM": 1.65
+      },
+      "handheld": {
+        "label": "Handheld",
+        "horizon": 0.5,
+        "cameraHeightM": 1.1
+      }
+    },
+    "body": {
+      "defaultUserHeightM": 1.78,
+      "defaultCameraLocation": "chest",
+      "stepRatio": 0.415,
+      "cameraLocations": {
+        "waist": {
+          "label": "Waist",
+          "heightRatio": 0.58,
+          "heightOffsetM": 0.0,
+          "horizon": 0.45,
+          "sideOffsetM": 0.15
+        },
+        "chest": {
+          "label": "Chest",
+          "heightRatio": 0.72,
+          "heightRatioMobile": 0.79,
+          "heightOffsetM": 0.0,
+          "horizon": 0.45,
+          "sideOffsetM": 0.15
+        },
+        "eye": {
+          "label": "Eye (glasses)",
+          "heightRatio": 0.94,
+          "heightOffsetM": 0.0,
+          "horizon": 0.5,
+          "sideOffsetM": 0.07
+        },
+        "head": {
+          "label": "Head",
+          "heightRatio": 1.0,
+          "heightOffsetM": 0.05,
+          "horizon": 0.48,
+          "sideOffsetM": 0.07
+        },
+        "hand": {
+          "label": "Hand",
+          "heightRatio": 0.65,
+          "heightOffsetM": 0.0,
+          "horizon": 0.5,
+          "sideOffsetM": 0.15
+        }
+      }
+    },
+    "source": {
+      "mode": "map",
+      "imageNetSteps": 3.0,
+      "imageNetFrames": 2,
+      "regionPadM": 2.0,
+      "regionMinCells": 2,
+      "maxTrackJumpM": 3.0,
+      "maxTrackJumpFrac": 0.35,
+      "coastFromTracks": true,
+      "lidarNearM": 5.0,
+      "lidarShortM": 0.3,
+      "lidarFarM": 0.3
+    },
+    "horizon": {
+      "source": "fused",
+      "gravityWeight": 0.5,
+      "levelTauS": 30.0,
+      "mobileSource": "absolute",
+      "mobilePitchOffsetDeg": 0.0,
+      "mobileTilt": true
+    },
+    "geometry": {
+      "defaultStepLengthM": 0.7,
+      "laneHalfWidthM": 0.6,
+      "dangerConeFromM": 4.0,
+      "featuresFixedLane": true,
+      "featuresFixedLaneClasses": [
+        "crosswalk"
+      ],
+      "maxRangeM": 30.0,
+      "horizonEma": 0.05,
+      "horizonMaxStep": 0.004,
+      "horizonValidRange": [
+        0.25,
+        0.75
+      ],
+      "minRegionRows": 12
+    },
+    "surfaces": {
+      "groups": {
+        "pedestrian": {
+          "label": "sidewalk",
+          "classes": [
+            "flat sidewalk",
+            "flat pedestrian-area",
+            "flat traffic-island"
+          ]
+        },
+        "bikeLane": {
+          "label": "bike lane",
+          "classes": [
+            "flat bike-lane"
+          ]
+        },
+        "road": {
+          "label": "road",
+          "classes": [
+            "flat road",
+            "flat road-shoulder",
+            "flat service-lane",
+            "flat driveway",
+            "parking"
+          ]
+        },
+        "rail": {
+          "label": "rail track",
+          "classes": [
+            "flat rail-track"
+          ]
+        }
+      },
+      "inside": [
+        "crosswalk",
+        "curb",
+        "lane-line-dashed",
+        "continuous solid",
+        "marking-other",
+        "discrete stop-line",
+        "symbol bicycle",
+        "utility-cover",
+        "object pothole",
+        "void ground"
+      ],
+      "seedBox": [
+        0.4,
+        0.9,
+        0.6,
+        1.0
+      ],
+      "debounceSeconds": 3.0,
+      "minPersistSeconds": 8.0,
+      "windowSeconds": 10.0,
+      "majority": 0.7,
+      "announceFirstSurface": false,
+      "requireCrossingEvidence": true,
+      "passUnderRows": 6,
+      "passUnderGoneSeconds": 1.5,
+      "passUnderMinWidth": 0.15,
+      "evidenceLookbackSeconds": 3.0,
+      "evidenceLeadSeconds": 2.0,
+      "announceGroups": [
+        "road",
+        "rail"
+      ],
+      "mapSurface": {
+        "maxShare": 0.6,
+        "aheadM": [
+          0.5,
+          3.0
+        ],
+        "minCells": 40,
+        "minShare": 0.6
+      }
+    },
+    "classes": {
+      "static": [
+        "pole",
+        "sign",
+        "traffic-light",
+        "traffic-light pedestrians",
+        "traffic-sign",
+        "sidewalk-obstacle",
+        "barrier",
+        "barrier fence",
+        "barrier guard-rail",
+        "divider",
+        "barrier wall",
+        "nature vegetation",
+        "building"
+      ],
+      "moving": [
+        "person",
+        "rider",
+        "vehicle",
+        "animal"
+      ],
+      "feature": [
+        "curb",
+        "crosswalk",
+        "object pothole"
+      ],
+      "people": [
+        "person",
+        "rider",
+        "animal"
+      ],
+      "fast": [
+        "rider",
+        "vehicle"
+      ],
+      "thin": [
+        "pole",
+        "traffic-light",
+        "traffic-light pedestrians",
+        "traffic-sign",
+        "sign"
+      ],
+      "landmark": [
+        "crosswalk"
+      ]
+    },
+    "spokenLabels": {
+      "pole": "pole",
+      "sign": "sign",
+      "traffic-light": "traffic light",
+      "traffic-light pedestrians": "pedestrian light",
+      "traffic-sign": "traffic sign",
+      "sidewalk-obstacle": "obstacle",
+      "barrier": "obstacle",
+      "barrier fence": "obstacle",
+      "barrier guard-rail": "obstacle",
+      "divider": "divider",
+      "barrier wall": "obstacle",
+      "nature vegetation": "vegetation",
+      "building": "building",
+      "person": "person",
+      "rider": "cyclist",
+      "vehicle": "vehicle",
+      "animal": "animal",
+      "curb": "curb",
+      "crosswalk": "crosswalk",
+      "object pothole": "pothole",
+      "utility-cover": "manhole"
+    },
+    "contextSpeak": [
+      "obstacle",
+      "building"
+    ],
+    "beeps": {
+      "follow": {
+        "enabled": true,
+        "followQuietS": 6.0,
+        "lateralM": 0.4,
+        "nearSteps": 1.0,
+        "gapS": 1.5,
+        "windowS": 1.5,
+        "minCloseRatio": 0.4,
+        "minWalkM": 0.4,
+        "minSpanS": 0.5,
+        "gapMaxS": 0.7,
+        "jumpM": 3.0,
+        "besideS": 5.0,
+        "recentS": 4.5,
+        "classes": [
+          "building",
+          "barrier",
+          "barrier wall",
+          "barrier fence",
+          "barrier guard-rail",
+          "divider"
+        ]
+      },
+      "passing": {
+        "enabled": true,
+        "minClosingMps": 0.8,
+        "lateralM": 1.5,
+        "maxSteps": 4.0
+      }
+    },
+    "blocked": {
+      "enabled": true,
+      "aheadM": 3.0,
+      "minAheadM": 0.4,
+      "widthFrac": 0.7,
+      "confirmFrames": 2,
+      "cooldownS": 5.0,
+      "sameSpotM": 3.0,
+      "clearS": 2.0,
+      "angleDeg": 60.0,
+      "angleStepDeg": 7.5,
+      "minClearM": 2.0,
+      "freeHalfWidthM": 0.1,
+      "walkMinConf": 0.3,
+      "freeChoice": "min",
+      "wallClasses": [
+        "building",
+        "barrier fence",
+        "barrier guard-rail"
+      ],
+      "obstacle": {
+        "classes": [
+          "barrier",
+          "barrier wall",
+          "sidewalk-obstacle",
+          "divider"
+        ],
+        "aheadM": 6.5,
+        "widthFrac": 0.5,
+        "recentS": 0.7,
+        "minWidthM": 0.8,
+        "minWidthFrames": 2
+      },
+      "solidClasses": [
+        "building",
+        "barrier",
+        "barrier wall",
+        "barrier fence",
+        "barrier guard-rail",
+        "sidewalk-obstacle",
+        "divider"
+      ],
+      "walkableClasses": [
+        "flat sidewalk",
+        "flat pedestrian-area",
+        "crosswalk"
+      ],
+      "walkableLabels": {
+        "flat sidewalk": "sidewalk",
+        "flat pedestrian-area": "sidewalk",
+        "crosswalk": "crosswalk"
+      },
+      "walkwayBlockers": [
+        "sidewalk-obstacle"
+      ],
+      "blockerLabels": {
+        "building": "wall",
+        "barrier wall": "wall",
+        "barrier": "barrier",
+        "barrier fence": "fence",
+        "barrier guard-rail": "guard rail",
+        "divider": "divider",
+        "sidewalk-obstacle": "obstacle"
+      },
+      "walkwayBeforeM": 2.0,
+      "mobile": {
+        "passDepthM": 1.5,
+        "freeWaitS": 1.0,
+        "freeWaitFirstS": 1.0,
+        "freeChoice": "group",
+        "predictive": true,
+        "distanceFrom": "near"
+      },
+      "templates": {
+        "free": "{label} blocked at {clock} in {steps}, continues {free}",
+        "none": "{label} blocked at {clock} in {steps}",
+        "blocker": "{label} blocking at {clock} in {steps}, continues {free}",
+        "blockerNone": "{label} blocking at {clock} in {steps}"
+      }
+    },
+    "output": {
+      "fullAllItems": true
+    },
+    "motion": {
+      "enabled": true,
+      "windowS": 1.2,
+      "minPoints": 4,
+      "minSpanS": 0.6,
+      "linkM": 1.5,
+      "linkS": 0.7,
+      "scatterFloorM": 0.12,
+      "sigmaMaxMps": 0.5,
+      "sigmaK": 1.0,
+      "minSpeedMps": {
+        "person": 0.4,
+        "vehicle": 0.8
+      },
+      "standingMps": 0.3,
+      "sideMps": 0.5,
+      "nearPassM": 1.3,
+      "nearPassS": 4.0,
+      "nearPassMinClosingMps": 0.3,
+      "againSteps": 1.5,
+      "againGapS": 1.0,
+      "cut": {
+        "maxSteps": 4.0,
+        "withinS": 1.5,
+        "minLatMps": 0.3,
+        "edgeM": 0.5,
+        "outMarginM": 0.15,
+        "recentOutS": 2.5,
+        "confirmFrames": 2,
+        "cooldownS": 10.0,
+        "warnedS": 6.0
+      },
+      "ahead": {
+        "maxSteps": 5.0,
+        "stableS": 1.0,
+        "minAwayMps": 0.4,
+        "maxLatMps": 0.3,
+        "maxCloseMps": 0.3,
+        "rearmOutS": 1.0,
+        "cooldownS": 10.0
+      },
+      "trust": {
+        "enabled": "mobile",
+        "minAgeS": 1.0,
+        "strict": false,
+        "windowS": 1.0,
+        "minPoints": 4,
+        "jumpMps": {
+          "person": 5.0,
+          "rider": 10.0,
+          "vehicle": 25.0
+        },
+        "jumpDefaultMps": 8.0,
+        "jumpFloorM": 1.0,
+        "jumpFrac": 0.2,
+        "minAlongMps": 0.2,
+        "loomTol": 0.12,
+        "holdFastS": 1.0,
+        "holdMinSteps": 3.0,
+        "passedMps": 0.3,
+        "passedOwnMps": 0.3
+      },
+      "robust": {
+        "enabled": "mobile",
+        "windowS": 1.5,
+        "minPoints": 5,
+        "minSpanS": 1.0,
+        "confirmMovingS": 0.8,
+        "keepS": 3.0,
+        "minAlongMps": 0.5,
+        "recedeMps": 0.3,
+        "sigmaCapMps": 1.0,
+        "agree": 0.5,
+        "loomTol": 0.12,
+        "confirmFrames": 3,
+        "holdS": 1.5,
+        "againS": 8.0,
+        "maxMps": {
+          "person": 10.0,
+          "rider": 16.0,
+          "vehicle": 30.0
+        }
+      }
+    },
+    "tree": {
+      "enabled": true,
+      "poleClass": "pole",
+      "canopyClass": "nature vegetation",
+      "gapRows": 2,
+      "minOverlap": 0.5,
+      "label": "tree"
+    },
+    "parkedLabels": {
+      "vehicle": "parked car"
+    },
+    "cells": {
+      "mode": "mobile",
+      "skip": [
+        "minComponentFraction",
+        "distance.anchorMinCells"
+      ]
+    },
+    "minComponentFraction": 0.0004,
+    "personSplit": {
+      "enabled": true,
+      "classes": [
+        "person",
+        "rider"
+      ],
+      "personWidthM": 0.55,
+      "splitWidthFactor": 1.4,
+      "splitDepthJumpM": 0.6,
+      "minPieceM": 0.25,
+      "minPiecePx": 3.0,
+      "valleyRows": 2,
+      "valleyFrac": 0.08,
+      "depthRatio": 1.5
+    },
+    "roles": {
+      "dangerSteps": 10,
+      "finalSteps": 3,
+      "featureSteps": 10,
+      "contextMaxDistanceM": 25.0,
+      "contextMinAreaFraction": 0.003,
+      "featureMinLaneCover": 0.2,
+      "alongPathRatio": 0.5,
+      "staticSource": "map",
+      "courseSource": "image",
+      "mapMinConf": 0.7,
+      "mapFootprintRadiusM": 0.3,
+      "mapImageFallback": true,
+      "insideSolid": {
+        "mode": "snap",
+        "solidDepthM": 0.8,
+        "minRayCells": 3
+      },
+      "mapJudgedClasses": [
+        "building",
+        "barrier",
+        "barrier wall",
+        "barrier fence",
+        "barrier guard-rail",
+        "nature vegetation"
+      ],
+      "mapGhostMinConf": 0.3,
+      "mapGhostSeconds": 2.0,
+      "mapGhostNearM": 2.0,
+      "faceEdge": {
+        "enabled": true,
+        "maxAheadM": 12.0,
+        "lineAheadM": 8.0,
+        "lineMaxSideM": 4.0,
+        "lineMinCells": 15,
+        "lineMinSpanM": 2.0,
+        "lineTrials": 80,
+        "maxLineAngleDeg": 25.0,
+        "edgeBandM": 0.25,
+        "edgeBlurPerM": 0.02,
+        "faceProtrusionM": 0.3,
+        "crossRadiusM": 0.5,
+        "crossAngleDeg": 45.0,
+        "crossElongation": 2.0,
+        "crossMinCells": 6,
+        "minFaceCells": 3,
+        "crossSideEdge": true,
+        "seed": 7
+      },
+      "laneBaseClasses": [
+        "building"
+      ],
+      "laneBaseMinColumns": 2,
+      "laneBaseMinRowColumns": 4,
+      "laneBaseMinConcentration": 0.42,
+      "laneBaseMinClosingMps": 0.3,
+      "laneBaseMinAgeSeconds": 1.0,
+      "laneBaseHoldSeconds": 3.0,
+      "minObstacleAreaM2": 0.08,
+      "boundaryMarginPx": 2,
+      "stationaryMps": 0.5,
+      "motionSmoothSeconds": 1.0,
+      "approachingMps": 0.4,
+      "motionLeaveMps": 0.3,
+      "standingMps": 0.3,
+      "standingHoldSeconds": 1.0,
+      "standingMaxCrossMps": 0.6,
+      "crossWindowSeconds": 1.0,
+      "confirmFrames": 2,
+      "contextMaxSteps": 8,
+      "contextMaxLateralM": 2.5,
+      "contextNearSteps": 3.0,
+      "contextNearLateralM": 3.0,
+      "movingLaneHalfWidthM": 3.0,
+      "beepLateralM": 0.9,
+      "proximitySteps": 5,
+      "proximityLateralM": 2.6,
+      "peopleSpeakMinSteps": 4.5,
+      "peopleSpeakLateralM": 2.75,
+      "fastWarnSeconds": 6.0,
+      "fastWarnMaxM": 30.0,
+      "egoMedianSeconds": 3.0,
+      "movingDangerSteps": 10,
+      "approachDangerSteps": 20,
+      "approachMeetMaxS": 12.0,
+      "approachLateralM": 1.8,
+      "courseMinClosingMps": 0.2,
+      "lateralVelDeadbandMps": 2.0,
+      "lateralVelMaxMps": 8.0,
+      "courseMaxSeconds": 8.0,
+      "landmarkSteps": 15,
+      "thinNoticeSteps": 15,
+      "thinNoticeLateralM": 2.5,
+      "vehicleApproachingMps": 2.0,
+      "maxWalkingMps": 2.0,
+      "contextAfterDangerSeconds": 2.5,
+      "panSettleSeconds": 1.0,
+      "nearHold": {
+        "enabled": "mobile",
+        "marginM": 0.5,
+        "maxS": 10.0,
+        "goneMarginM": 0.4,
+        "goneFrames": 2,
+        "surfaceShare": 0.8,
+        "rematchRadiusM": 1.0,
+        "laneMarginM": 0.15,
+        "moverSeconds": 4.0
+      },
+      "sideHold": {
+        "enabled": "mobile",
+        "seconds": 4.0,
+        "edgeMarginDeg": 5.0,
+        "edgeFrac": 0.02,
+        "minSpeedMps": 0.3,
+        "maxPersonMps": 2.5,
+        "maxMps": 8.0,
+        "minAgeS": 1.0
+      },
+      "peopleBeside": {
+        "enabled": "mobile",
+        "besideMarginM": 0.7,
+        "intoWithinS": 2.0,
+        "minLatMps": 0.2,
+        "catchUpMinClosingMps": 0.2
+      },
+      "thinPole": {
+        "enabled": "mobile",
+        "minAreaM2": 0.03
+      }
+    },
+    "distance": {
+      "groundCheck": {
+        "enabled": true,
+        "classes": [
+          "person",
+          "rider",
+          "vehicle"
+        ],
+        "fromM": 5.0,
+        "minRowsBelowHorizon": 4.0,
+        "maxRatio": 1.25,
+        "maxGroundM": 40.0,
+        "mode": "replace",
+        "noLidar": {
+          "enabled": false,
+          "fromM": 2.0,
+          "toM": 6.0,
+          "maxRatio": 1.25,
+          "weight": 0.5
+        }
+      },
+      "mobileFeatureGround": true,
+      "jump": {
+        "enabled": true,
+        "nearM": 15.0,
+        "resetClasses": [
+          "vehicle",
+          "rider"
+        ],
+        "frac": 0.4,
+        "minM": 1.0,
+        "maxGapS": 0.4
+      },
+      "depthLowestRowsFrac": 0.25,
+      "depthWitnessMaxBearingDeg": 40,
+      "depthLevelRange": [
+        0.3,
+        5.0
+      ],
+      "depthLevelMinSamples": 30,
+      "anchorMinCells": 150,
+      "anchorEmaSeconds": 0.4,
+      "anchorHoldSeconds": 2.0,
+      "anchorHorizon": "fixed",
+      "depthRayModel": "lens",
+      "initialAnchorFrames": 6,
+      "initialAnchorMinFrames": 3,
+      "recalibrateOnPathChange": false,
+      "planeTrack": {
+        "enabled": false,
+        "emaSeconds": 8.0,
+        "gamma": 1.0,
+        "hRefUnits": 1.37,
+        "gain": 1.0,
+        "minFraction": 0.0
+      },
+      "depthLevelPrior": "ground",
+      "objectDistance": "depth",
+      "useHorizon": true,
+      "itemLens": "depth",
+      "groundDepth": {
+        "minRowsBelowHorizon": 4.0,
+        "binEdgesM": [
+          1,
+          3,
+          5,
+          7,
+          9,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          20,
+          24,
+          30
+        ],
+        "minBinSamples": 25,
+        "refGroundM": [
+          2.0,
+          8.0
+        ],
+        "refMinSamples": 80,
+        "emaSeconds": 1.0,
+        "holdSeconds": 2.0,
+        "extrapolate": "prior",
+        "priorCurve": [
+          [
+            5.8,
+            1.0
+          ],
+          [
+            12.7,
+            0.876
+          ],
+          [
+            14.4,
+            0.71
+          ],
+          [
+            15.1,
+            0.58
+          ],
+          [
+            16.0,
+            0.44
+          ],
+          [
+            17.6,
+            0.27
+          ]
+        ],
+        "rhoMin": 0.2,
+        "maxCorrectedM": 45.0,
+        "depthRelErr": 0.12,
+        "rowSigma": 0.5,
+        "sanityFactor": 0.7,
+        "fuseMaxM": 40.0,
+        "horizonWindowSeconds": 3.0,
+        "fuse": true,
+        "gate": true,
+        "wallSampleWeight": 5
+      },
+      "levelModeByAnchor": {
+        "plane": "none",
+        "initial": "freeze",
+        "per-frame": "continuous",
+        "none": "continuous"
+      }
+    },
+    "tracking": {
+      "iouMatch": 0.2,
+      "maxMissedSeconds": 1.0,
+      "historySeconds": 2.0,
+      "groundGateLateralM": 0.6,
+      "groundGateDistanceFrac": 0.2,
+      "motionMinRowsBelowHorizon": 8,
+      "motionMinSeconds": 0.75,
+      "peopleMotionMinSeconds": 0.45,
+      "contactEma": 0.5,
+      "panMatchMinShift": 0.06,
+      "relink": {
+        "enabled": "mobile",
+        "relinkS": 1.0,
+        "relinkM": 1.5,
+        "relinkBearingDeg": 10.0,
+        "farM": 15.0,
+        "aliveClasses": [
+          "rider",
+          "vehicle",
+          "person"
+        ],
+        "aliveM": {
+          "person": 0.6
+        }
+      }
+    },
+    "ego": {
+      "cadenceWindowSeconds": 4.0,
+      "cadenceBandHz": [
+        0.8,
+        3.5
+      ],
+      "cadenceMinPeakRatio": 3.0,
+      "minStepHz": 1.4,
+      "harmonicMinRatio": 0.25,
+      "speedMinTracks": 1,
+      "speedMaxMps": 6.0,
+      "speedEma": 0.3,
+      "stepLengthRangeM": [
+        0.3,
+        1.8
+      ],
+      "calibrationWindowSeconds": 20.0,
+      "calibrationMinSamples": 12,
+      "calibrationEmaMinSeconds": 3.0,
+      "calibrationEmaSeconds": 40.0,
+      "stepLength": {
+        "source": "auto",
+        "minS": 60.0,
+        "rangeM": [
+          0.5,
+          1.1
+        ],
+        "minCadenceHz": 1.0,
+        "minSpeedMps": 0.5
+      },
+      "priorStepLengthM": 0.7,
+      "scalePrior": null,
+      "scalePriorSeconds": 30.0,
+      "scaleMaxChangePerSecond": 0.25,
+      "scaleRange": [
+        0.5,
+        4.0
+      ],
+      "calibrationMinRawSpeed": 0.2,
+      "stationary": {
+        "medianSeconds": 1.0,
+        "enterPx": 0.8,
+        "leavePx": 1.0,
+        "enterSeconds": 1.5,
+        "leaveSeconds": 1.0
+      },
+      "simulate": {
+        "drop": []
+      },
+      "sensors": true,
+      "headingSource": "imu",
+      "autoHeading": "imu",
+      "cadenceSource": "imu",
+      "stationarySource": "auto",
+      "onePose": "auto",
+      "gravityTauS": 0.5,
+      "rollCorrect": false,
+      "mobileRollCorrect": true,
+      "walkingFrame": "auto",
+      "walkYaw": {
+        "maxDop": 2.0,
+        "courseWindowS": 8.0,
+        "courseMinTravelM": 6.0,
+        "courseMinSpeedMps": 0.6,
+        "courseMaxTurnDeg": 25.0,
+        "windowS": 30.0,
+        "minObs": 8,
+        "clampDeg": 25.0,
+        "holdS": 120.0
+      },
+      "foe": {
+        "auto": true,
+        "windowS": 20.0,
+        "minObs": 30,
+        "maxYawRateDegS": 6.0,
+        "clampDeg": 25.0,
+        "holdS": 10.0,
+        "stepS": 0.2
+      },
+      "poseSource": "legacy",
+      "speedModel": "rule",
+      "onePoseAlign": true,
+      "position": {
+        "yawRateSigmaDegS": 0.1,
+        "biasWalkDegSPerS": 0.005,
+        "accelSigma": 0.5,
+        "posSigmaPerSqrtS": 0.02,
+        "biasInitSigmaDegS": 0.5,
+        "speedInitSigma": 1.0,
+        "timeOffsetS": -0.1,
+        "speed": {
+          "enabled": true,
+          "relSigma": 0.25,
+          "minSigma": 0.1,
+          "gate": 9.0,
+          "holdS": 5.0
+        },
+        "stationary": {
+          "enabled": true,
+          "zuptSigma": 0.03,
+          "biasEnabled": true,
+          "rateSigmaDegS": 1.0,
+          "maxRateDegS": 3.0,
+          "minS": 1.0,
+          "gate": 9.0
+        },
+        "walk": {
+          "enabled": false,
+          "minSpeedMps": 0.3,
+          "maxRateDegS": 3.0,
+          "rateSigmaDegS": 10.0,
+          "gate": 9.0
+        },
+        "gps": {
+          "enabled": false,
+          "minFix": 3,
+          "maxDop": 2.5,
+          "sigmaM": 3.0,
+          "minSigmaM": 2.0,
+          "everyS": 1.0,
+          "gate": 9.21,
+          "originSigmaDeg": 5.0,
+          "course": true,
+          "courseWindowS": 8.0,
+          "courseEveryS": 1.0,
+          "courseMinTravelM": 6.0,
+          "courseMinSpeedMps": 0.6,
+          "courseMaxTurnDeg": 25.0,
+          "courseSigmaDeg": 10.0,
+          "courseGate": 9.0,
+          "courseInitN": 5
+        },
+        "align": {
+          "enabled": false,
+          "sigmaDeg": 3.0,
+          "gate": 9.0
+        }
+      },
+      "imu": {
+        "yawSign": -1.0,
+        "yawGravityTauS": 1.0,
+        "accelUpAxis": 0,
+        "accelRightAxis": 1,
+        "accelForwardAxis": 2,
+        "pitchSign": -1.0,
+        "rollSign": -1.0,
+        "mobilePitchSource": "grav",
+        "mobileTimeOffsetS": -0.025,
+        "timeOffsetS": -0.1,
+        "biasMinStationaryS": 2.0,
+        "biasLowFraction": 0.2,
+        "activityWindowS": 1.0,
+        "cadenceRateHz": 60.0,
+        "stationary": {
+          "medianSeconds": 0.3,
+          "enterPx": 0.5,
+          "leavePx": 0.8,
+          "enterSeconds": 1.5,
+          "leaveSeconds": 1.0
+        }
+      },
+      "gps": {
+        "enabled": true,
+        "maxDop": 2.5,
+        "minFix": 3,
+        "course": true,
+        "mobileCourse": false,
+        "courseTauS": 30.0,
+        "courseWindowS": 8.0,
+        "courseMinTravelM": 6.0,
+        "courseMinSpeedMps": 0.6,
+        "courseMaxTurnDeg": 25.0,
+        "courseRejectDeg": 60.0,
+        "courseInitN": 5,
+        "speedScale": true,
+        "speedMinS": 20.0,
+        "speedTauS": 40.0
+      }
+    },
+    "crosswalk": {
+      "class": "crosswalk",
+      "enterFraction": 0.3,
+      "enterSeconds": 0.5,
+      "exitFraction": 0.15,
+      "exitSeconds": 0.7
+    },
+    "contextMemory": {
+      "forgetAfterSeconds": 30.0
+    },
+    "memory": {
+      "enabled": true,
+      "matchRadiusM": 2.5,
+      "matchRangeFraction": 0.1,
+      "maxRangeM": 30.0,
+      "behindM": -1.0,
+      "speedHoldSeconds": 5.0,
+      "seenHoldSeconds": 1.0,
+      "moverTakeoverSeconds": 1.0,
+      "ownerAdoptSeconds": 3.0,
+      "radiusOverrides": {}
+    },
+    "coast": {
+      "enabled": true,
+      "seconds": 2.0,
+      "vehicleSeconds": 3.0,
+      "histSeconds": 1.0,
+      "minPoints": 3,
+      "minSpanSeconds": 0.5,
+      "maxSpeedMps": 15.0,
+      "maxRangeM": 30.0,
+      "rematchRadiusM": 2.0
+    },
+    "worldTracks": {
+      "enabled": true,
+      "accelStaticMps2": 0.05,
+      "accelMoverMps2": 1.5,
+      "rangeSigmaFrac": 0.12,
+      "bearingSigmaDeg": 1.0,
+      "rangeSigmaMinM": 0.1,
+      "nonDepthRangeFactor": 2.0,
+      "initSpeedSigmaStaticMps": 0.3,
+      "initSpeedSigmaMoverMps": 2.0,
+      "gateChi2": 9.21,
+      "fovMarginDeg": 3.0,
+      "coastMaxS": 4.0,
+      "missDropFrames": 3,
+      "maxSigmaM": 3.0,
+      "behindDropM": 2.0,
+      "maxRangeM": 30.0,
+      "horizonS": 8.0,
+      "itemRadiusM": 0.3,
+      "maxTracksOut": 40,
+      "skipClasses": [
+        "building",
+        "structure bridge",
+        "structure tunnel",
+        "bridge",
+        "tunnel"
+      ],
+      "extendedClasses": [
+        "curb",
+        "crosswalk",
+        "barrier",
+        "barrier fence",
+        "barrier guard-rail",
+        "barrier wall",
+        "divider",
+        "nature vegetation",
+        "vegetation",
+        "terrain",
+        "nature terrain",
+        "fence",
+        "wall",
+        "guard-rail"
+      ],
+      "headingSigmaDegPerS": 0.5,
+      "poseSigmaMaxS": 4.0,
+      "staticVelocityDamping": 0.5,
+      "dampingDirectionalS": 1.0,
+      "dampingDirectionalMinM": 0.15,
+      "dampingDirectionalRatio": 0.6,
+      "moverPromoteMps": 0.8,
+      "moverPromoteS": 1.0,
+      "missDropS": 1.0,
+      "reviveS": 1.0,
+      "reidOneToOne": true,
+      "classMismatchCost": 2.0,
+      "trustMinS": 0.5,
+      "trustMaxSigmaM": 0.5,
+      "trustMaxSpeedSigmaMps": 0.3,
+      "model": "rule",
+      "learnedWeights": "/hackeye-models/Tracks-HackEye26.4.6.pt",
+      "assocMinP": 0.0,
+      "assocPreGateChi2": 0.0
+    },
+    "decision": {
+      "model": "rule",
+      "weights": "/hackeye-models/Decision-HackEye26.4.8.pt",
+      "thresholds": {
+        "beep": 0.0,
+        "speak": 0.0
+      }
+    },
+    "perception": {
+      "keyframeEvery": 1
+    },
+    "calibration": {
+      "noLidar": {
+        "heightScale": 1.0,
+        "heightOffsetM": 0.0,
+        "stepMargin": 0.0
+      },
+      "noGps": {
+        "stepRatio": null,
+        "cadenceSlope": null,
+        "cadenceRefHz": 1.8
+      },
+      "noImu": {
+        "gpsStep": false,
+        "horizonEma": null,
+        "horizonMaxStep": null,
+        "stationary": {
+          "medianSeconds": null,
+          "enterPx": null,
+          "leavePx": null,
+          "enterSeconds": null,
+          "leaveSeconds": null
+        },
+        "flowHeadingGain": 1.0,
+        "flowHeadingTauS": 0.0
+      }
+    },
+    "depth": {
+      "lidar": {
+        "mode": "auto",
+        "nearM": 5.0,
+        "blendM": 1.0,
+        "minM": 0.5,
+        "maxM": 5.0,
+        "minPixels": 300,
+        "emaSeconds": 0.5,
+        "holdSeconds": 3.0,
+        "holdOut": 0,
+        "itemMaxM": 5.5,
+        "itemMinCells": 3,
+        "itemMinShare": 0.25,
+        "itemThinCols": 8,
+        "itemThinPercentile": 5.0,
+        "height": {
+          "minPoints": 200,
+          "iterations": 100,
+          "inlierM": 0.04,
+          "minInlierFraction": 0.5,
+          "maxNormalDeg": 35.0,
+          "maxM": 8.0,
+          "windowSeconds": 10.0,
+          "minFits": 5
+        }
+      },
+      "mobile": {
+        "objectFactor": 1.0,
+        "objectFactorNoLidar": 1.0,
+        "noLidar": {
+          "curve": [
+            [
+              1.0,
+              1.0145
+            ],
+            [
+              3.0,
+              1.0
+            ],
+            [
+              6.0,
+              0.978
+            ],
+            [
+              10.0,
+              0.9449
+            ]
+          ]
+        },
+        "lidar": {
+          "farCurve": [
+            [
+              6.0,
+              0.9983
+            ],
+            [
+              8.0,
+              0.9735
+            ],
+            [
+              10.0,
+              0.9621
+            ]
+          ]
+        }
+      },
+      "profile": "",
+      "anchor": ""
+    },
+    "depthProfiles": {
+      "hkm": {
+        "distance.planeTrack.enabled": false,
+        "distance.planeTrack.gain": 1.0,
+        "distance.planeTrack.gamma": 1.0,
+        "distance.planeTrack.hRefUnits": 1.37,
+        "depth.mobile.objectFactor": 1.0,
+        "depth.mobile.objectFactorNoLidar": 1.0,
+        "depth.mobile.noLidar.curve": [
+          [
+            1.0,
+            1.0145
+          ],
+          [
+            3.0,
+            1.0
+          ],
+          [
+            6.0,
+            0.978
+          ],
+          [
+            10.0,
+            0.9449
+          ]
+        ],
+        "calibration.noLidar.heightScale": 1.0,
+        "calibration.noLidar.heightOffsetM": 0.0,
+        "calibration.noLidar.stepMargin": 0.0,
+        "distance.groundCheck.noLidar.enabled": false,
+        "distance.groundCheck.noLidar.fromM": 2.0,
+        "distance.groundCheck.noLidar.toM": 6.0,
+        "distance.groundCheck.noLidar.maxRatio": 1.25,
+        "distance.groundCheck.noLidar.weight": 0.5,
+        "depth.mobile.lidar.farCurve": [
+          [
+            6.0,
+            0.9983
+          ],
+          [
+            8.0,
+            0.9735
+          ],
+          [
+            10.0,
+            0.9621
+          ]
+        ]
+      }
+    },
+    "pathChange": {
+      "headingDeg": 20.0,
+      "sustainSeconds": 2.0,
+      "referenceTauSeconds": 30.0,
+      "onSurfaceChange": false
+    },
+    "speech": {
+      "globalMinGapSeconds": 2.5,
+      "contextMaxDelaySeconds": 3.0,
+      "contextMaxItems": 3,
+      "summaryHoldSeconds": 0.5,
+      "predictive": {
+        "enabled": true,
+        "startLatencyS": 0.2,
+        "wordsPerSecond": 2.8,
+        "minSteps": 1,
+        "passedM": 0.3,
+        "maxMoverMps": 12.0,
+        "maxAdvanceM": 1.5,
+        "clockHoldQuarters": 2,
+        "measuredFloor": 0.5,
+        "measuredWindowS": 1.5
+      },
+      "minVoiceSteps": 2,
+      "thinStableS": 0.5,
+      "colocatedM": 1.5,
+      "zoneOnly": {
+        "enabled": true,
+        "halfWidthM": 0.0,
+        "classes": [
+          "pole",
+          "sign",
+          "traffic-sign",
+          "traffic-light",
+          "traffic-light pedestrians",
+          "sidewalk-obstacle",
+          "utility-cover"
+        ]
+      },
+      "reannounce": {
+        "enabled": true,
+        "clockQuarters": 4,
+        "growSteps": 3.0,
+        "minGapS": 1.0
+      },
+      "knownWall": {
+        "enabled": true,
+        "windowS": 30.0,
+        "relativeS": 12.0,
+        "worldM": 2.0,
+        "steps": 1.5,
+        "quarters": 1
+      },
+      "blockedDup": {
+        "enabled": "mobile"
+      },
+      "thinDefer": "mobile",
+      "noCut": {
+        "enabled": "mobile",
+        "marginS": 0.3,
+        "heldS": 4.0,
+        "maxHoldS": 1.5,
+        "mergeS": 2.0,
+        "stretchSteps": 4.0
+      },
+      "sameWall": {
+        "enabled": "mobile",
+        "worldM": 2.5,
+        "holdS": 30.0,
+        "relativeS": 30.0,
+        "steps": 2.5,
+        "quarters": 2
+      },
+      "sideBeep": {
+        "enabled": "mobile",
+        "steps": 2,
+        "lateralM": 2.5,
+        "holdS": 1.0,
+        "classes": [
+          "building",
+          "barrier",
+          "barrier wall",
+          "barrier fence",
+          "barrier guard-rail"
+        ]
+      },
+      "blockedTake": {
+        "enabled": "mobile"
+      },
+      "silent": {
+        "enabled": "mobile",
+        "movers": true,
+        "moverLateralMarginM": 0.7,
+        "notClosingMps": 0.2,
+        "staticLateralM": 1.5,
+        "staticClasses": [
+          "barrier",
+          "barrier wall",
+          "barrier fence",
+          "barrier guard-rail",
+          "sidewalk-obstacle",
+          "divider"
+        ]
+      },
+      "away": {
+        "enabled": true,
+        "warnedGate": "mobile",
+        "minGapS": 3.0,
+        "neverWarned": false,
+        "passedMps": 1.0,
+        "startMinMps": 0.5,
+        "recentS": 2.0,
+        "marginM": 0.2,
+        "minLatMps": 0.2,
+        "latWindowS": 0.4,
+        "minGrowM": 0.3,
+        "maxClosingMps": 1.0,
+        "staticS": 1.0,
+        "confirmS": 0.0,
+        "confirmMovingS": 0.8,
+        "cooldownS": 10.0,
+        "templates": {
+          "moved": "{label} at {clock} moved away",
+          "started": "{label} at {clock} started {verb} away"
+        }
+      },
+      "maxEntries": 3,
+      "peopleMotionWaitSeconds": 1.5,
+      "peopleMotionWaitSteps": 6,
+      "priorityMinGapSeconds": 1.0,
+      "thinRearmSeconds": 8.0,
+      "featureLabelGapSeconds": 6.0,
+      "featureNewCrossingSteps": 5,
+      "featureLabelOverrides": {
+        "crosswalk": {
+          "gapSeconds": 20,
+          "newCrossingSteps": 20
+        },
+        "curb": {
+          "gapSeconds": 20,
+          "newCrossingSteps": 24
+        }
+      },
+      "templates": {
+        "context": "{label} at {clock} in {steps}",
+        "surface": "{label}",
+        "feature": "{label} at {clock} in {steps}",
+        "danger": "{label} at {clock} in {steps}",
+        "standing": "{label} standing at {clock} in {steps}",
+        "stopped": "{label} stopped at {clock} in {steps}",
+        "approach": "{label} approaching at {clock} in {steps}",
+        "approachFast": "{label} approaching at {clock}",
+        "approachSide": "{label} approaching from {side} at {clock} in {steps}",
+        "cut": "{label} cutting in front",
+        "receding": "{label} moving away at {clock} in {steps}",
+        "final": "{label} at {clock} in {steps}",
+        "contextGroup": "{items}",
+        "multi": "{label} at {clocks} in {steps}",
+        "thinNotice": "{label} at {clocks} in {steps}"
+      }
+    },
+    "tones": {
+      "bySteps": [
+        [
+          5,
+          0.5
+        ],
+        [
+          3,
+          0.25
+        ],
+        [
+          2,
+          0.12
+        ]
+      ],
+      "continuousSteps": 1.5,
+      "continuousChunkSeconds": 0.25,
+      "maxSteps": 5,
+      "holdSeconds": 0.5,
+      "episodeGapSeconds": 1.5,
+      "centerQuarters": 1,
+      "proximity": {
+        "gain": 0.25,
+        "chirp": {
+          "count": 2,
+          "gapSeconds": 0.1,
+          "attackSeconds": 0.04
+        }
+      },
+      "crosswalk": {
+        "maxOffsetSeconds": 0.3,
+        "in": {
+          "gain": 0.5,
+          "count": 1,
+          "attackSeconds": 0.03
+        },
+        "out": {
+          "gain": 0.5,
+          "count": 2,
+          "attackSeconds": 0.02
+        }
+      },
+      "sounds": {
+        "collision-left": {
+          "label": "Collision left (9:00-11:30)",
+          "pitchHz": 660,
+          "durationMs": 80,
+          "intervalS": 0.5
+        },
+        "collision-center": {
+          "label": "Collision center (11:45-12:15)",
+          "pitchHz": 880,
+          "durationMs": 80,
+          "intervalS": 0.5
+        },
+        "collision-right": {
+          "label": "Collision right (12:30-3:00)",
+          "pitchHz": 1100,
+          "durationMs": 80,
+          "intervalS": 0.5
+        },
+        "crosswalk-in": {
+          "label": "Crosswalk in",
+          "pitchHz": 330,
+          "durationMs": 600,
+          "intervalS": null
+        },
+        "crosswalk-out": {
+          "label": "Crosswalk out",
+          "pitchHz": 330,
+          "durationMs": 200,
+          "intervalS": 0.12
+        },
+        "proximity": {
+          "label": "Person approaching (soft)",
+          "pitchHz": 440,
+          "durationMs": 120,
+          "intervalS": 1.2
+        }
+      },
+      "speechRate": 1.25,
+      "soundRanges": {
+        "pitchHz": [
+          150,
+          2000
+        ],
+        "durationMs": [
+          20,
+          1500
+        ],
+        "intervalS": [
+          0.05,
+          5.0
+        ],
+        "speechRate": [
+          0.5,
+          2.0
+        ]
+      }
+    }
+  },
+  "worldmap": {
+    "version": "v26.2.11",
+    "cellM": 0.1,
+    "windowM": 64.0,
+    "snapshot": {
+      "size": 200,
+      "originCol": 100,
+      "originRow": 200
+    },
+    "decay": "none",
+    "halfLifeSeconds": 6.0,
+    "conflictFactor": 0.4,
+    "voteCap": 6.0,
+    "poseAlign": true,
+    "alignDeg": 2.0,
+    "alignStepDeg": 0.5,
+    "alignMoveDeg": 0.5,
+    "alignShiftM": 0.3,
+    "alignShiftStepM": 0.1,
+    "alignMinGain": 0.01,
+    "alignWindow": 6,
+    "alignMinCells": 500,
+    "alignMinVotes": 1.0,
+    "alignStride": 3,
+    "weightFloor": 0.25,
+    "confFullWeight": 3.0,
+    "rangeWeightM": 8.0,
+    "minForwardM": 0.4,
+    "maxRangeM": 20.0,
+    "lateralModel": "geometry",
+    "groundScale": "auto",
+    "faceClasses": [
+      "building",
+      "barrier wall",
+      "barrier fence",
+      "barrier guard-rail",
+      "divider",
+      "barrier",
+      "structure bridge",
+      "structure tunnel"
+    ],
+    "faceDepthRows": 6,
+    "faceSmoothCols": 3,
+    "faceOutlierFrac": 0.25,
+    "faceJoinFrac": 0.2,
+    "faceJoinCols": 2,
+    "faceThicknessM": 0.1,
+    "hiddenThicknessM": 0.3,
+    "faceGroundContact": true,
+    "faceScaleOccluded": true,
+    "faceRatioMinBases": 10,
+    "faceRatioClamp": [
+      0.6,
+      1.5
+    ],
+    "occluderClasses": [
+      "building"
+    ],
+    "surfaceHiddenFactor": 0.3,
+    "hiddenBinDeg": 0.5,
+    "hiddenBandM": 0.0,
+    "tilt": {
+      "occluderClasses": [
+        "building",
+        "barrier wall"
+      ],
+      "surfaceHiddenFactor": 0.0,
+      "hiddenThicknessM": 0.0,
+      "hiddenBandM": 20.0
+    },
+    "gapCloseM": 0.0,
+    "objectWinShare": 0.35,
+    "objectClearFactor": 0.3,
+    "objectClearMarginM": 0.3,
+    "objectClearBottomM": 0.5,
+    "objectClearRays": 1,
+    "objectVoteGain": 2.0,
+    "traffic": {
+      "mode": "mobile",
+      "classes": {
+        "sidewalk": "flat sidewalk",
+        "bike lane": "flat bike-lane",
+        "road": "flat road"
+      },
+      "minSpeedMps": 0.3,
+      "maxSigmaM": 2.0,
+      "sigmaRefM": 0.5,
+      "minWeight": 0.1,
+      "spreadCapM": 0.6,
+      "maxDtS": 1.0,
+      "firstDtS": 0.15,
+      "maxPathPoints": 600,
+      "minTravelM": 1.5,
+      "inferEveryS": 1.0,
+      "cellMinS": 0.3,
+      "joinCells": 3,
+      "fillM": 0.3,
+      "minCells": 20,
+      "minLengthM": 4.0,
+      "maxWidthM": 8.0,
+      "minElongation": 1.5,
+      "continuity": 0.85,
+      "maxGapM": 1.5,
+      "minTracks": 3,
+      "minSeconds": 6.0,
+      "minTrackPoints": 3,
+      "alignCos": 0.7,
+      "alignFrac": 0.6,
+      "roadShare": 0.6,
+      "bikeShare": 0.6,
+      "maxShare": 0.6,
+      "strongMaxShare": 0.8,
+      "strongTracks": 8,
+      "strongContinuity": 0.9,
+      "splitShare": 0.25,
+      "inferredConf": 0.6,
+      "keepGroup": "road",
+      "unsureClasses": [
+        "void ground"
+      ],
+      "groups": {
+        "walk": [
+          "flat sidewalk",
+          "flat pedestrian-area"
+        ],
+        "bike": [
+          "flat bike-lane",
+          "symbol bicycle"
+        ],
+        "road": [
+          "flat road",
+          "crosswalk",
+          "parking",
+          "flat driveway",
+          "flat service-lane",
+          "flat road-shoulder",
+          "lane-line-dashed",
+          "continuous solid",
+          "marking-other",
+          "discrete stop-line",
+          "flat rail-track"
+        ]
+      }
+    },
+    "wobbleDegPerS": 0.0,
+    "wobbleFreeDegPerS": 0.0,
+    "classes": {
+      "surface": [
+        "flat bike-lane",
+        "crosswalk",
+        "flat driveway",
+        "parking",
+        "flat pedestrian-area",
+        "flat rail-track",
+        "flat road",
+        "flat road-shoulder",
+        "flat service-lane",
+        "flat sidewalk",
+        "flat traffic-island",
+        "curb",
+        "lane-line-dashed",
+        "continuous solid",
+        "marking-other",
+        "discrete stop-line",
+        "symbol bicycle",
+        "terrain",
+        "utility-cover",
+        "object pothole",
+        "void ground",
+        "nature water",
+        "nature snow"
+      ],
+      "object": [
+        "pole",
+        "sign",
+        "traffic-light",
+        "traffic-light pedestrians",
+        "traffic-sign",
+        "sidewalk-obstacle",
+        "barrier",
+        "barrier fence",
+        "barrier guard-rail",
+        "divider",
+        "barrier wall",
+        "nature vegetation",
+        "building",
+        "structure bridge",
+        "structure tunnel"
+      ],
+      "mover": [
+        "person",
+        "rider",
+        "animal",
+        "vehicle"
+      ]
+    }
+  },
+  "sounds": {
+    "kinds": {
+      "collision-left": {
+        "label": "Collision left (9:00-11:30)",
+        "pitchHz": 660,
+        "durationMs": 80,
+        "intervalS": 0.5
+      },
+      "collision-center": {
+        "label": "Collision center (11:45-12:15)",
+        "pitchHz": 880,
+        "durationMs": 80,
+        "intervalS": 0.5
+      },
+      "collision-right": {
+        "label": "Collision right (12:30-3:00)",
+        "pitchHz": 1100,
+        "durationMs": 80,
+        "intervalS": 0.5
+      },
+      "crosswalk-in": {
+        "label": "Crosswalk in",
+        "pitchHz": 330,
+        "durationMs": 600,
+        "intervalS": null
+      },
+      "crosswalk-out": {
+        "label": "Crosswalk out",
+        "pitchHz": 330,
+        "durationMs": 200,
+        "intervalS": 0.12
+      },
+      "proximity": {
+        "label": "Person approaching (soft)",
+        "pitchHz": 440,
+        "durationMs": 120,
+        "intervalS": 1.2
+      }
+    },
+    "speechRate": 1.25,
+    "overrides": {
+      "kinds": {},
+      "speechRate": null
+    },
+    "ranges": {
+      "pitchHz": [
+        150,
+        2000
+      ],
+      "durationMs": [
+        20,
+        1500
+      ],
+      "intervalS": [
+        0.05,
+        5.0
+      ],
+      "speechRate": [
+        0.5,
+        2.0
+      ]
+    }
+  },
+  "inference": {
+    "seg": {
+      "model": "Yolo26m-sem-HackEye26.1-48-1280",
+      "profile": "736p",
+      "inputLandscape": [
+        1280,
+        736
+      ],
+      "inputPortrait": [
+        736,
+        1280
+      ],
+      "grid": [
+        240,
+        135
+      ],
+      "gridPortrait": [
+        240,
+        427
+      ],
+      "gridRule": "gridWidth 240; gridHeight = round(240 * srcH / srcW) (full-frame run, 16:9 source)",
+      "resample": "INTER_AREA",
+      "resampleGoPro": "INTER_LINEAR",
+      "classes": [
+        "animal",
+        "barrier",
+        "curb",
+        "barrier fence",
+        "barrier guard-rail",
+        "divider",
+        "barrier wall",
+        "flat bike-lane",
+        "crosswalk",
+        "flat driveway",
+        "parking",
+        "flat pedestrian-area",
+        "flat rail-track",
+        "flat road",
+        "flat road-shoulder",
+        "flat service-lane",
+        "flat sidewalk",
+        "flat traffic-island",
+        "structure bridge",
+        "building",
+        "structure tunnel",
+        "person",
+        "rider",
+        "lane-line-dashed",
+        "continuous solid",
+        "marking-other",
+        "discrete stop-line",
+        "symbol bicycle",
+        "nature mountain",
+        "terrain",
+        "nature sky",
+        "nature snow",
+        "nature vegetation",
+        "nature water",
+        "sign",
+        "sidewalk-obstacle",
+        "utility-cover",
+        "pole",
+        "object pothole",
+        "traffic-light",
+        "traffic-light pedestrians",
+        "traffic-sign",
+        "vehicle",
+        "ego-vehicle",
+        "void dynamic",
+        "void ground",
+        "void static",
+        "void unlabeled"
+      ],
+      "mapping": "safety_mapping_hackeye48.json",
+      "noData": 255,
+      "steps": [
+        "rgb = BGR2RGB(source frame)",
+        "letterbox: scale = min(dstW/srcW, dstH/srcH); resized = round(src * scale) with `resample`; centred on a black canvas (padX = (dstW - resizedW)/2, padY likewise)",
+        "classIds = model(letterboxed) argmax, shape (dstH, dstW)",
+        "cells in the letterbox padding (floor(pad / scaleCell) .. ceil((dst - pad) / scaleCell) - 1 per axis) become the class `nature sky`",
+        "crop rows round(padY) .. round(padY + srcH * scale) and columns round(padX) .. round(padX + srcW * scale)",
+        "resize the crop to the grid with INTER_NEAREST"
+      ]
+    },
+    "depth": {
+      "model": "Depth-HKM26.1.6-fastvit-640x352",
+      "inputLandscape": [
+        640,
+        352
+      ],
+      "inputPortrait": [
+        352,
+        640
+      ],
+      "outputStride": 4,
+      "grid": [
+        120,
+        68
+      ],
+      "prepare": "INTER_AREA resize to the input width (height round(h * ow / w)), then INTER_AREA to the input height when that differs; RGB uint8 / 255 -> (1, 3, H, W) float32",
+      "metres": "exp(net)*f/300",
+      "canonicalFocal": 300.0,
+      "focal": "f = 0.5 * (fx * ow / w + fy * oh / h), (fx, fy) in pixels of the (w x h) source frame, (ow x oh) the network input",
+      "storage": {
+        "resize": "INTER_AREA from the net output (H/4 x W/4) to the grid",
+        "invalid": "non-finite or <= 0 becomes NaN",
+        "clipM": [
+          0.1,
+          200.0
+        ],
+        "dtype": "float16"
+      },
+      "cond": {
+        "vector": [
+          "(heightM - 1.4) / 0.5",
+          "pitchDeg / 30 deg in rad",
+          "sin(pitch)",
+          "cos(pitch) - 1"
+        ],
+        "dim": 4,
+        "heightRefM": 1.4,
+        "heightScaleM": 0.5,
+        "pitchScaleRad": "radians(30)",
+        "noInformation": "zeros(4) when heightM and pitchDeg are both absent; one absent: pitch 0 / height 1.4 m",
+        "heightM": "phone with telemetry: camera_height_mobile_m = heightRatioMobile[cameraLocation] * userHeightM + heightOffsetM, else the camera height of the settings (collision.resolve_settings)",
+        "heightRatioMobile": {
+          "chest": 0.79
+        },
+        "heightOffsetM": {
+          "waist": 0.0,
+          "chest": 0.0,
+          "eye": 0.0,
+          "head": 0.05,
+          "hand": 0.0
+        },
+        "defaultUserHeightM": 1.78,
+        "defaultCameraLocation": "chest",
+        "pitchDeg": "minus the engine gravity pitch (engine: + = up; model: + = down), see pitchTime",
+        "pitchSource": "grav",
+        "pitchTime": "np.interp(t, sensorTimes - mobileTimeOffsetS, pitch)",
+        "mobileTimeOffsetS": -0.025,
+        "pitchFallback": "accelerometer pitch (gravityTauS) when there is no gravity vector; 0 deg without IMU or with request depthCond = zeros",
+        "gravityTauS": 0.5
+      },
+      "kSource": "per-frame K (sens.frame_K at sens.frame_t, nearest frame, scaled by srcW / lens.w), else the median lens fx / fy, else a pinhole from the horizontal field of view"
+    },
+    "motion": {
+      "size": [
+        160,
+        90
+      ],
+      "every": "source frame",
+      "gray": "BGR2GRAY of the full source frame, INTER_AREA resize to size, uint8",
+      "phaseCorrelate": {
+        "input": "float32 of the previous and the current 160x90 gray frame",
+        "window": "cv2.createHanningWindow((160, 90), CV_32F)",
+        "dx": "shiftX / 160",
+        "dy": "shiftY / 90",
+        "first": "0, 0 for the first source frame"
+      },
+      "residualFlow": {
+        "lagFrames": 6,
+        "texture": "hypot(Sobel(prev, CV_32F, 1, 0, ksize 3), Sobel(prev, CV_32F, 0, 1, ksize 3)) > gradMin",
+        "gradMin": 40.0,
+        "minTextured": 300,
+        "farneback": {
+          "pyrScale": 0.5,
+          "levels": 3,
+          "winsize": 15,
+          "iterations": 3,
+          "polyN": 5,
+          "polySigma": 1.2,
+          "flags": 0
+        },
+        "residual": "median over textured pixels of hypot(u - median(u), v - median(v)) (px of the 160x90 frame)",
+        "foe": "engine.core.foe.foe_x(u, v, textured) / 160 (fraction of the width)",
+        "noVerdict": "NaN (the first lagFrames frames; fewer than minTextured textured pixels)"
+      },
+      "columns": [
+        "dx",
+        "dy",
+        "resid",
+        "foe"
+      ],
+      "times": "video time (s) of each source frame"
+    }
+  },
+  "sha256": "959c20a6ea20b05a600964c59a4a659e202e2bf143ec3c012f9c74f7ebfec1e5"
+}

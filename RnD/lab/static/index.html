@@ -252,6 +252,21 @@
       <div id="cmpOut"></div>
     </details>
 
+    <details id="secApp" class="compare" hidden>
+      <summary>App vs Lab (live)</summary>
+      <div class="app-bar">
+        <button type="button" id="appAnalyse" hidden title="Analyse exactly the frames the app processed (the recording's timings sidecar), with the default settings">Analyse app frames</button>
+      </div>
+      <p id="appMsg" class="hint" aria-live="polite"></p>
+      <div id="appOut"></div>
+    </details>
+
+    <details id="secCost" class="compare" hidden>
+      <summary>Cost (app timings)</summary>
+      <p id="costMsg" class="hint" aria-live="polite"></p>
+      <div id="costOut"></div>
+    </details>
+
     <canvas id="timeline" aria-label="Run timeline"></canvas>
     <div id="roleChips" class="chips" role="group" aria-label="Show roles"></div>
     <div class="legend">

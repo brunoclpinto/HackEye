@@ -27,6 +27,14 @@ struct CaptureSettingsTests {
       #expect(settings.location == .chest)
       #expect(settings.side == .center)
       #expect(settings.userHeightM == nil)
+      #expect(settings.workResolution == true)
+    }
+  }
+
+  @Test func workResolutionCanBeTurnedOff() {
+    withDefaults { defaults in
+      defaults.set(false, forKey: CaptureSettings.Key.workResolution)
+      #expect(CaptureSettings.current(defaults).workResolution == false)
     }
   }
 

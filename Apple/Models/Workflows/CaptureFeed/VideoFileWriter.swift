@@ -40,6 +40,11 @@ public nonisolated final class VideoFileWriter {
   // Sensor-orientation mode (`init(url:sourceWidth:sourceHeight:rotationAngle:)`).
   private var adaptor: AVAssetWriterInputPixelBufferAdaptor?
   private var rotationSession: VTPixelRotationSession?
+  /// Work-resolution mode: the source scaled (sensor orientation) before the rotation.
+  private var scaleSession: VTPixelTransferSession?
+  private var scalePool: CVPixelBufferPool?
+  /// Written pixels per source pixel along the source's x and y (1 at full resolution).
+  public private(set) var scale: (x: Double, y: Double) = (1, 1)
   private var fallbackPool: CVPixelBufferPool?
   private var sessionStarted = false
 
@@ -56,7 +61,9 @@ public nonisolated final class VideoFileWriter {
   /// `rotationAngle` (0, 90, 180, 270) with `VTPixelRotationSession` and encodes HEVC Main at the rotated size.
   /// The writer is started here, so the encoder is warm before the first frame; the session starts at the first
   /// `append`. Source frames must be `420YpCbCr8BiPlanarFullRange` of `sourceWidth` x `sourceHeight`.
-  public init(url: URL, sourceWidth: Int, sourceHeight: Int, rotationAngle: Int) throws {
+  /// With `maxLongSide`, frames larger than that are first scaled down in hardware (`VTPixelTransferSession`, an
+  /// area-like average) so the long side is `maxLongSide` (even sizes); `scale` gives the factor for the intrinsics.
+  public init(url: URL, sourceWidth: Int, sourceHeight: Int, rotationAngle: Int, maxLongSide: Int? = nil) throws {
     try? FileManager.default.removeItem(at: url)
     writer = try AVAssetWriter(outputURL: url, fileType: .mov)
     writer.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
@@ -65,9 +72,12 @@ public nonisolated final class VideoFileWriter {
     let angle = ((rotationAngle % 360) + 360) % 360
     guard [0, 90, 180, 270].contains(angle) else { throw CocoaError(.fileWriteUnknown) }
     let swap = angle == 90 || angle == 270
-    let w = swap ? sourceHeight : sourceWidth
-    let h = swap ? sourceWidth : sourceHeight
-    let bitRate = w * h <= 1920 * 1080 ? 30_000_000 : 40_000_000
+    let f = maxLongSide.map { min(1.0, Double($0) / Double(max(sourceWidth, sourceHeight))) } ?? 1
+    func even(_ v: Int) -> Int { max(2, Int((Double(v) * f / 2).rounded()) * 2) }
+    let sw = f < 1 ? even(sourceWidth) : sourceWidth, sh = f < 1 ? even(sourceHeight) : sourceHeight
+    let w = swap ? sh : sw
+    let h = swap ? sw : sh
+    let bitRate = w * h <= 1280 * 960 ? 12_000_000 : (w * h <= 1920 * 1080 ? 30_000_000 : 40_000_000)
     let settings: [String: Any] = [
       AVVideoCodecKey: AVVideoCodecType.hevc,
       AVVideoWidthKey: w,
@@ -91,6 +101,29 @@ public nonisolated final class VideoFileWriter {
     guard writer.canAdd(newInput) else { throw CocoaError(.fileWriteUnknown) }
     writer.add(newInput)
 
+    if sw != sourceWidth || sh != sourceHeight {
+      var session: VTPixelTransferSession?
+      guard VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &session) == noErr,
+        let session
+      else { throw CocoaError(.fileWriteUnknown) }
+      VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_RealTime, value: kCFBooleanTrue)
+      scaleSession = session
+      if angle != 0 {
+        // the scaled frame in sensor orientation, rotated afterwards into the writer's buffer
+        var sensorAttrs = attributes
+        sensorAttrs[kCVPixelBufferWidthKey as String] = sw
+        sensorAttrs[kCVPixelBufferHeightKey as String] = sh
+        var pool: CVPixelBufferPool?
+        CVPixelBufferPoolCreate(nil, nil, sensorAttrs as CFDictionary, &pool)
+        scalePool = pool
+      }
+      scale = (Double(sw) / Double(sourceWidth), Double(sh) / Double(sourceHeight))
+    }
+    if angle != 0 || scaleSession != nil {
+      var pool: CVPixelBufferPool?
+      CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool)
+      fallbackPool = pool
+    }
     if angle != 0 {
       var session: VTPixelRotationSession?
       guard VTPixelRotationSessionCreate(kCFAllocatorDefault, &session)
@@ -102,9 +135,6 @@ public nonisolated final class VideoFileWriter {
         VTSessionSetProperty(session, key: kVTPixelRotationPropertyKey_Rotation, value: value) == noErr
       else { throw CocoaError(.fileWriteUnknown) }
       rotationSession = session
-      var pool: CVPixelBufferPool?
-      CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool)
-      fallbackPool = pool
     }
     guard writer.startWriting() else {
       throw writer.error ?? CocoaError(.fileWriteUnknown)
@@ -117,6 +147,7 @@ public nonisolated final class VideoFileWriter {
 
   deinit {
     if let rotationSession { VTPixelRotationSessionInvalidate(rotationSession) }
+    if let scaleSession { VTPixelTransferSessionInvalidate(scaleSession) }
   }
 
   /// Appends one frame, re-timed so its presentation time is `hostTime`.
@@ -180,8 +211,7 @@ public nonisolated final class VideoFileWriter {
     guard let source = CMSampleBufferGetImageBuffer(sb) else { return .dropped(reason: "writerFailed") }
     guard input.isReadyForMoreMediaData else { return .dropped(reason: "writerNotReady") }
 
-    var output = source
-    if let rotationSession {
+    func writerBuffer() -> CVPixelBuffer? {
       var destination: CVPixelBuffer?
       if let pool = adaptor.pixelBufferPool {
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &destination)
@@ -189,8 +219,24 @@ public nonisolated final class VideoFileWriter {
       if destination == nil, let fallbackPool {
         CVPixelBufferPoolCreatePixelBuffer(nil, fallbackPool, &destination)
       }
-      guard let destination,
-        VTPixelRotationSessionRotateImage(rotationSession, source, destination) == noErr
+      return destination
+    }
+    var output = source
+    if let scaleSession {
+      // work resolution: scale first (into the writer's buffer directly when there is no rotation)
+      var scaled: CVPixelBuffer?
+      if rotationSession != nil, let scalePool {
+        CVPixelBufferPoolCreatePixelBuffer(nil, scalePool, &scaled)
+      } else {
+        scaled = writerBuffer()
+      }
+      guard let scaled, VTPixelTransferSessionTransferImage(scaleSession, from: source, to: scaled) == noErr
+      else { return .dropped(reason: "writerFailed") }
+      output = scaled
+    }
+    if let rotationSession {
+      guard let destination = writerBuffer(),
+        VTPixelRotationSessionRotateImage(rotationSession, output, destination) == noErr
       else { return .dropped(reason: "writerFailed") }
       output = destination
     }

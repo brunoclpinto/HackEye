@@ -10,6 +10,11 @@ own camera), ``grav`` / ``grav_t`` (gravity, same mapping, unit g reaction conve
 (CoreMotion ``headingDeg``), ``q`` (CoreMotion quaternion x y z w, device frame, unmapped), ``frame_t`` / ``frame_K``
 and ``lens`` ({"hfovDeg", "projection": "rectilinear", ...}).
 
+HKA26.2 ARKit recordings (``arpose`` / ``plane`` lines, ``common/docs/device-parity.md`` section 5) add, only when the
+lines exist: ``arpose_t`` (video s), ``arpose`` ((N, 4, 4) camera-to-world, row-major) and ``arpose_tracking``
+(int8, index into ``ARPOSE_TRACKING``, -1 unknown), and ``planes`` (list of the plane lines with ``t`` in video
+seconds). Nothing in the Lab's passes reads them yet (the app does not use the pose either).
+
 Units: accel m/s2 in the GPMF reaction convention (at rest it reads +g on the "up" channel; CoreMotion's
 ``acc + grav`` is the opposite sign, so accel = -(acc + grav) * 9.80665); gyro rad/s.
 
@@ -120,11 +125,14 @@ def read_telemetry(path: str) -> dict[str, Any]:
     (list of dicts), ``imu`` ({"t","acc","grav","gyro","q","mag","heading"}: CoreMotion device frame, g / rad/s),
     ``accl`` / ``gyro`` ({"t","v"}: the fallback ``accl`` (g, with gravity) / ``gyro`` lines), ``gps`` (dict of arrays
     t, utc, lat, lon, alt, hAcc, vAcc, speed, speedAcc, course, courseAcc), ``events`` (list), ``end`` (dict or None),
+    ``arpose`` / ``planes`` (HKA26.2 ARKit mode: the raw ``arpose`` / ``plane`` lines, [] without ARKit),
     ``truncated`` (True when there is no ``end`` line)."""
     header: dict[str, Any] = {}
     end: dict[str, Any] | None = None
     drops: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
+    arpose: list[dict[str, Any]] = []
+    planes: list[dict[str, Any]] = []
     fr: list[list[float]] = []
     imu: list[list[float]] = []  # t, acc3, grav3, gyro3, q4, mag3, heading
     accl: list[list[float]] = []
@@ -166,6 +174,10 @@ def read_telemetry(path: str) -> dict[str, Any]:
             drops.append(o)
         elif typ == "event":
             events.append(o)
+        elif typ == "arpose":
+            arpose.append(o)
+        elif typ == "plane":
+            planes.append(o)
         elif typ == "end":
             end = o
     a = np.array(fr, dtype=float).reshape(-1, 9)
@@ -201,6 +213,8 @@ def read_telemetry(path: str) -> dict[str, Any]:
         "gyro": {"t": gy[:, 0], "v": gy[:, 1:4]},
         "gps": {k: g[:, j] for j, k in enumerate(names)},
         "events": events,
+        "arpose": arpose,
+        "planes": planes,
         "end": end,
         "truncated": end is None,
     }
@@ -211,6 +225,48 @@ def _gps_fix(h_acc: Arr) -> Arr:
     fix[(h_acc >= 0) & (h_acc <= 20)] = 3
     fix[(h_acc > 20) & (h_acc <= 50)] = 2
     return fix
+
+
+ARPOSE_TRACKING = ("normal", "limited", "notAvailable")  # the codes of ``arpose_tracking`` (-1 = unknown / missing)
+
+
+def _arpose_arrays(lines: list[dict[str, Any]], t0: float) -> dict[str, Arr]:
+    """``arpose_t`` (video seconds), ``arpose`` ((N, 4, 4) camera-to-world, row-major: the file's 16 column-major floats
+    transposed) and ``arpose_tracking`` (index into ``ARPOSE_TRACKING``), sorted by time; lines without 16 finite floats
+    for ``T`` or a finite ``t`` are dropped. {} when there is none (a non-ARKit recording)."""
+    rows: list[tuple[float, Arr, int]] = []
+    for o in lines:
+        t = _num(o.get("t"))
+        v = _vec(o.get("T"), 16)
+        if not math.isfinite(t) or not all(math.isfinite(x) for x in v):
+            continue
+        trk = o.get("tracking")
+        rows.append(
+            (
+                t - t0,
+                np.array(v, dtype=float).reshape(4, 4).T,
+                ARPOSE_TRACKING.index(trk) if trk in ARPOSE_TRACKING else -1,
+            )
+        )
+    if not rows:
+        return {}
+    rows.sort(key=lambda r: r[0])
+    return {
+        "arpose_t": np.array([r[0] for r in rows]),
+        "arpose": np.stack([r[1] for r in rows]),
+        "arpose_tracking": np.array([r[2] for r in rows], dtype=np.int8),
+    }
+
+
+def _plane_list(lines: list[dict[str, Any]], t0: float) -> list[dict[str, Any]]:
+    """The ``plane`` lines with ``t`` on the video clock (JSON-able; ``T`` kept as the file's 16 floats)."""
+    out = []
+    for o in lines:
+        t = _num(o.get("t"))
+        if math.isfinite(t):
+            out.append({**{k: v for k, v in o.items() if k != "type"}, "t": t - t0})
+    out.sort(key=lambda p: p["t"])
+    return out
 
 
 def lens_from(header: dict[str, Any], frame_k: Arr) -> dict[str, Any] | None:
@@ -307,6 +363,9 @@ def extract(path: str) -> dict[str, Any] | None:
             out["isog"], out["isog_t"] = fr["iso"][ok], ft
         out["frame_t"] = ft
         out["frame_K"] = fr["K"][ok]
+    out.update(_arpose_arrays(tel["arpose"], t0))  # HKA26.2: only with ARKit lines, so other output is unchanged
+    if tel["planes"]:
+        out["planes"] = _plane_list(tel["planes"], t0)
     out["source"] = "iphone"
     out["gyro_bias_corrected"] = np.array(True)  # CoreMotion rotationRate is bias-corrected: no bias removal
     out["imu"] = {"host": True, "camera": "host"}

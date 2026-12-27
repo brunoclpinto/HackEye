@@ -49,6 +49,11 @@ def _events(run_id: str, cid: str) -> list[dict[str, Any]]:
     return out
 
 
+def lab_events(run_id: str, cid: str) -> list[dict[str, Any]]:
+    """The speech and beeps of one collision run in the compare shape (the app-vs-Lab compare matches against them)."""
+    return _events(run_id, cid)
+
+
 def _same(x: dict[str, Any], y: dict[str, Any]) -> bool:
     if x["type"] == "beeps":
         return x.get("kind") == y.get("kind") and x.get("clock") == y.get("clock")

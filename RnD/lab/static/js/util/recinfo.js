@@ -11,6 +11,8 @@ export function deviceLine(r) {
   parts.push(SOURCE_LABEL[r.source] ?? r.source ?? "video file");
   if (r.source === "android" && r.depthSensor) parts.push(`depth ${r.depthSensor}`);   // v26.5.6: the header's depth sensor (tof, arcore, ...)
   if (MOBILE.has(r.source)) parts.push(`LiDAR ${r.lidar ? "yes" : "no"}`);
+  if (r.depthSensor === "arkit") parts.push("ARKit");                                      // HKA26.2: the header's depth.sensor
+  if (r.timings || r.live) parts.push(`app ${[r.live && "live", r.timings && "timings"].filter(Boolean).join(" + ")}`);
   return parts.join(" · ");
 }
 
