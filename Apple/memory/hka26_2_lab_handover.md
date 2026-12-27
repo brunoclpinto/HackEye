@@ -27,3 +27,6 @@ The on-device Lab workflow (plan `Apple/docs/plans/HKA26.2.md`, decisions `Apple
   - start-to-end distance within 4-8 % of GPS;
   - speed p50 1.45 vs GPS 1.41 m/s.
 - **Live deviations that are unavoidable:** the series are rebuilt from the last 30 s; there is no GPS step length live; a `noCut` continuation is not spoken again. See the plan's X8 log.
+
+## Lab side (2026-12-27)
+- Done: `common/docs/device-parity.md` updated (status, §1 inference note, §2 full replay dropped, §5 ARKit pose used live, §6 layout / fixtures / build, new §7 live-only behaviour); `common/docs/iphone-recording.md` ARKit pose note; `RnD/docs/DECISIONS.md` HKA26.2 entry; `RnD/lab/CONTRACTS.md` §9.6 expected differences.

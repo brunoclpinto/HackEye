@@ -18,7 +18,7 @@ In front of every feature and their intermediate steps, an emoji will show how c
 Well, since models can be converted and logic can be translated into different languages, lets go and say everywhere.
 
 Today the logic is built and tuned in the **HackEye Lab** (Python, Linux GPU box) on real walking footage, and then ported to the app.
-The iOS app is being rebuilt on the Lab's specs.
+The iOS app runs the Lab's default collision workflow live on the phone (speech + beeps only), ported to Swift and checked against the Lab stage by stage.
 
 ## What can it do?
 Everything below runs in the Lab on recorded walks and gets reviewed by me, phrase by phrase, before it goes anywhere near the app.
@@ -41,7 +41,7 @@ A bird's-eye map of what the camera has *seen* (facts only, nothing guessed), wi
 Still shows surfaces behind walls once in a while.
 
 ### Depth 😁
-Metric depth per frame (Depth Anything V2 Metric Outdoor Small), checked and scaled against the iPhone's LiDAR when the recording has it.
+Metric depth per frame from our own HKM depth model (trained on iPhone LiDAR, small enough for the phone), anchored to the iPhone's LiDAR when the recording has it. Depth Anything V2 was retired in v26.5.21.
 On the phone, ground distances are within ~2% of the LiDAR.
 
 ### Bus 😱 DROPPED
@@ -57,8 +57,9 @@ Moved from a GoPro to an iPhone on a chest harness, recording video plus its own
 Footage is noticeably wobbly, so the ground geometry follows the phone's own tilt frame by frame.
 Semantic detection on iPhone footage is worse than on the GoPro, being looked into.
 
-### The app rebuild
-The iOS app was cleaned up and is being rebuilt on the Lab's specs. First piece done: the capture feed that records walks for the Lab.
+### The app: live on the phone (HKA26.2)
+The Lab's default workflow (segmentation, depth, ~26 rule stages, speech and beeps) is ported to Swift and runs live on an iPhone 12 Pro Max, giving the same events as the Lab on the test cases.
+First outdoor walks done 2026-12-27: it talks, but runs at 2-3 frames per second once the phone heats up, far from the 10 fps goal. Speed is next.
 See [Apple/docs/DECISIONS.md](Apple/docs/DECISIONS.md).
 
 ## What will it do?
@@ -91,7 +92,7 @@ Sad, love the glasses though the lenses suck big time for me... but then again, 
 | Folder | What | Docs |
 |---|---|---|
 | [`RnD/`](RnD/) | The HackEye Lab: web UI to analyse footage, play it back with overlays and warning audio, and review every notification. The collision engine lives in `RnD/src/engine/`. | [RnD/README.md](RnD/README.md), [Lab contracts](RnD/lab/CONTRACTS.md), [engine](RnD/src/engine/README.md), [decisions](RnD/docs/DECISIONS.md), [plans](RnD/docs/plans/) |
-| [`Apple/`](Apple/) | The iOS app (being rebuilt). | [Apple/docs/DECISIONS.md](Apple/docs/DECISIONS.md), [plans](Apple/docs/plans/) |
+| [`Apple/`](Apple/) | The iOS app: capture feed for Lab recordings and the live collision workflow. | [Apple/docs/DECISIONS.md](Apple/docs/DECISIONS.md), [plans](Apple/docs/plans/) |
 | [`common/`](common/) | Shared config (collision rules, world map, safety mapping) and the phone recording formats. | [common/README.md](common/README.md), [iPhone recording](common/docs/iphone-recording.md), [Android recording](common/docs/android-recording.md), [landscape: competitors and field gaps](common/docs/landscape.md) |
 | [`models/`](models/) | Local weights for the legacy CLI. The Lab's models come from HackEye-Models. | [models/README.md](models/README.md) |
 

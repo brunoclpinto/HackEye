@@ -2763,3 +2763,16 @@ Key numbers: L, hindsight mean |dev| DA2 1.85 m, hkm-depth 1.58 (-0.27 [-0.28, -
 - **Reviews:** app verdicts carry `source: "app"`; no `source` means lab, so the stored files and the export are unchanged for Lab verdicts. App verdicts don't auto-correct Lab events.
 - **Fix:** `tests/test_tools_imports.py` lists the L1 tools; its resolver now imports `from pkg import submodule` names.
 - **Verification:** `check.sh` green (the full suite had 3 failures before the fix, all in the tool table). E2E after the re-analysis: 114 / 114 old tests passed. The new tests passed 5 / 5 three times in a row after three test-side fixes: expand the collapsed panel, scroll before clicking the sparkline, wait for the toggle-event message. Total 119 / 119.
+
+## HKA26.2 shipped (2026-12-27): the Lab default runs live on the iPhone; no Lab VERSION change
+
+- **Merged:** branch HKA26.2 squashed into `main` as 21d8012 by the Xcode session (L1 / L2 of v26.5.22 included); branch deleted. Lab code unchanged (v26.5.22).
+- **Parity:** the Swift port reproduces `events.json` / `hazards.json` exactly on all 6 golden cases, in the simulator and on the A14 (164 tests on the phone).
+- **User decisions:**
+  - **Phone precedence for live behaviour.** The Lab stays the oracle for replay parity of the rule stages; live-only code is built for the phone (hardware front end, luma motion gray). Contract updated: `common/docs/device-parity.md` §1, §2, §5, §7.
+  - **ARKit pose used live** as heading / speed / position (was "recorded, not used"). Live-only, not a Lab `poseSource`: a Lab run of an ARKit recording can differ from what the phone said.
+  - **Full 0-450 s replay dropped** from the app's owed tests; the corpus stays in `~/media/hackeye/parity/`.
+  - **Work-resolution video** (`captureFeed.workResolution`, default on): the `.mov` long side is 1280; LiDAR and per-frame `K` follow the written size (`common/docs/iphone-recording.md` §2).
+- **Walks (ARKit 1920x1440, chest):** `Chest-left-iphone-0024` (live), `Chest-right-iphone-0025` (no live), `Chest-right-iphone-0026` (live), in `~/media/hackeye/` and imported to the Lab.
+- **A14 (0024 / 0026, hardware front end, ARKit pose not yet live):** about 6 fps in the first minute, then 2.2-2.7 fps, thermal "serious" from minute 2-4; p50 preprocess 114 ms, worldmap_step 83, detection 78, seg 56; speech latency 0.42-0.48 s, nothing skipped.
+- **Known / possible issues:** live fps far below the 10 fps target (series refresh, world map, detection, heat); the ARKit pose was added after the walks, so it has not been heard on a walk yet; the Lab run of 0026 (9d892550a4af) has side `center` while the recording name says right (to check).

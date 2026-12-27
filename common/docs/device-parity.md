@@ -2,7 +2,9 @@
 
 The iOS app runs the Lab's default collision workflow live, with **audio output only** (speech + beeps, no visuals). This document is the contract between the Lab (Python, `RnD/`) and the app (Swift, `Apple/`). Plan: `Apple/docs/plans/HKA26.2.md`.
 
-The Lab default is the source of truth. Parity means the same config, the same stage order and the same outputs within the tolerances in §3, given the same inputs.
+The Lab default is the source of truth for the **rule stages** (S2–S6). Parity means the same config, the same stage order and the same outputs within the tolerances in §3, given the same inputs.
+
+**Status (2026-12-27):** HKA26.2 shipped (squashed into `main` as 21d8012). The Swift port reproduces `events.json` / `hazards.json` exactly on all 6 golden cases, in the simulator and on the iPhone 12 Pro Max (A14). **User decision 2026-12-27: the phone takes precedence over the Lab for live-only behaviour.** The Lab stays the oracle for the replay parity of the shared rule stages; live-only code (the camera front end, the ARKit pose) is built for the phone and listed in §7.
 
 ## 1. Frozen device config
 
@@ -31,6 +33,7 @@ The Lab default is the source of truth. Parity means the same config, the same s
 
 - **Canonical form:** `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`. The app logs `sha256` in every live run.
 - **The app reads only this file.** It never hardcodes a constant that is in it.
+- **`inference`** describes the Lab's front end (decoded frame, INTER_AREA, RGB2GRAY). The app's Lab-port of it is used by the S1 parity tests only; the live front end works from the camera buffer (§7).
 
 ## 2. Golden corpus
 
@@ -40,6 +43,8 @@ The Lab default is the source of truth. Parity means the same config, the same s
   - windows: three 40 s windows inside 0–450 s, picked by the tool for event density (most speech + beeps), listed in the manifest;
   - modes: `lidar` (the LiDAR provider on, the default) and `nolidar` (`depth.lidar.mode = "off"`, i.e. the no-LiDAR curve).
 - **In git:** `common/fixtures/parity/<case>/` must stay under ~60 MB in total. The **full 0–450 s replay** (inputs + expected `events.json` / `hazards.json`) goes to `~/media/hackeye/parity/<case>/`, outside git, in the same layout.
+
+**Full replay dropped (user, 2026-12-27):** the 0–450 s replay is not needed for the app. It stays on the Linux box; `LiveRunnerTests.fullReplay` stays in the code and is skipped unless the corpus is present.
 
 **As built (v26.5.22):** six 12 s cases. Size limits forced deviations from §2.1 (every 4th frame in stage dumps, digests from 64 elements, `$same` references, LiDAR stored as provider answers, frames in one case). `common/fixtures/parity/README.md` is authoritative.
 
@@ -71,7 +76,7 @@ hazards.json             the run's hazards.json, canonical
 |---|---|
 | seg grid (S1, from frames) | ≥ 99.5 % identical cells (Core ML vs PyTorch, int8) |
 | depth (S1, from frames) | median relative error ≤ 2 %, p95 ≤ 5 % (Core ML int8 vs PyTorch) |
-| motion (S1) | Swift port of cv2 phaseCorrelate / Farneback (Accelerate, no OpenCV): dx, dy within 0.05 px; resid, foe within 2 % relative; INTER_AREA resize within 1 grey level |
+| motion (S1) | Swift port of cv2 phaseCorrelate / Farneback (Accelerate, no OpenCV): dx, dy within 0.05 px; resid, foe within 2 % relative; INTER_AREA resize within 1 grey level (Lab-port front end; the live front end is checked by events only, §7) |
 | rule stages (S2–S6, from golden inputs) | numbers within max(1e-6, 1e-6·\|v\|) (float64 in Swift); integers, labels, ids and roles exact |
 | speech / beeps / tones | text, order, role, label, kind and counts exact; `t` / `tEnd` exact (same input times) |
 
@@ -100,6 +105,7 @@ Both sidecars are JSON Lines, append-only and flushed per line, like the telemet
 - `frame` covers one processed (analysed) frame: `frameT` is the camera timestamp of the frame, `t` is when processing finished, `src` is the source frame index (the telemetry `frame.i`), and `droppedSince` counts the source frames skipped since the previous processed frame.
 - `motion` lines cover the per-source-frame motion step, which runs on every frame. They may be sampled (every line, or every Nth with `"every": N` in the header).
 - `stages` keys are the stage names of `STAGES` plus `seg`, `depth`, `motion`, `preprocess` and `audio`, in milliseconds.
+  - `preprocess` (as built) = the model-input conversion, the LiDAR grid and the refresh of the motion / sensor series (§7, rebuilt before every analysed frame from the last 30 s); `motion` = that source frame's motion step.
 
 ### 4.2 `<name>.live.jsonl`: live speech and beeps
 
@@ -133,7 +139,8 @@ Both sidecars are JSON Lines, append-only and flushed per line, like the telemet
 ```
 
 - One `arpose` line per video frame; `plane` lines on anchor add, update (throttled to 2 Hz per anchor) and remove.
-- **The live workflow in ARKit mode** gets its frames from `ARFrame.capturedImage` and its LiDAR from `sceneDepth`. It uses the same config and stages; ARKit pose is recorded but **not used** by the workflow (the Lab default uses `ego.poseSource = "legacy"`).
+- **The live workflow in ARKit mode** gets its frames from `ARFrame.capturedImage` and its LiDAR from `sceneDepth`. It uses the same config and stages.
+- **ARKit pose is used live (user, 2026-12-27; was "recorded, not used" until then):** in ARKit mode the live run takes its **heading** (ARKit camera yaw, + = right) and its **speed** (horizontal chord over 2 s) from the pose, and `ego_pose` gets `poseX` / `poseY`. Only `normal` tracking is used; other states start a new segment, and the gap is bridged by the gyro heading (`Live/Engine/egosignals/ARPose.swift`, `Stages.arkitHeading`, `egostate`). This is **live-only** (`RunState.arPose`), not a Lab `ego.poseSource` value: a Lab replay of an ARKit recording uses the gyro / cadence (`legacy`) and can differ from what the phone said. Checked on the 2026-12-27 walks: tracking normal on 99.8 % of frames, turns vs compass 1.5–2.6 deg per 2 s (p50), start-to-end distance within 4–8 % of GPS, speed p50 1.45 vs GPS 1.41 m/s.
 
 ## 6. App layout (Swift)
 
@@ -141,11 +148,32 @@ Both sidecars are JSON Lines, append-only and flushed per line, like the telemet
   - `Live/Config/`: the frozen config decoder and the sha256;
   - `Live/Inference/`: seg, depth, motion, preprocessing;
   - `Live/Engine/<package>/`: one folder per Python engine package (`surface`, `tracking`, `depthscale`, `worldmap`, `speech`, `sounds`, …), mirroring `RnD/src/engine/`;
-  - `Live/Pipeline/`: `RunState`, `FrameState`, the stage list, the free-running scheduler;
+  - `Live/Pipeline/`: `RunState`, `FrameState`, the stage list, `LiveRunner` (the stages run causally, one analysed frame at a time), `Finish` (`output_frame`, `finish`);
+  - `Live/Runtime/`: `LiveWorkflow` (the free-running scheduler, a `FeedWorkflow`), `LiveFrontEnd` (camera buffer → model inputs), `LiveSensors` (`iphone.extract` for live samples);
   - `Live/Audio/`: speech + tone generator;
   - `Live/Sidecars/`: timings + live writers;
   - `ARKit/`: the ARKit capture backend.
 - **Resources:** the models and the frozen config are bundled from `Apple/Models/Workflows/Live/Resources/`.
-- **Tests** are in `Apple/HackEyeTests/Parity/`, with fixtures from `common/fixtures/parity/` copied into the test bundle by a build phase or a synced folder, and a test-plan environment variable `HACKEYE_PARITY_FULL=/path` for the full replay.
-- **Swift only:** no OpenCV or other C/C++ libraries; Apple frameworks (Core ML, Accelerate, vImage, AVFoundation, ARKit) only.
+- **Tests** are in `Apple/HackEyeTests/Parity/`. A "Copy parity fixtures" script phase rsyncs `common/fixtures/parity/` and `HackEyeTests/Parity/Fixtures/` into the test bundle (`ParityRoot/`), so the parity suites also run on the phone. `HACKEYE_PARITY_FULL=/path` (else `~/media/hackeye/parity`) enables the optional full replay.
+- **Build:** the app target is built with `SWIFT_OPTIMIZATION_LEVEL = -O` in Debug too (at `-Onone` the rule stages are about 35x slower).
+- **Swift only:** no OpenCV or other C/C++ libraries; Apple frameworks (Core ML, Accelerate, vImage, VideoToolbox, AVFoundation, ARKit) only.
 - **Naming:** Swift types mirror the Python names (`RunState`, `FrameState`, `Item`, `SpeechPolicy`, …), and every ported function carries a `// py: <module>:<function>` comment, so reviews can diff the two side by side.
+
+## 7. Live-only behaviour (phone precedence)
+
+What the live workflow does differently from a Lab run of the same recording. None of it is covered by the golden parity; it is judged on the device (walk recordings, the Lab's "App vs Lab (live)" and "Cost (app timings)" panels).
+
+- **Front end:** every model input is made from the camera buffer (420f, sensor orientation) in one `VTPixelTransferSession` scale, then turned upright by vImage straight into the model's input buffer:
+  - seg: scaled to the letterbox image size and rotated into a black canvas at the Lab's letterbox offset; the argmax is taken only at the 240 x 135 grid points the Lab's nearest-neighbour grid reads (identical result);
+  - depth: one scale straight to 640x352 / 352x640;
+  - motion: each source frame scaled to 160x90 as full-range 420; the luma plane is the gray frame (the Lab uses RGB2GRAY of the decoded RGB).
+  The hardware scaler averages (no aliasing on a 1-pixel 420f checkerboard, about 0.5 ms per pass). The Lab resizes the decoded frame with INTER_AREA.
+- **ARKit pose** as heading / speed / position (§5).
+- **Series window:** the motion / sensor series are rebuilt before every analysed frame from the last 30 s of samples (covers the 20 s FOE walking-yaw window); cumulative headings are stitched across rebuilds. The Lab builds them once from the whole recording.
+- **No GPS step length live** (it needs ≥ 60 s of good GPS over the whole run); the step stays the prior, corrected online by `ego.gps.speedScale`.
+- **`noCut` merges** that continue an earlier phrase are not spoken again.
+- **Runs:** a change of orientation starts a new live run (the Lab analyses each recorded part on its own); the run's video clock starts at its first source frame.
+- **Scheduler:** free-running, latest frame wins; every source frame gets the motion step.
+- **Batch equivalence still holds:** fed the whole run's series, `LiveRunner` reproduces `events.json` / `hazards.json` exactly on all 6 cases (simulator and A14).
+
+**Measured on the A14 (walks `Chest-left-iphone-0024`, `Chest-right-iphone-0026`, 2026-12-27, with the hardware front end, before the ARKit pose went live):** about 6 analysed fps in the first minute, then 2.2–2.7 fps; thermal "serious" from minute 2–4; stage p50 (0026) preprocess 114 ms, worldmap_step 83, detection 78, seg 56, depth 16, motion 20 per source frame; speech frame-to-spoken latency 0.42–0.48 s (p50), no phrase skipped. The 10 fps target is not met yet.
