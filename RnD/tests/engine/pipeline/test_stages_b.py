@@ -57,6 +57,8 @@ def _body_without_docstring(fn: ast.FunctionDef) -> list[ast.stmt]:
         first = body[0].value
         if isinstance(first, ast.Constant) and isinstance(first.value, str):
             body = body[1:]
+    if body and isinstance(body[0], ast.If):  # v26.6.0: the causal dispatch
+        body = body[1:]
     return body
 
 

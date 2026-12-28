@@ -1,5 +1,5 @@
 // Collisions: the re-run job (start, follow, resume, cancel), the collision rows of a run, selection, labels, delete and the A/B compare.
-import { $, fmtTime, toast } from "../../util/index.js";
+import { $, fmtTime, toast, unspokenSpan } from "../../util/index.js";
 import { setProgress } from "../../util/ui.js";
 import { api } from "../../api.js";
 import { on, emit } from "../../bus.js";
@@ -289,7 +289,7 @@ async function renderCompare() {
   out.append(mk("div", "cmp-sub", `Counts: ${c.a} ${cnt(c.counts.a)} | ${c.b} ${cnt(c.counts.b)}`));
   // event lists
   const ev = c.events;
-  const evText = (e) => `${e.type === "beeps" ? "🔔 " : ""}${e.text}`;
+  const evText = (e) => [`${e.type === "beeps" ? "🔔 " : ""}${e.text}`, unspokenSpan(e)].filter(Boolean);   // v26.6.0: + the greyed unspoken part
   const list = (title, rows, line) => {
     const d = document.createElement("details");
     d.className = "cmp-group"; d.open = rows.length > 0 && rows.length <= 40;
@@ -299,14 +299,16 @@ async function renderCompare() {
       const li = document.createElement("li"), btn = mk("button", "", "");
       btn.type = "button";
       const t = r.t ?? r.a?.t;
-      btn.append(mk("span", "cmp-t mono", fmtTime(t, 1)), mk("span", "cmp-x", line(r)));
+      const x = mk("span", "cmp-x");
+      x.append(...[line(r)].flat());
+      btn.append(mk("span", "cmp-t mono", fmtTime(t, 1)), x);
       btn.addEventListener("click", () => emit("seek", t));
       li.append(btn); ul.append(li);
     }
     d.append(ul); return d;
   };
   const g = (id, node) => { node.id = id; out.append(node); };
-  g("cmpChanged", list("Changed", ev.changed, (r) => `${c.a}: ${evText(r.a)}  →  ${c.b}: ${evText(r.b)}`));
+  g("cmpChanged", list("Changed", ev.changed, (r) => [`${c.a}: `, ...evText(r.a), `  →  ${c.b}: `, ...evText(r.b)]));
   g("cmpOnlyA", list(`Only ${c.a}`, ev.onlyA, evText));
   g("cmpOnlyB", list(`Only ${c.b}`, ev.onlyB, evText));
   out.append(mk("p", "hint", `${ev.same} the same`));

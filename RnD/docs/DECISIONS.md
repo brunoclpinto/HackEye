@@ -11,11 +11,13 @@ One entry per version: what prompted it (usually the user's review in the Lab), 
 - **Don't block on results** (user rule, 2026-10-25): when a measurement misses expectations (a ✓ lost, a ✗ back, a target missed), ship the best measured variant anyway and list every miss in the entry's **Known / possible issues** section; offer alternatives in the mail. Only destructive or irreversible steps wait for the user.
 - **Questions by mail:** when the user is away, blocking questions go by email; the done-mail states how a terse answer was interpreted.
 - **Branches:** one branch per milestone; after it is squash-merged into `main`, the branch is deleted locally and remotely.
-- **Project prefixes** (user rule, 2026-12-08): branches and new model files carry the project's prefix: **HKA** HackEye Apple (iOS app, `Apple/`), **HKD** HackEye Android, **HKL** HackEye Lab (`RnD/`), **HKM** HackEye-Models (training), **HKML** the Models Lab (HackEye-Models `lab/`). Branch = `<prefix><YY>.<major>` (this milestone: `HKL26.5`, renamed from `v26.5`). Model file = `<Model>-<prefix><version>[-<classes>][-<train res>]`, the prefix and version of the project that trained it (`Student-HKM26.1.0-48-736.pt`). Earlier branches (`v26.x`, `HK26.1`, `lab26.1`) and released files (`*-HackEye26.x*`) keep their names; version strings (`RnD/VERSION`) are unchanged.
+- **Project prefixes** (user rule, 2026-12-08): branches and new model files carry the project's prefix: **HKA** HackEye Apple (iOS app, `Apple/`), **HKD** HackEye Android, **HKL** HackEye Lab (`RnD/`), **HKM** HackEye-Models (training), **HKML** the Models Lab (HackEye-Models `lab/`). Branch = `<prefix><YY>.<major>` (current milestone: `HKL26.6`, from `main` 7dd3358 on 2026-12-27; before it `HKL26.5`, renamed from `v26.5`). Model file = `<Model>-<prefix><version>[-<classes>][-<train res>]`, the prefix and version of the project that trained it (`Student-HKM26.1.0-48-736.pt`). Earlier branches (`v26.x`, `HK26.1`, `lab26.1`) and released files (`*-HackEye26.x*`) keep their names; version strings (`RnD/VERSION`) are unchanged.
 - **Closed on merge** (user rule, 2026-12-08): once a milestone is merged into `main`, its versions are **closed**. Nothing is changed on them any more: no commits on that branch, no edits to their plans or DECISIONS entries except a pointer forward. Follow-ups, fixes and reopened issues go into a new version on the current milestone branch.
 - **GPU alongside gaming** (user rule, 2026-12-17: "the gpu should have enough space and power to handle both at the same time"): Lab analysis / collision runs, E2E and GPU tests run on the GPU even while steam-headless is up or the user is gaming; check `nvidia-smi` VRAM first; ask before training-scale jobs. Replaces the 2026-11-30 hold-while-gaming practice.
 - **A/B against the default run** (user rule, 2026-12-18: "our default collision settings are the truth (which is best behaviour)"): to judge a feature, run the variants WITHOUT the helper under test (e.g. LiDAR off) and score each by its deviation from the default collision run (LiDAR on), paired per object (same frame + track) with a bootstrap 95 % CI, plus the phrases that match the default run; no improvement or a CI containing 0 = statistically zero → drop the feature (first use: v26.5.14 gender, `tools/ab/gender_ab.py`).
 - **Clean up when done** (user rule, 2026-12-08): before a task or a worker is reported done, everything it started is stopped and removed: background shells and wait loops, one-off containers, the staging Lab (`tools/staging.sh down`), the Playwright image, scratch processes. **`tools/leftovers.sh` must exit 0** (`--kill` stops leftover shells and one-off containers; the Lab, the Models Lab and the auto-analysis cron are expected). Workers run it before their report, and Opus runs it on each worker's return and at the end of a delivery. Never wait with `until ! pgrep -f "<cmd>"`: the loop matches its own command line and never ends (three such loops ran for 15 h on 2026-12-08); wait for the background task's own notification instead.
+- **Work with what you need only** (user rule, 2026-12-27): analyse, run and test only what the current step needs (e.g. a gate's recordings); unneeded queued Lab runs are cancelled, the Lab is not rebuilt for completeness. The `tools/auto_analyse.sh` cron entry was removed (the script is manual only).
+- **Lenses** (user rule, 2026-12-27): the field of view / lens comes only from the device. Lens types the engine doesn't handle (fisheye and others, no test hardware yet) get a per-camera-model calibration profile (Brown-Conrady, Kannala-Brandt for fisheye) and are undistorted to pinhole on the phone; the engine and the Lab stay pinhole-only (`Apple/docs/plans/HKA26.3.md`).
 - **Less is more:** context first, then only potential dangers. Every addition to speech must earn its place.
 - **Planning first:** features and changes are planned and approved before being built. Plans are kept in [`plans/`](plans/) (from v26.1.7 on).
 
@@ -2776,3 +2778,145 @@ Key numbers: L, hindsight mean |dev| DA2 1.85 m, hkm-depth 1.58 (-0.27 [-0.28, -
 - **Walks (ARKit 1920x1440, chest):** `Chest-left-iphone-0024` (live), `Chest-right-iphone-0025` (no live), `Chest-right-iphone-0026` (live), in `~/media/hackeye/` and imported to the Lab.
 - **A14 (0024 / 0026, hardware front end, ARKit pose not yet live):** about 6 fps in the first minute, then 2.2-2.7 fps, thermal "serious" from minute 2-4; p50 preprocess 114 ms, worldmap_step 83, detection 78, seg 56; speech latency 0.42-0.48 s, nothing skipped.
 - **Known / possible issues:** live fps far below the 10 fps target (series refresh, world map, detection, heat); the ARKit pose was added after the walks, so it has not been heard on a walk yet; the Lab run of 0026 (9d892550a4af) has side `center` while the recording name says right (to check).
+
+## v26.6.0 (2026-12-27): the Lab runs the phone's workflow (HKL26.6; plan [`plans/v26.6.0.md`](plans/v26.6.0.md), milestone [`plans/v26.6.md`](plans/v26.6.md))
+**Prompt.** User, 2026-12-27: the phone takes precedence; remove the workflow differences between a Lab run and the live app, (1) defaulting to the phone's behaviour, (5) marking `noCut` continuations unspoken. Answers: no sidecar → 6 fps; causal setup for all recordings; GPS Doppler fix and all of ARKit in this milestone. Later the same day: drop GoPro comparisons, delete GoPro, fisheye and flow-only code (phone feeds only, phones always have an IMU) → milestone re-split into v26.6.0-v26.6.13.
+
+**Decisions / implementation:**
+- **Phone frames by default:** a run request without a schedule uses the recording's timings sidecar (same id as an explicit `frameTimesFrom`), else 6 fps; per-frame sensor cutoffs from the sidecar (`sensor_cutoff.npz`). CONTRACTS §5.
+- **Causal setup** (`ego.setup: "causal"`, default): `CausalRunner` ports `LiveRunner.swift` (ready rule, 30 s window rebuild per frame, heading stitching, no whole-run GPS step, streamed tones). `"whole"` stays as an A/B override; the frozen device config still means whole. CONTRACTS §7.3p.
+- **noCut unspoken:** the merged continuation is exported as `unspoken` and never played. CONTRACTS §7.3p, §7.15.
+- **Parity gate tool** `tools/ab/app_parity.py`: app speech same / changed only by step count or ≤ 1 clock quarter ≥ 90 %, tones ±10 %. The clock tolerance was added after checking that the app also says quarter clocks (a 15° difference = model-stage input difference, not rounding).
+- R1 cost: per-frame rebuild 37 ms p50 / 55 p90 on 0024 (cadence constants hoisted, bit-identical). R2: phone analysis starts 0.09-0.11 s after capture → `setupSensorLeadS` 0.10.
+- Worker deviations (accepted): warm-up placeholder frames kept in `hazards.json` (`skipped: true`); causal falls back to whole for non-legacy pose sources; equivalence workers pin whole; UI frame lookup with 2 ms tolerance.
+
+**Tests:** unit 2900 passed; E2E 118 + 4 fixed (placeholder keys, frame lookup, two test selectors).
+
+**Gate (FAILS, shipped per "don't block on results"):** `tools/ab/app_parity.py` on the Lab's v26.6.0 runs (phone frame list, causal, c1). Report: `debug/lab/app_parity/app_parity.md`.
+
+| recording | run | speech same / steps / ≤1 quarter | tones Lab/app |
+|---|---|---|---|
+| 0024 | 569dbdb413d0 | 46.7 % (old workflow 26.7 %) | 90/112 = 0.80 FAIL |
+| 0026 | 467f13aa366e | 47.9 % | 183/174 = 1.05 ok |
+
+Classification of what remains:
+- **Model stage (most, probable):** app-only and Lab-only phrases rarely have a same-label counterpart within 5 s (0024: 2 of 9; 0026: 4 of 17), and text changes are mostly a different object. The phone ran Core ML int8 models on the hardware front end; the Lab runs PyTorch on decoded frames. The Lab can't close this. A per-frame detection comparison needs detections in the app's live sidecar (not recorded today).
+- **App exporter:** 7 app phrases still carry the merged noCut continuation (", "). Fixed by the HKA26.3 prompt (`unspoken` export).
+- **Scheduler / timing:** a few pairs a little over 1 s apart.
+- 0024 tones at 0.80: follows the beeps that differ by object, the same model-stage cause.
+
+**Known / possible issues:** the earlier note that run 9d892550a4af had side `center` was a false alarm (its collision settings say right). Auto mode ignores the UI's start / end range (a sidecar run covers the recording); `unspoken` is not part of the review snapshot keys.
+
+## v26.6.1 (2026-12-27): iPhone regression coverage before GoPro is deleted (no behaviour change; plan [`plans/v26.6.1.md`](plans/v26.6.1.md))
+**Prompt.** Milestone plan step: the rule stages must stay guarded when the GoPro fixtures go (v26.6.2).
+
+**Done (W1, Sonnet):**
+- Fixtures from the v26.6.0 Lab runs (31 MB): `iphone0026_crosswalk` (0-50 s), `iphone0024_walls` (0-30 s), `iphone0024_movers` (55-100 s), `iphone0026_movers` (140-190 s), `iphone0014_movers` (450-495 s), plus the reviewed `iphone0014_review1-5` replayed under the current default. Unreviewed windows are behaviour snapshots (drift detection, not truth); `tools/iphone_snapshot.py` rewrites them after an intended change.
+- 137 tests in `tests/test_iphone_rules_{crosswalk,sectors,lanepart,movers,walls,predictive,zonebeeps,review}.py` (snapshot + rule asserts mirroring the GoPro modules).
+- Equivalence corpus: 7 iPhone cases + `labapi-iphone` added next to the GoPro ones (+2.7 MB); `iphone0024_walls` in the quick tier.
+- `tools/make_fixture.py` stores per-window sensor cutoffs (`--no-arkit`, `--depth-profile`); `tests/replay.py` uses them.
+- "Need only": one extra recording analysed (0019, run f2f4f207709b) to look for lane parts.
+
+**Known / possible issues:**
+- **Lane parts not covered:** no analysed iPhone walk has one (0014, 0019, 0024, 0026). The module pins that the rule is on; waits for a walk with a lane part.
+- Approaching re-announce from mid-run windows doesn't reproduce 0026's 530-533 s case; the 0024 moving-away re-announce stands in.
+- Mid-run windows lose history (tracker, world map, speech state), so only `iphone0026_crosswalk` reproduces the Lab's stored events exactly; the others snapshot the replay's own result.
+- **Review drift:** replayed under the current default (causal setup, v26.6.0), 38 of the user's 100 ✓ phrases in the 0014 review windows come out with the same text, and 1 of 19 "remove" phrases still appears. The reviews describe v26.5 behaviour; the older modules keep replaying them with the settings of their time pinned and pass.
+- Commits made during the work (c321c6d, f9d04da, both "-a"/"-A" doc commits) included the worker's unfinished make_fixture / replay changes, fixtures and three scratch tools; they are removed in this version (the 8.6 MB `iphone0026_reannounce` stays in the branch history only).
+
+## v26.6.2 (2026-12-27): GoPro deleted (user: "production will always run any camera feed through the phone"; plan [`plans/v26.6.2.md`](plans/v26.6.2.md))
+**Done (W1, Sonnet):** GPMF parsing and the GoPro sensors path (`egosignals/gpmf.py`, `src/sensors.py`; npz cache moved to `egosignals/npzcache.py`), GoPro recognition / chapter grouping / linear resample in the Lab, GoPro UI labels ("Legacy mount" → "Default camera"), GoPro-only tools and modes, 32 GoPro fixtures (≈111 MB) and their tests (≈6,200 lines), GoPro equivalence cases (corpus 43.9 → 2.7 MB; iPhone cases byte-identical). CONTRACTS: only phone recordings are supported. No GoPro media existed in `~/media/hackeye`.
+- **Config:** `defaultMount` / `mountPresets` → one `defaultCamera` (the old chest preset; used only for plain videos and synthetic tests; phone recordings take the mount from the header). `mount` stays as a fixed "chest" output label so outputs and the parity corpus stay byte-identical. `resolve_settings` still reads the old keys of the frozen `hkm-v26.5.22.json` until it is re-exported (v26.6.13).
+- **Tests:** `check.sh --full` 2743 passed. iPhone rule snapshots unchanged. E2E subset (recordings, settings, ego, crosswalk): 9 tests pass.
+
+**Known / possible issues:** `test_body_settings_controls_persist_and_hint` (E2E) failed once on a save race and passed on rerun (flaky). `extract_obs.py`'s course split (test 0014/0026, val 0024) is a worker assumption. Remaining `GOPRO_*` cell names and the non-phone branches of `equivalence.py` go in v26.6.4; the one-entry `chapters` array stays (many readers).
+
+## v26.6.3 (2026-12-27): fisheye deleted; the lens comes only from the device (user: "delete fisheye too, phone feeds only", "why defaulting fov ... should be given by the lens information of the device"; plan [`plans/v26.6.3.md`](plans/v26.6.3.md))
+**Done (W1, Sonnet; reviewed by Opus):**
+- Equidistant lens model, `projection` resolution, fisheye geometry branches, `itemLens` / `depthRayModel` / `lateralModel`, fisheye rectify / student-label parts and the Lab's fisheye option deleted. `"projection": "fisheye"` → 422. `projection` stays as a fixed `"rectilinear"` output label (parity corpus byte-identical, like `mount` in v26.6.2).
+- **No default field of view:** `defaultHfovDeg` removed; `resolve_settings` raises without a lens, and run / collision requests for a recording without header hfov → 422. The per-recording manual hfov override is ignored (form no longer sends it). The frozen device config keeps its key. Standing lens rule in "How we work".
+- **Synthetic tests on the phone lens:** the lens comes from `tests/phone_lens.py` (0024 first-frame K: fx 1505.82 at 1920x1440 → 65.0°). About 45 changed-expectation rows, each reviewed as a lens consequence (table in the plan). A level 65° chest camera sees the ground only from 3.3 m, so final-call scenes use a shared pitched-camera helper (`PHONE_SETTINGS`: horizon at the top edge, 19.7° pitch, the top of the walks' range; ground from 1.8 m). The worker first deleted the final-call tests and asserts; Opus sent them back, and all were restored except one assert that only measured the fisheye's own error.
+- **E2E flake fixed at the root:** `test_body_settings_controls_persist_and_hint` failed at v26.6.2 too (2 of 3 on a d92eb82 worktree): parallel settings PUTs landed out of order and stale responses rewrote the form. `settings.js` now serialises saves; the test waits on `window.__labSettings.idle()`; 3 / 3 pass.
+- Phone outputs unchanged: iPhone rule snapshots, equivalence pipeline cases and device parity pass with no re-capture; `labapi-iphone.json.xz` re-encoded only for the removed config keys.
+
+**Tests:** `check.sh --full` 2684 passed. E2E: `test_worldmap.py`, `test_collision_runs.py`, the body-settings test.
+
+**Known / possible issues:** the final-call synthetic scenes use a fixed-horizon pitched camera, not the tilted-phone geometry path (that needs IMU + depth maps the synthetic scenes lack). `PUT` still accepts an `hfovDeg` and ignores it.
+
+## v26.6.4 (2026-12-27): flow-only fallbacks deleted, phone rules always on (user: "phones always have imu"; plan [`plans/v26.6.4.md`](plans/v26.6.4.md))
+**Done (W1, Sonnet; reviewed by Opus):** the flow-only (no IMU) ego pass and its keys (`flow_heading_filter`, `noImu`, `headingSource "flow"`, `cadenceSource`, `stationarySource`, `ego.sensors`, `ego.onePose`, `ego.stationary`), the IMU group of `simulate.drop`, the `nosensors` / `onepose` equivalence modes; every `mobile` gate is always on and the non-mobile branches are gone; `HorizonGravity` / `horizon.source` gone. A recording without IMU → 422 (`NoImuError`, like a missing lens). `GOPRO_*` constants → `REFERENCE_*` (values unchanged); output labels in the parity corpus / `Finish.swift` (`goproCellDeg`, `cadenceSource`, `stationarySource`, `onePose`) and config keys of the frozen device config keep their names until v26.6.13. Synthetic scenes get a shared synthetic IMU (`tests/phone_imu.py`).
+- **Phone output unchanged** except `settings.cells.keys` losing the deleted `ego.stationary.*` entries (accepted; equivalence / labapi re-captured for that and the config snapshot only).
+- **R8 (measured, NOT applied):** `tools/time_offset_check.py`: gyro vs ARKit yaw lag +2.9 / +5.0 / +2.4 ms (r 0.99 / 0.97 / 0.98) on 0024 / 0025 / 0026, so the GoPro `timeOffsetS` −0.10 is ~0.1 s off for phones; `mobileTimeOffsetS` −0.025 compensates nothing (`tools/offset_effect.py`: the 0 / −0.025 variant keeps the old pitch error exactly). With 0 / 0 the error vs ARKit drops (pitch p50 0.68-0.85 → 0.08-0.16°, horizon 2.1-2.6 → 0.3-0.5 rows, heading 1 s p50 1.1-1.5 → 0.2-0.4°; drift unchanged) but speech changes (64 / 137 iPhone rule tests fail, 19 of them asserts on reviewed behaviour). Opus decision: apply in v26.6.5 with the calibration harness, judging each changed rule against ARKit / LiDAR truth.
+
+**Tests:** `check.sh --full` 2687 passed; E2E `test_collision_runs.py` + body settings 10 / 10.
+
+## v26.6.5 (2026-12-28): truth + calibration harness; R8 offset not applied (plan [`plans/v26.6.5.md`](plans/v26.6.5.md))
+**Done (W1, Sonnet; reviewed by Opus):** `tools/ab/arkit_truth.py` (R6 truth npz), `tools/ab/calib.py` (LORO harness, `--hide-arkit`, `--set noarkit`), `tools/ab/r8_review.py` (truth-judged rule review), `ego.simulate.drop: ["arkit"]`. No behaviour change.
+- **Gate A passes:** the harness reproduces the planning numbers (gyro heading drift 10 / 27 / 37°, ARKit / GPS 1.00 / 1.03 / 1.03, Doppler / GPS 0.90 / 0.93 / 0.94, floor plane 1.36 / 1.31 / 1.31 m vs LiDAR 1.38 / 1.30 / 1.34 m). `psi_w` is reported as travel − camera (CONTRACTS sign).
+- **R8 not applied (Opus):** offset 0.0 fixes the pitch, but of 324 changed rule rows truth judges 79 BETTER, 105 WORSE, 9 SAME, 131 UNKNOWN (88 of the WORSE are LiDAR-confirmed close beeps that disappear). The pre-set rule (WORSE ≤ 10 % and BETTER ≥ WORSE) fails, so `ego.imu.timeOffsetS` −0.10 / `mobileTimeOffsetS` −0.025 stay. The rules are co-tuned with the biased pitch; the offset is re-tuned with them in the calibrated fusion (v26.6.11).
+- **Found:** the fused EKF heading diverges on 0026 (−567° at the end); owed to v26.6.11.
+
+**Tests:** `check.sh` on the changed files 68 passed. No E2E (no UI / output change).
+
+## v26.6.6 (2026-12-28): GPS speed from positions, selectable; default stays Doppler (plan [`plans/v26.6.6.md`](plans/v26.6.6.md))
+**Done (W1, Sonnet; reviewed by Opus):** `imu.gps_position_speed` (causal: median of the chords from each gated fix back to fixes 3-8 s earlier, chords < 6 m dropped, hAcc <= 10 m / maxDop 2.5), `ego.gps.speedFrom` `"doppler"` | `"position"` feeding `gps_at` (`GpsSpeedScale`, `CausalRunner`) and `gps_step_length`; `r8_review.py --old/--new/--label` compares any two variants.
+- **Speed gate met by `position`:** speed / ARKit p50 0.884 / 0.951 / 0.882 (Doppler) -> 1.000 / 1.028 / 0.971 on 0024 / 0025 / 0026; no-ARKit walks vs GPS chords 0.89-0.94 -> 1.01-1.05. `minChordM` 6 is a near gate-fit (10 s / 5 m misses 0026 by 0.3 points).
+- **Default NOT flipped (Opus):** rule review of 117 changed rows: 28 BETTER, 14 WORSE, 36 SAME, 39 UNKNOWN. WORSE 12 % (17.9 % of classified) fails the <= 10 % rule; the WORSE rows are LiDAR-confirmed close beeps that the longer step removes, the same pattern as R8 (v26.6.5): the rules are co-tuned with the biased inputs. Both corrections are re-reviewed together with a rule re-tune in v26.6.11.
+- Phone output unchanged; `labapi-iphone.json.xz` re-captured for the 5 new config keys only.
+
+**Tests:** `check.sh --full` 2723 passed + the 2 equivalence tests fixed by the re-capture; targeted re-run after the re-capture 108 passed. No E2E (no UI / output change).
+
+## v26.6.7 (2026-12-28): ARKit pose in the Lab, default "auto" (plan [`plans/v26.6.7.md`](plans/v26.6.7.md))
+**Done (W1, Sonnet; reviewed by Opus):** `engine/egosignals/arpose.py` `ARPoseTrack` (port of `ARPose.swift`; matrix mapping `M[r,c] = T[c*4+r]`, yaw `atan2(-M[0,2], M[2,2])`, tested on an index matrix and the Swift cases), `imu.crop` keeps `arpose*` / `planes`, `ego.poseSource` "legacy" | "arkit" | "auto" wired into heading (segment offsets + gyro bridge), `egostate` speed, memory speed, `ego_pose` and `CausalRunner`; `ego.arkit.minNormalFrac` 0.5.
+- **Truth:** with ARKit, speed / ARKit 0.88-0.95 -> 0.998, 30 s position error 5.9 / 7.2 / 6.7 -> 1.3 / 2.6 / 3.7 m, no heading drift (vs gyro 1.0-5.5 deg/min).
+- **Default "auto" (Opus, phone precedence):** the app has no pose switch; it uses `ARPoseTrack` whenever ARKit frames are captured (`LiveWorkflow.swift:177`, `:306-307`). The Lab follows the phone even though the rule review (legacy -> arkit, 79 changed rows: 23 BETTER, 25 WORSE, 10 SAME, 21 UNKNOWN) is WORSE-heavy: the removed rows are LiDAR-good warnings lost to the ~12 % longer travel per second, the same co-tuning effect as R8 (v26.6.5) and the GPS speed (v26.6.6). The rule re-tune in v26.6.11 is now owed for the ARKit path too.
+- The shipped fixtures carry no `arpose` (cut `--no-arkit`), so snapshots / equivalence are unchanged; `labapi-iphone` re-captured for the config dump only.
+- **Known issues:** walks 0024 / 0026 ran live with legacy, so their "App vs Lab" panel now differs by the pose (no `poseSource` header yet); the live-walk parity gate stays open until a walk recorded with the ARKit pose live exists. "auto" decides once at the first ready frame (the app checks per frame). The app's `poseSource == "legacy"` preconditions must be relaxed before the v26.6.13 export (HKA26.3).
+
+**Tests:** `check.sh --full` 2747 passed, ruff / mypy clean. No E2E (no UI change).
+
+## v26.6.8 (2026-12-28): ARKit position for the world map, selectable; default stays the app's dead reckoning (plan [`plans/v26.6.8.md`](plans/v26.6.8.md))
+**Done (W1, Sonnet; reviewed by Opus):** `worldmap.poseFrom` "speed" (default) | "arkit" (anchor + ARKit displacement, dead-reckoned through gaps; ego `poseFrameDeg`), `worldmap.alignWithArkit` "full" (default, unchanged) | "small" | "off"; memory and world tracks share the pose. Tools `worldmap_arpose.py`, `worldmap_agreement.py` variants.
+- **Phone precedence:** the app does not feed the ARKit position into its map (`WorldMap.swift:51-60` integrates speed along heading; `Stages.swift:970` only exports `poseX/Y`), so the default stays "speed"; the Swift port is an HKA26.3 item.
+- **Truth:** 60 s position error (truth yaw) speed 18.1 / 6.7 / 60.3 m -> arkit + off 0.03 / 0.02 / 0.05 m (own heading: 1.06 / 0.04 / 1.78 m); map `agreePrior` no regression; world tracks steadier. The map's own alignment piles up 17-173 deg / 21-833 m of correction; "off" removes it.
+- **Rule review** (v26.6.7 -> arkit + off): 48 changed rows, 6 BETTER, 10 WORSE, 19 SAME, 13 UNKNOWN: WORSE 21 % fails the <= 10 % rule. Candidate for the v26.6.11 re-tune: `poseFrom` "arkit" + `alignWithArkit` "off".
+- **v26.6.7 fix:** `ego.arkit.minPoses` 150: ARKit's ~1.4 s of initial "limited" tracking made the causal "auto" pick legacy for all of 0025; fewer poses are not judged (matches the app, which uses the pose whenever present).
+- No-ARKit output byte-identical (equivalence 0 drift, rule snapshots unchanged); `labapi-iphone` re-captured for the config keys.
+
+**Tests:** `check.sh --full` 2761 passed, ruff / mypy clean. No E2E (default map output unchanged).
+
+## v26.6.9 (2026-12-28): ARKit floor-plane camera height, selectable; default stays LiDAR / prior (plan [`plans/v26.6.9.md`](plans/v26.6.9.md))
+**Done (W1, Sonnet; reviewed by Opus):** `engine/egosignals/arfloor.py` `ARFloorHeight` (causal R6 selection, 10 s trailing median, stale-plane and jump guards), `depth.cameraHeight.source` "lidar" (default) | "arkit-plane" | "auto" | "setting", feeding `_camera_height_m` (tilted ground geometry, `ground_visible_from_m`, the hold view, the Observer height); `CausalRunner` reads planes up to each frame's cutoff.
+- **Phone precedence:** the app records the ARKit planes but never reads them (camera height = LiDAR ground median, else setting / prior: `Stages.swift:498-500`), so the default stays; Swift port in HKA26.3.
+- **Gate met:** error vs LiDAR p50 3.6 / 3.8 / 3.3 cm (p90 7.6 / 7.4 / 10.1, cover 43-62 %) on 0024 / 0025 / 0026; the phone prior is 2.6 / 10.6 / 6.6 cm. No weighted fusion (nothing independent to score it on). Distance score with LiDAR dropped: paired diff +0.04 m (CI -0.13..+0.21), no significant regression; speech matches 6 -> 13 of 58.
+- **Rule review** (no LiDAR, default -> auto): 35 rows, 9 BETTER, 11 WORSE, 1 SAME, 14 UNKNOWN: fails the flip rule, same co-tuning pattern. "auto" is a v26.6.11 candidate. With LiDAR: 0 changed rows.
+- Stairs gate (R7) open: no stairs walk yet. Default output and no-ARKit recordings unchanged; `labapi-iphone` re-captured for the config key.
+
+**Tests:** `check.sh --full` passed, ruff / mypy clean. No E2E (no UI / default-output change).
+
+## v26.6.10 (2026-12-28): ARKit walking direction, selectable; default stays the FOE (plan [`plans/v26.6.10.md`](plans/v26.6.10.md))
+**Done (W1, Sonnet; reviewed by Opus):** `engine/egosignals/arwalk.py`: psi_w = 2 s ARKit travel bearing − camera yaw (≥ 1 m, yaw change < 25°, normal tracking, never across segments), circular median of 20 s (≥ 10 obs), ±25° clamp, 10 s hold; `ego.walkingFrame "arkit"` and `ego.arkitWalk.auto` (false) to let `"auto"` prefer ARKit per frame; causal in `CausalRunner`. No FOE sign fix (R3: no flip).
+- **Phone precedence:** the app's `"auto"` runs the FOE (`Stages.swift:601-632`, frozen config `foe.auto` true); no ARKit walking frame. Swift port in HKA26.3.
+- **Truth:** ARKit estimate IQR 0.9-1.2° (GPS estimator 8.6-12.6°), error p50 0.3-0.5° vs the 20 s truth (same source, so this checks the causal estimator, not independent accuracy); cover 90-99 %.
+- **Rule review** (`arkitWalk.auto` true): 68 rows, 16 BETTER, 24 WORSE (35 %), 11 SAME, 17 UNKNOWN: fails the flip rule; the rules are tuned on the FOE axis. Candidate for v26.6.11.
+- FOE tuning for no-ARKit recordings: not done (needs a Lab run; R3 shows a per-walk bias −4.6 / −0.7 / +3.3°, no single offset).
+- Default output unchanged; `labapi-iphone` re-captured for the config key.
+
+**Tests:** `check.sh --full` passed. No E2E (no UI / default-output change).
+
+**Milestone status:** v26.6.11 (calibrated fusion + the joint rule re-tune of every correction shipped selectable in v26.6.5-v26.6.10), v26.6.12 (source selection, built on the fused pose) and v26.6.13 (freeze) wait for the R7 walks (≥ 6 more ARKit walks, plus one with the ARKit pose live).
+
+## 2026-12-28: R7 walks (user) and app version for them
+- User can record now: narrow pathway between 4-5 storey buildings, repeat routes of 0024-0026 (long videos). Not possible: standing looking sideways (no working head harness). Later: indoor subway stairs; no ramps.
+- Agreed set (~6): 2 narrow-path, 2 repeat routes (one loop), 1 stop-and-go with full-body turns, 1 yawed mount or dusk. No LiDAR-off walks (simulated).
+- Recorded with the current app (no Xcode update first): ARKit capture on (also covers the v26.6.7 live ARKit-pose gate), work resolution on (already default, HKA26.2). HKA26.3 is implemented once, after v26.6.13, so the phone changes in step with the re-tuned rules. Details: `plans/v26.6.md` R7.
+
+## v26.6.11 (2026-12-28): rules independent of the analysis frame rate (plan [`plans/v26.6.11.md`](plans/v26.6.11.md))
+**Done (W1, Sonnet; reviewed by Opus):** every frame count of the rules is seconds, with the phone's typical interval (`perception.refFrameS` 0.33 s) as the reference; the phone frame list stays the target (phone precedence). Table in the plan (15 class-A rows, 1 class-C, 4 class-B): `roles.confirmFrames` -> `confirmS` 0.15 (`Item.role_s` / `prox_s` / `present_s`, `Track.*_t0`, `feature_s`), `blocked.confirmS`, `blocked.obstacle.minWidthS`, `motion.cut.confirmS`, `motion.robust.confirmS` 0.6 + `missResetS` + `fitSpanS`, `nearHold.goneS`, `source.imageNetS`, `distance.initialAnchorS` / `initialAnchorMinS` (+ a 3-sample floor), `tones.streakS`; `missDropFrames` removed (`missDropS` carries it); the motion fits keep a 3-point floor and need the span in seconds (`motion.minSpanS` 0.8, `peopleMotionMinSeconds` 0.66, `coast.minSpanSeconds` 0.66); the per-frame EMAs (`contactEma`, `speedEma`, `horizonEma`, `horizonMaxStep`, region smoothing) are weights per reference interval scaled by `dt` (`core.clock.ema_weight`; a frame as slow as the reference or slower keeps the tuned weight); the sector (pitch) of a beep stream changes after `tones.kindHoldS` 0.3 s (class C: a per-frame chance). `collision.json` v26.6.11. New harness `tools/ab/fps_sweep.py`. Lab default fps for a recording without a timings sidecar: **3** (was 6; the gate did not pass at 5-10 fps).
+- **Why 0.15 s, not one interval (0.33 s):** the phone's list has many 0.13-0.27 s intervals; a 0.3 s confirmation made each wait for a third frame and cost 30 % of the tones on the phone's own list (0032: 33 -> 23 per min); 0.15 s keeps them (32) and still makes a 10 fps stream wait for its third frame.
+- **Result (phone list = 100 %, pooled over 0024 / 0027 / 0032 / 0028):** 10 fps speech +24 % -> -1 %, beeps +124 % -> +56 %, tones +62 % -> +36 %; 5 fps beeps +64 % -> +43 %, tones +27 % -> +23 %; 3.3 fps -9 / +1 / -4 % -> -7 / -4 / -3 %; 2.5 fps -24 / -25 / -36 % -> -21 / -24 / -33 %. **The +-10 % gate is not met** at 5-10 fps (beeps, tones) and at 2.5 fps; first-warning p50 0.4-0.7 s (gate 0.3). The remainder is information, not counting: the phone's frames in a hot stretch are 0.3-0.6 s apart and give a person too few points; faster rates warn earlier and about more people (0028 street part +125 % beeps at 10 fps). Not hidden by degrading the fast rates.
+- **App parity** (phone list, full walks, c1 before -> after): speech share 0.433 -> 0.400 / 0.417 -> 0.417 / 0.593 -> 0.611 / 0.154 -> 0.154 / 0.463 -> 0.463 (0024 / 0026 / 0027 / 0028 / 0032), tones ratio 0.73 -> 0.71 / 1.07 -> 1.04 / 0.95 -> 0.97 / 0.66 -> 0.66 / 1.15 -> 1.11. Limit 0.03: 0024 speech -0.033 and 0032 tones -0.039 overshoot slightly. The app counts frames until the HKA26.3 port.
+- **Changed phone-list events (reasons in the plan, section 6):** the 0024 start (0-12 s) has fewer wall beeps; two reviewed phrases are lost ("parked car ... started moving away" 0024 4.3 / 6.3 s, "person cutting in front" 0014 472.8 s); the review windows keep 2 / 6 / 8 of their correct events (was 3 / 10 / 11). Equivalence corpus (iPhone cases + `labapi-iphone`) and `iphone_rules_snapshots.json` re-captured; three `labExact` tests and the device-parity replay (`common/fixtures/parity`, shared with the Xcode tests) are xfail until re-captured from a v26.6.11 Lab run / with the HKA26.3 port.
+- Swift port: `Apple/docs/plans/HKA26.3.md` (section "Port the frame-rate independent rules"). Rule table: `lab/CONTRACTS.md` 7.17.
+
+**Tests:** `tests/test_collision_v26611.py` (16: same timing at 3 and 10 fps for the EMA, both anchors, the width span, the robust verdict, the near hold, the sector hold), pins in `conftest` (`V26611_PINS`), `check.sh --full` green (2796 passed, 5 xfailed).

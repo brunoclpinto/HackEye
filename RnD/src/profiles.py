@@ -3,7 +3,7 @@
 Default is 960px wide at the footage's native aspect ratio (never upscaled);
 --profile native keeps the full source size. Production geometry
 (512x896, portrait) is only used when explicitly requested via
---profile production — letterboxing this landscape GoPro footage into a
+--profile production — letterboxing this landscape footage into a
 portrait target throws away ~68% of the frame as padding and downscales
 content ~7.5x (see plan doc). Native-aspect-by-default avoids drawing
 conclusions from that garbage.

@@ -135,13 +135,8 @@ everything else is `s`. Line numbers refer to the pre-conversion `run.py` (p4-02
 | `flow_hcum` | s | 384 | setup |
 | `sser` | s | 385 | setup |
 | `heading_source` | s | 390 | setup |
-| `cadence_source` | s | 391 | setup |
-| `stationary_source` | s | 392 | setup |
 | `mt_s` | s | 394 | setup |
 | `h_src` | s | 395 | setup |
-| `c_src` | s | 395 | setup |
-| `st_src` | s | 395 | setup |
-| `flow_stat` | s | 396 | setup |
 | `cad_s` | s | 397 | setup |
 | `stat_s` | s | 400 | setup |
 | `use_gps` | s | 413 | setup |
@@ -159,7 +154,6 @@ everything else is `s`. Line numbers refer to the pre-conversion `run.py` (p4-02
 | `coast` | s | 441 | setup |
 | `wtracks` | s | 442 | setup |
 | `_op` | s | 445 | setup |
-| `one_pose` | s | 448 | setup |
 | `fused` | s | - | setup (v26.4.4: `engine.position.fuse` output per frame or None) |
 | `pose_info` | s | - | setup (v26.4.4: `hazards.json settings.ego`, only when `ego.poseSource` is not legacy) |
 | `pose_source` | s | - | setup |
@@ -420,8 +414,7 @@ class CollisionSettings:
 load_config(path=None) -> dict
 resolve_settings(config, mount=None, hfov_deg=None, camera_height_m=None, step_length_m=None,
                  projection=None, distance_source="ground") -> CollisionSettings
-resolve_projection(projection, hfov_deg) -> "rectilinear" | "fisheye"   # None/"auto": fisheye when hfov >= 100
-bearing_deg(x_norm, hfov_deg, projection)     # rectilinear: atan((x-0.5)*2*tan(hfov/2)); fisheye: (x-0.5)*hfov; + = right
+bearing_deg(x_norm, hfov_deg, lens=None)       # atan((x-0.5)*2*tan(hfov/2)); + = right
 clock_from_bearing(bearing) -> int            # whole hour: 12 + round(bearing/30), clamped to ±90°, as 9..12 and 1..3 (side logic, back-compat)
 clock_quarter(bearing) -> int                 # q = round(bearing/7.5°) (half away from zero), clamped to ±12
 clock_text(q) -> str                          # m = (720+15q) mod 720; "H" when on the hour, else "H:MM": 12, 12:15, 11:45, 1:30
@@ -441,9 +434,9 @@ Frames are processed in order; every state below carries over from frame to fram
 
 ### 7.11d v26.2.12 collision rules — defaults of the pass
 
-- **Defaults = c2:** `source.mode` `map`, `ego.headingSource` `imu`, `horizon.source` `fused`, `ego.cadenceSource` `imu` (without sensors the heading / cadence / horizon fall back to the image ones as before); `tones.speechRate` 1.25. **Heading label:** `imu` (and `auto`) is the gyro heading WITH the slow GPS course pull (`ego.gps.course`), so `settings.headingSource` reads `imu+gps` once >= 1 GPS update was applied (`settings.gpsUpdates`); the new value `gyro` is the pure gyro heading (label `imu`, `gpsUpdates` 0).
+- **Defaults = c2:** `source.mode` `map`, `ego.headingSource` `imu`, (`horizon.source` `fused` and `ego.cadenceSource` `imu` were c2 keys: deleted in v26.6.4, the cadence is always the IMU's and the phone horizon is `horizon.mobileSource` `absolute`); `tones.speechRate` 1.25. **Heading label:** `imu` (and `auto`) is the gyro heading WITH the slow GPS course pull (`ego.gps.course`), so `settings.headingSource` reads `imu+gps` once >= 1 GPS update was applied (`settings.gpsUpdates`); the new value `gyro` is the pure gyro heading (label `imu`, `gpsUpdates` 0).
 - **v26.5.1 (walking frame, device heading):** `ego.headingSource` `device` = the phone's fused attitude (label `device`; `auto` picks it only with `ego.autoHeading` `device`, shipped `imu`); `ego.walkingFrame` `camera` (ships; `auto` = on for a phone, `ego.gps.mobileCourse` false keeps the GPS course pull off on a phone: `s.walk_on`, `s.walk_psi` / `s.walk_valid` from `imu.walking_yaw`, config `ego.walkYaw`) / `camera`. Per frame `f.walk_yaw` (psi_w, degrees right of the camera axis), `f.walk_src`, `f.ground_visible`: the lane (`frame_geometry(walk_yaw_deg)`), the map corridor (`StaticMap.set_walk_yaw`), every item's clock and pan (`_walk_clock`, end of `tracking_coast`) and the predictive phrases (`policy.walk_yaw`) follow the walking axis; `ego.walkYawDeg` / `walkYawSource` and `settings.walkingFrame` are written only with `auto`, `ego.groundVisibleFromM` for every mobile rig (GoPro output unchanged). `lab/CONTRACTS.md` 7.3d.
-- **v26.5.3 (cells as angles, FOE walking frame; mobile rigs only):** `s.cell_scale` / `s.cell_keys` (`engine.core.cells`: the config's grid-cell keys converted once in `setup`, before `s.geo_cfg` / `s.roles` / `s.trk` / `s.dist_cfg` are taken; GoPro: the config object itself), `s.flow_lens` (the K lens of a mobile run: flow heading, `pan_shift` and the keyframe box shift on the lens), `s.walk_label` (`foe` | `gps`; `ego.walkingFrame` `foe` / `gps` / `auto`, `ego.foe.auto`). `settings.cells`, `settings.walkingFrame.estimator`. `lab/CONTRACTS.md` 7.3g.
-- **v26.5.3 (memory rules, mobile rigs only):** `s.hold` (`NearHold`, stage `tracking_coast` adds the held ghosts, `tracking_confirm` observes), `s.side_on` + `Coast(cfg, hold)`, `s.pb_on` / `_people_beside` (after `assign_role` in `motion_roles`), `hazards.json hold` / `people`. `lab/CONTRACTS.md` 7.3f.
-- **v26.5.15 (IMU-less phone):** `s.mobile` no longer needs `s.sser`: a phone recording whose sensors have no gyro / accelerometer arrays (a real one, or `ego.simulate.drop` `imu`) stays on the phone path (K lens, cells as angles, tilted ground geometry with the pitch the IMAGE horizon implies, depth-scale / no-LiDAR rules). What needs the IMU series requires `s.sser`: `s.hz_abs` (the gravity horizon; the image horizon without), `s.roll_on`, the foe / gps walking frame (`wf_kind` `camera` without), `ego.pitchDeg` / `rollDeg` / `pitchRateDegS` / `groundVisibleFromM` (None) and the heading / cadence / stationary signals (flow / `mser` fall-backs that existed). Full-sensor and GoPro runs: 0 drift.
-- **v26.5.17 (no-IMU calibration, `calibration.noImu.*`, all inert by default):** `s.no_imu` = a phone whose sensors have no gyro / accelerometer arrays (real or `ego.simulate.drop` imu). Then: `gpsStep` true = the GPS step length from the GPS speed / the IMAGE cadence (`mser[1]`, `mser[3]`; same median as the IMU path; without a GPS nothing changes); `horizonEma` / `horizonMaxStep` (null = `geometry.*`) replace the image-horizon filter for the tilted ground geometry; `stationary` (dict, merged into `ego.stationary`) = the image stationary thresholds; `flowHeadingGain` / `flowHeadingTauS` = scale and causal low-pass of the flow heading (`series.flow_heading_filter`). Full-sensor and GoPro runs never read them.
+- **v26.5.3 (cells as angles, FOE walking frame; every run since v26.6.4):** `s.cell_scale` / `s.cell_keys` (`engine.core.cells`: the config's grid-cell keys converted once in `setup`, before `s.geo_cfg` / `s.roles` / `s.trk` / `s.dist_cfg` are taken), `s.flow_lens` (the K lens of a mobile run: flow heading, `pan_shift` and the keyframe box shift on the lens), `s.walk_label` (`foe` | `gps`; `ego.walkingFrame` `foe` / `gps` / `auto`, `ego.foe.auto`). `settings.cells`, `settings.walkingFrame.estimator`. `lab/CONTRACTS.md` 7.3g.
+- **v26.5.3 (memory rules, every run since v26.6.4):** `s.hold` (`NearHold`, stage `tracking_coast` adds the held ghosts, `tracking_confirm` observes), `s.side_on` + `Coast(cfg, hold)`, `s.pb_on` / `_people_beside` (after `assign_role` in `motion_roles`), `hazards.json hold` / `people`. `lab/CONTRACTS.md` 7.3f.
+- **v26.5.15 (IMU-less phone):** deleted in v26.6.4 (`s.mobile` is gone, every run is a phone's; a run without the IMU series raises `NoImuError` in `ego_series`).
+- **v26.5.17 (no-IMU calibration):** deleted in v26.6.4 with `s.no_imu` and `calibration.noImu.*` (`calibration.noGps` stays).

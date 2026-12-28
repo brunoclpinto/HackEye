@@ -1,15 +1,15 @@
 """The camera lens: intrinsics (``fx, fy, cx, cy``), the image size they refer to and the projection model.
 
 v26.5.1: every ray and bearing of the engine goes through a ``Lens`` instead of ``hfov_deg`` + ``projection``.
-``Lens.from_hfov`` reproduces the old hfov-only maths bit for bit (GoPro output is unchanged); ``Lens.from_K`` carries a
+``Lens.from_hfov`` is the hfov-only pinhole; ``Lens.from_K`` carries a
 real calibration (an iPhone: ``K`` of the written frames), whose principal point is not the image centre.
 
 Pixel coordinates are continuous, with pixel centres at +0.5 (the grid convention of ``groundgeom``): column ``col`` is
 in ``[0, w]``, the principal point of a centred lens is ``(w / 2, h / 2)``. A ray is ``(xn, yn)``, the camera ray
 ``(xn, yn, 1)`` (x right, y down, z along the optical axis).
 
-Models: ``"pinhole"`` (rectilinear: ``xn = (col - cx) / fx``) and ``"equidistant"`` (fisheye: the angle off the axis is
-``r / f``). ``distortion`` is an optional radial table (stored, unused in v26.5.1: the iPhone's lens is
+The lens is a pinhole (rectilinear: ``xn = (col - cx) / fx``); v26.6.3 deleted the equidistant fisheye model (phone
+feeds only). ``distortion`` is an optional radial table (stored, unused in v26.5.1: the iPhone's lens is
 distortion-corrected in the written frames; see the known issues)."""
 
 from __future__ import annotations
@@ -23,13 +23,7 @@ import numpy.typing as npt
 
 __all__ = ["MODELS", "Lens", "lens_for"]
 
-MODELS = ("pinhole", "equidistant")
-_PROJECTION_MODEL = {
-    "rectilinear": "pinhole",
-    "pinhole": "pinhole",
-    "fisheye": "equidistant",
-    "equidistant": "equidistant",
-}
+MODELS = ("pinhole",)
 _A = npt.NDArray[np.float64]
 _F = float | _A
 
@@ -54,19 +48,12 @@ class Lens:
 
     # -- constructors --------------------------------------------------------------------------------------------
     @classmethod
-    def from_hfov(cls, hfov_deg: float, projection: str, w: float, h: float) -> Lens:
-        """The hfov-only lens of today: equidistant ``f = w / hfov_rad``, pinhole ``f = (w / 2) / tan(hfov / 2)``,
-        square pixels, principal point at the centre. ``projection``: "fisheye" / "equidistant" or "rectilinear" /
-        "pinhole"."""
-        model = _PROJECTION_MODEL.get(projection)
-        if model is None:
-            raise ValueError(f"unknown projection '{projection}'")
+    def from_hfov(cls, hfov_deg: float, w: float, h: float) -> Lens:
+        """The hfov-only lens (the no-K fallback): ``f = (w / 2) / tan(hfov / 2)``, square pixels, principal point at
+        the centre."""
         hfov = float(hfov_deg)
-        if model == "equidistant":
-            f = w / math.radians(hfov)
-        else:
-            f = (w / 2.0) / math.tan(math.radians(hfov) / 2.0)
-        return cls(f, f, w / 2.0, h / 2.0, w, h, model, None, hfov)
+        f = (w / 2.0) / math.tan(math.radians(hfov) / 2.0)
+        return cls(f, f, w / 2.0, h / 2.0, w, h, "pinhole", None, hfov)
 
     @classmethod
     def from_K(cls, fx: float, fy: float, cx: float, cy: float, w: float, h: float, model: str = "pinhole") -> Lens:
@@ -116,40 +103,19 @@ class Lens:
     # -- rays ----------------------------------------------------------------------------------------------------
     def ray(self, col: _F, row: _F, roll: float = 0.0) -> tuple[_A, _A]:
         """(xn, yn) of the pixel position (``col``, ``row``; floats, pixel centres at +0.5). ``roll`` (rad, + = right
-        side down) is undone about the principal point first. nan where an equidistant ray points (almost) sideways or
-        backwards."""
+        side down) is undone about the principal point first."""
         col, row = np.broadcast_arrays(np.asarray(col, dtype=np.float64), np.asarray(row, dtype=np.float64))
         px, py = col - self.cx, row - self.cy
         if roll:  # the pixel as a level camera would see it
             cr, sr = math.cos(roll), math.sin(roll)
             px, py = px * cr - py * sr, px * sr + py * cr
-        if self.model == "pinhole":
-            return px / self.fx, py / self.fy
-        if self.fx != self.fy:
-            py = py * (self.fx / self.fy)
-        r = np.hypot(px, py)
-        theta = r / self.fx
-        ct = np.cos(theta)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            k = np.where(r > 0, np.tan(theta) / np.maximum(r, 1e-12), 1.0 / self.fx)
-        xn, yn = k * px, k * py
-        ok = ct > 1e-3
-        return np.where(ok, xn, np.nan), np.where(ok, yn, np.nan)
+        return px / self.fx, py / self.fy
 
     def project(self, xn: _F, yn: _F, roll: float = 0.0) -> tuple[_A, _A]:
         """The exact inverse of ``ray``: (col, row) of the camera ray (``xn``, ``yn``, 1); ``roll`` puts the pixel back
         into the rolled camera's image."""
         xn, yn = np.broadcast_arrays(np.asarray(xn, dtype=np.float64), np.asarray(yn, dtype=np.float64))
-        with np.errstate(divide="ignore", invalid="ignore"):
-            if self.model == "equidistant":
-                rho = np.hypot(xn, yn)
-                r = np.arctan(rho) * self.fx
-                k = np.where(rho > 0, r / np.maximum(rho, 1e-12), self.fx)
-                px, py = k * xn, k * yn
-                if self.fx != self.fy:
-                    py = py * (self.fy / self.fx)
-            else:
-                px, py = xn * self.fx, yn * self.fy
+        px, py = xn * self.fx, yn * self.fy
         if roll:
             cr, sr = math.cos(roll), math.sin(roll)
             px, py = px * cr + py * sr, -px * sr + py * cr
@@ -158,16 +124,12 @@ class Lens:
     # -- angles --------------------------------------------------------------------------------------------------
     def _angle_deg(self, u: float, f: float) -> float:
         """Angle (deg) of the image-plane offset ``u`` (pixels) along one axis through the principal point."""
-        if self.model == "equidistant":
-            return math.degrees(u / f)
         return math.degrees(math.atan(u / f))
 
     def bearing_deg(self, x_norm: float) -> float:
         """Horizontal bearing (deg, + = right) of the column ``x_norm`` (fraction of the width) on the principal row:
-        the pinhole's ``atan((col - cx) / fx)`` or the equidistant ``(col - cx) / fx`` (rad)."""
+        ``atan((col - cx) / fx)``."""
         if self.hfov_hint is not None and self.cx == self.w / 2.0:  # the old closed forms, bit for bit
-            if self.model == "equidistant":
-                return (x_norm - 0.5) * self.hfov_hint
             t = math.tan(math.radians(self.hfov_hint) / 2.0)
             return math.degrees(math.atan((x_norm - 0.5) * 2.0 * t))
         return self._angle_deg(x_norm * self.w - self.cx, self.fx)
@@ -177,8 +139,6 @@ class Lens:
         principal row (v26.5.3, keyframe propagation). An hfov-only lens keeps ``delta / hfov``."""
         if self.hfov_hint is not None and self.cx == self.w / 2.0:
             return (to_deg - from_deg) / self.hfov_hint
-        if self.model == "equidistant":
-            return math.radians(to_deg - from_deg) * self.fx / self.w
         return self.fx * (math.tan(math.radians(to_deg)) - math.tan(math.radians(from_deg))) / self.w
 
     @property
@@ -211,9 +171,9 @@ class Lens:
         return z.astype(range_map.dtype if range_map.dtype.kind == "f" else np.float64)
 
 
-def lens_for(lens: Lens | None, hfov_deg: float, projection: str, w: int, h: int) -> Lens:
+def lens_for(lens: Lens | None, hfov_deg: float, w: int, h: int) -> Lens:
     """The lens of a ``w`` x ``h`` grid: ``lens`` (a calibrated lens in any size) scaled to it, else the hfov-only
     lens of the old maths."""
     if lens is None:
-        return Lens.from_hfov(hfov_deg, projection, w, h)
+        return Lens.from_hfov(hfov_deg, w, h)
     return lens if (lens.w, lens.h) == (w, h) else lens.scaled_to(w, h)

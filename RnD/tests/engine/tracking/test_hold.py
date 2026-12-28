@@ -24,26 +24,29 @@ def _item(
         group=group, class_name=cls, bbox=[0.4, 0.4, 0.5, 0.9], contact_y=0.9, distance_m=dist, lateral_m=lat,
         bearing=bearing, clock=12, pan=0.0, area_frac=0.01, clipped=clipped, touches=True, lane_hit=True,
         along_path=False, lane_cover=0.3, track_id=tid, role="danger", collision=True, settled=True, role_run=3,
+        role_s=1.0,
     )  # fmt: skip
 
 
 def _hold(**kw: Any) -> NearHold:
-    return NearHold({"enabled": True, **kw}, True)
+    return NearHold({"enabled": True, **kw})
 
 
 def _tracks(*ids: int) -> dict[int, Any]:
-    return {i: SimpleNamespace(present_run=0, last_t=0.0, last_distance=0.0, last_lateral=0.0) for i in ids}
+    ns = dict(present_run=0, present_t0=None, last_t=0.0, last_distance=0.0, last_lateral=0.0)
+    return {i: SimpleNamespace(**ns) for i in ids}
 
 
-def test_mode_on_is_mobile_only_for_the_string() -> None:
-    assert mode_on("mobile", True) and not mode_on("mobile", False)
-    assert mode_on(True, False) and not mode_on(False, True)
+def test_mode_on_reads_the_strings_of_the_frozen_config_as_on() -> None:
+    assert mode_on("mobile") and mode_on("auto") and mode_on("on") and mode_on("true")
+    assert not mode_on("off") and not mode_on("")  # a string that is no on-word is off
+    assert mode_on(True) and not mode_on(False)
 
 
 def test_a_clipped_lane_static_is_held_and_its_distance_follows_the_pose_until_passed() -> None:
     h = _hold()
     it = _item(dist=2.1, clipped=True)
-    h.observe(it, 0.0, (0.0, 0.0, 0.0), 2.4, 2)
+    h.observe(it, 0.0, (0.0, 0.0, 0.0), 2.4, 0.3)
     tr = _tracks(1)
     seen_dist = []
     for k in range(1, 8):  # 0.5 m per frame along the heading 0 (north)
@@ -63,25 +66,25 @@ def test_a_clipped_lane_static_is_held_and_its_distance_follows_the_pose_until_p
 def test_nothing_is_held_for_an_item_that_was_not_a_lane_danger_or_not_near_the_edge() -> None:
     h = _hold()
     far = _item(dist=6.0)
-    h.observe(far, 0.0, (0.0, 0.0, 0.0), 2.4, 2)
+    h.observe(far, 0.0, (0.0, 0.0, 0.0), 2.4, 0.3)
     assert h.items(0.2, {}, (0.0, 1.0, 0.0), _tracks(1), 0.6, 0.7, True, None, 2.4, None) == []
     side = _item(dist=1.5, clipped=True)
     side.collision = False
-    h.observe(side, 0.0, (0.0, 0.0, 0.0), 2.4, 2)
+    h.observe(side, 0.0, (0.0, 0.0, 0.0), 2.4, 0.3)
     assert h.items(0.2, {}, (0.0, 0.5, 0.0), _tracks(1), 0.6, 0.7, True, None, 2.4, None) == []
 
 
 def test_a_held_item_that_turns_out_of_the_lane_is_no_longer_in_it() -> None:
     h = _hold()
-    h.observe(_item(dist=2.0, lat=0.2, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 2)
+    h.observe(_item(dist=2.0, lat=0.2, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 0.3)
     # the user turned 40 degrees right: the pole is now to the left of the walking axis
     g = h.items(0.2, {}, (0.0, 0.4, 40.0), _tracks(1), 0.6, 0.7, True, None, 2.4, None)[0]
     assert not g.lane_hit and g.map_cells == 0 and g.lateral_m < -0.6
 
 
 def test_a_held_item_ends_when_the_ground_is_clear_beyond_the_visible_ground_or_it_comes_back() -> None:
-    h = _hold(goneFrames=2)
-    h.observe(_item(dist=2.3, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 2)
+    h = _hold(goneS=0.1)
+    h.observe(_item(dist=2.3, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 0.3)
     tr = _tracks(1)
     clear = lambda fwd, right: (True, True)  # noqa: E731
     # at 2.3 m the item is not beyond the visible ground + goneMargin: no "gone" yet
@@ -92,7 +95,7 @@ def test_a_held_item_ends_when_the_ground_is_clear_beyond_the_visible_ground_or_
     assert h.episodes[-1]["end"] == "gone"
     # a track that is seen again ends its hold as a rematch and records the propagated and measured distances
     h2 = _hold()
-    h2.observe(_item(dist=2.0, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 2)
+    h2.observe(_item(dist=2.0, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 0.3)
     assert h2.items(0.1, {}, (0.0, 0.5, 0.0), _tracks(1), 0.6, 0.7, True, None, 2.4, None)
     h2.items(0.2, {1: _item(dist=1.2)}, (0.0, 0.6, 0.0), _tracks(1), 0.6, 0.7, True, None, 2.4, None)
     ep = h2.episodes[-1]
@@ -101,7 +104,7 @@ def test_a_held_item_ends_when_the_ground_is_clear_beyond_the_visible_ground_or_
 
 def test_the_hold_uses_a_trusted_static_world_track_when_there_is_one_and_the_map_ghost_wins() -> None:
     h = _hold()
-    h.observe(_item(dist=2.0, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 2)
+    h.observe(_item(dist=2.0, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 0.3)
     w = {"x": 0.3, "y": 2.2, "static": True, "trusted": True, "promoted": False}
     g = h.items(0.1, {}, (0.0, 0.5, 0.0), _tracks(1), 0.6, 0.7, True, lambda tid, t: w, 2.4, None)[0]
     assert math.isclose(g.distance_m, 1.7, abs_tol=1e-6) and math.isclose(g.lateral_m, 0.3, abs_tol=1e-6)
@@ -113,7 +116,7 @@ def test_the_hold_uses_a_trusted_static_world_track_when_there_is_one_and_the_ma
 
 def test_the_gait_distance_is_accumulated_for_the_propagation_check() -> None:
     h = _hold()
-    h.observe(_item(dist=2.0, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 2)
+    h.observe(_item(dist=2.0, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 0.3)
     h.items(0.1, {}, (0.0, 0.1, 0.0), _tracks(1), 0.6, 0.7, True, None, 2.4, None)
     h.advance(0.5, 1.2)
     h.advance(0.5, None)
@@ -121,8 +124,8 @@ def test_the_gait_distance_is_accumulated_for_the_propagation_check() -> None:
 
 
 def test_off_means_off() -> None:
-    h = NearHold({"enabled": "mobile"}, False)
-    h.observe(_item(dist=2.0, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 2)
+    h = NearHold({"enabled": False})
+    h.observe(_item(dist=2.0, clipped=True), 0.0, (0.0, 0.0, 0.0), 2.4, 0.3)
     assert h.items(0.1, {}, (0.0, 0.5, 0.0), _tracks(1), 0.6, 0.7, True, None, 2.4, None) == []
 
 

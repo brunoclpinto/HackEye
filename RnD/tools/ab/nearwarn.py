@@ -45,7 +45,7 @@ class _Names(dict):  # type: ignore[type-arg]
 
 
 PEER_NAME = _Names({"current": "DA2", "hkm-depth": "hkm", "hkm-depth-plane": "hkm-plane"})
-CASES = ["N", "L", "G", "I", "LG", "LI", "GI", "LGI"]
+CASES = ["N", "L", "G", "LG"]  # v26.6.4: the IMU-loss cases are gone (a run needs the IMU)
 MISS = wt.MISS_PENALTY_S
 WARN_DT = 1.0  # a c1 observation of the track within this many seconds of its first warning
 

@@ -16,13 +16,35 @@ if TYPE_CHECKING:
 FloatArray = npt.NDArray[np.floating[Any]]
 
 
+_PLANS: dict[tuple[int, int, float], tuple[FloatArray, float, FloatArray, FloatArray, FloatArray, FloatArray]] = {}
+
+
+def _plan(n: int, pad: int, dt: float) -> tuple[FloatArray, float, FloatArray, FloatArray, FloatArray, FloatArray]:
+    """The per-length constants of ``spectrum`` (v26.6.0, R1): the detrend design matrix and its column
+    scale, the Hann window and the frequencies, hoisted out of the per-window loop. Each is the value
+    ``np.polyfit`` / ``np.hanning`` / ``np.fft.rfftfreq`` computed per call: the output is bit-identical."""
+    key = (n, pad, dt)
+    plan = _PLANS.get(key)
+    if plan is None:
+        xs = np.arange(n) + 0.0
+        lhs = np.vander(xs, 2)
+        scale = np.sqrt((lhs * lhs).sum(axis=0))
+        lhs /= scale
+        plan = (xs, len(xs) * float(np.finfo(xs.dtype).eps), lhs, scale, np.hanning(n), np.fft.rfftfreq(pad * n, dt))
+        if len(_PLANS) > 64:
+            _PLANS.clear()
+        _PLANS[key] = plan
+    return plan
+
+
 def spectrum(seg: FloatArray, dt: float, pad: int = 4) -> tuple[FloatArray, FloatArray]:
     """Power spectrum of a detrended, Hann-windowed window, zero-padded ``pad`` times."""
     n = len(seg)
-    x = seg - np.polyval(np.polyfit(np.arange(n), seg, 1), np.arange(n))
-    x = x * np.hanning(n)
-    nfft = pad * n
-    return np.fft.rfftfreq(nfft, dt), np.abs(np.fft.rfft(x, nfft)) ** 2
+    xs, rcond, lhs, scale, hann, freqs = _plan(n, pad, dt)
+    c = (np.linalg.lstsq(lhs, np.asarray(seg) + 0.0, rcond)[0].T / scale).T  # == np.polyfit(arange(n), seg, 1)
+    x = seg - (c[0] * xs + c[1])  # == np.polyval(c, arange(n))
+    x = x * hann
+    return freqs, np.abs(np.fft.rfft(x, pad * n)) ** 2
 
 
 def refine(freqs: FloatArray, power: FloatArray, k: int, lo: float | None = None, hi: float | None = None) -> float:

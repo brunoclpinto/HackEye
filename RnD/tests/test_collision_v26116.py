@@ -1,15 +1,5 @@
-"""v26.1.16 (review 8, Chest-center-0004, run 180acf11eedb, fixture ``chest0004_review8``): sound kinds and profile, review-8 fixes.
-
-A. Sounds: collision beeps by sector (left 9:00-11:30, center 11:45-12:15, right 12:30-3:00), the Lab-wide sound profile (pitch, duration,
-   repeat interval per kind; speech speed) and how it shapes the tone events.
-B. Review 8 (0-155 s of Chest-center-0004, one window from the start of the run): danger beats notify-once (6), the 27.3 s person (7),
-   the 52.2 s static vehicle (8), no context among dangers (9).
-"""
-
 from __future__ import annotations
 
-import copy
-import json
 import re
 
 import numpy as np
@@ -17,7 +7,6 @@ import pytest
 
 import collision as col
 from tests.test_collision import CONFIG, FPS, _item, _policy, _rated, _tracks
-from tests.test_collision_regression import _run_windows
 
 TONES = CONFIG["tones"]
 ROLES = CONFIG["roles"]
@@ -27,7 +16,7 @@ SOUNDS = TONES["sounds"]
 # ---- config -----------------------------------------------------------------------------------
 
 def test_version_and_the_default_sounds():
-    assert CONFIG["version"] == "v26.2.14"
+    assert CONFIG["version"] == "v26.6.11"
     s = SOUNDS
     assert set(s) == set(col.SOUND_KINDS) == {"collision-left", "collision-center", "collision-right", "crosswalk-in", "crosswalk-out", "proximity"}
     assert (s["collision-center"]["pitchHz"], s["collision-center"]["durationMs"], s["collision-center"]["intervalS"]) == (880, 80, 0.5)
@@ -307,23 +296,6 @@ def test_a_never_named_context_thing_reached_among_dangers_gets_no_final_phrase_
 
 # ---- review 8 -----------------------------------------------------------------------------------------------------
 
-@pytest.fixture(scope="module")
-def review8():
-    return _run_windows("chest0004_review8")
-
-
-def test_review8_fixture_is_the_documented_one(review8):
-    meta, npz, windows = review8
-    assert [(w["start"], w["end"]) for w in meta["windows"]] == [(0.0, 155.0)]
-    t = npz["w0_t"]
-    assert t[0] < 0.05 and t[-1] >= 154.5 and npz["w0_grids"].shape == (len(t), meta["gridH"], meta["gridW"])
-    ann = meta["annotations"]
-    assert [a["kind"] for a in ann].count("added") == 2
-    assert sum(a.get("verdict") == "correct" for a in ann) == 41
-    assert sorted(a["t"] for a in ann if a.get("verdict") == "remove") == [28.4952, 107.007]
-    assert [a["t"] for a in ann if a.get("verdict") == "incorrect"] == [52.1688]
-    assert len(meta["systemEventsV26_1_15"]) == 87
-
 
 def _norm(text: str) -> str:
     return re.sub(r" in \d+| in 1 step", "", text)
@@ -335,74 +307,6 @@ def _produced(ev, a):
     if e["type"] == "speech":
         return any(x["type"] == "speech" and abs(x["t"] - e["t"]) <= 1.5 and _norm(x["text"]) == _norm(e["text"]) for x in ev)
     return any(x["type"] == "beeps" and x.get("label") == e.get("label") and x["t"] - 0.5 <= e["t"] <= x["tEnd"] + 0.5 for x in ev)
-
-
-def test_review8_the_old_run_is_reproduced_by_the_fixture_where_nothing_changed(review8):
-    """The v26.1.15 run (87 system events, 32 phrases) minus the changes: most of it is still there."""
-    meta, _, windows = review8
-    old = {(round(e["t"], 1), e["text"]) for e in meta["systemEventsV26_1_15"] if e["type"] == "speech"}
-    new = {(round(e["t"], 1), e["text"]) for e in windows[0]["events"] if e["type"] == "speech"}
-    assert len(old & new) >= 22, sorted(old - new)           # v26.2.7: 23 (was >= 24: the lens laterals / ground distances move a few phrases in time or clock)
-
-
-def test_review8_most_ticked_entries_are_still_produced(review8):
-    meta, _, windows = review8
-    ev = windows[0]["events"]
-    ticks = [a for a in meta["annotations"] if a["kind"] == "verdict" and a["verdict"] == "correct"]
-    lost = [(a["t"], a["event"]["text"]) for a in ticks if not _produced(ev, a)]
-    assert len(ticks) - len(lost) >= 37, lost
-    # the one tick that moved: 54.7 s "building at 1:30 in 2, obstacle at 1 in 2" is said at the same time as "building at 1:15 in 2, ..." (the
-    # clock of the nearest cell changed with the tracking; the same two objects)
-    # v26.2.7 (re-pinned): 54.7 s is "building at 12:45 in 2, obstacle at 12:45 in 3" (lens), and three ticks of the 90 - 97 s crowd are lost
-    # ("person approaching at 11:45 in 9" is 11:15 now, the pole and the person moving away are not said): 37 of 41 are produced (was 40)
-    assert [round(t, 1) for t, _ in lost] == [54.7, 90.5, 97.0, 97.2], lost
-
-
-def test_review8_the_person_at_27_3_s_is_announced_at_its_first_eligible_frame(review8):
-    _, _, windows = review8
-    sp = [e for e in windows[0]["speech"] if 26.5 <= e["t"] <= 29.0]
-    # v26.2.7 (re-pinned, KNOWN): "person standing at 11:30 in 8" at 27.16 s (was "person at 11:45 in 8"): with the lens lateral the sideways motion of
-    # the person is smaller and the motion state reads standing; the user's entry asked for the person to be announced at 8 steps, it still is
-    assert sp and sp[0]["t"] <= 27.5 and sp[0]["text"] == "person standing at 11:30 in 8", [(e["t"], e["text"]) for e in sp]
-    assert not [e for e in sp if "person" in e["text"] and e["t"] > 27.5], [(e["t"], e["text"]) for e in sp]     # and not again 1.2 s later
-
-
-def test_review8_the_vehicle_at_52_s_is_no_longer_approaching(review8):
-    _, _, windows = review8
-    assert not [e for e in windows[0]["speech"] if "vehicle" in e["text"] and 51.0 <= e["t"] <= 54.0]
-
-
-def test_review8_no_context_phrase_in_the_middle_of_dangers(review8):
-    _, _, windows = review8
-    ev = windows[0]["events"]
-    gap = ROLES["contextAfterDangerSeconds"]
-    dangers = [e["t"] for e in ev if e["type"] == "speech" and e["role"] in ("danger", "final")]
-    ctx = [e for e in ev if e["type"] == "speech" and e["role"] == "context"]
-    assert ctx
-    for c in ctx:
-        assert not [d for d in dangers if 0 <= c["t"] - d < gap - 1e-6], (c["t"], c["text"])
-    assert not [e for e in ev if e["type"] == "speech" and e["role"] == "final" and "vegetation" in e["text"]]      # 107.0 s
-
-
-def test_review8_a_pole_already_named_gets_its_danger_call(review8):
-    """Rule 6 on the footage: the pole at 11:45 named as a feature at 97.0 s is called a final at 108.7 s (2 steps) - the beeps alone are not enough."""
-    _, _, windows = review8
-    assert [e for e in windows[0]["speech"] if e["role"] == "final" and e["text"].startswith("pole at 11:45") and 108 <= e["t"] <= 109.5]
-
-
-def test_review8_collision_beeps_are_split_by_sector(review8):
-    _, _, windows = review8
-    eps = [e for e in windows[0]["events"] if e["type"] == "beeps" and e["kind"].startswith("collision")]
-    # v26.2.7 (re-pinned): the lens laterals put one more beep episode on the left sector
-    assert {e["kind"] for e in eps} == {"collision-center", "collision-left", "collision-right"}, [(e["t"], e["kind"]) for e in eps]
-    for e in eps:                                             # the kind is the sector of the clock position of the episode
-        h_, _, m_ = e["clockText"].partition(":")                 # v26.2.7: any clock of the sectors (the left sector joined)
-        q = int(round((((int(h_) % 12) * 30 + int(m_ or 0) * 0.5 + 180) % 360 - 180) / 7.5))
-        assert e["kind"] == col.collision_kind(q)
-        assert e["text"].startswith("beeps · " + e["kind"].split("-")[1] + " · ")
-    tones = [e for e in windows[0]["events"] if e["type"] == "tone" and e["kind"].startswith("collision")]
-    assert {e["frequencyHz"] for e in tones if e["kind"] == "collision-right"} == {1100.0}
-    assert {e["frequencyHz"] for e in tones if e["kind"] == "collision-center"} == {880.0}
 
 
 # ---- the lane versus the 11:45-12:15 band (review 8, 10.9 s: "anything in that range has a fair chance of collision") ----------

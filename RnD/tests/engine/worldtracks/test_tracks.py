@@ -45,7 +45,6 @@ DEFAULT_KEYS: list[str] = [
     "gateChi2",
     "fovMarginDeg",
     "coastMaxS",
-    "missDropFrames",
     "maxSigmaM",
     "behindDropM",
     "maxRangeM",
@@ -815,15 +814,15 @@ def test_wt_slots() -> None:
 def test_worldtracks_attribute_list() -> None:
     from engine.worldtracks import tracks
 
-    wt = tracks.WorldTracks(None, 0.6, 118.0)
+    wt = tracks.WorldTracks(None, 0.6, 65.0)
     assert list(vars(wt)) == WORLDTRACKS_ATTRS
     assert wt.on is True
     assert wt.half == pytest.approx(HALF, rel=1e-12, abs=1e-12)
-    assert wt.hfov == 118.0
+    assert wt.hfov == 65.0
     assert wt.next == 1
     assert wt.ms == []
     assert wt.step(0.0, None, [], 0.0, None) == []
-    assert tracks.WorldTracks({"enabled": False}, 0.6, 118.0).step(0.0, (0.0, 0.0, 0.0), [], 0.0, None) == []
+    assert tracks.WorldTracks({"enabled": False}, 0.6, 65.0).step(0.0, (0.0, 0.0, 0.0), [], 0.0, None) == []
 
 
 def test_settings_and_defaults() -> None:
@@ -853,11 +852,11 @@ def test_rot_eig_radius_interval() -> None:
 def test_thirty_step_scenario_digests() -> None:
     from engine.worldtracks import tracks
 
-    _check_digests(_scenario(tracks.WorldTracks(None, 0.6, 118.0)))
+    _check_digests(_scenario(tracks.WorldTracks(None, 0.6, 65.0)))
 
 
 def test_unknown_lookup_is_none() -> None:
     from engine.worldtracks import tracks
 
-    wt = tracks.WorldTracks(None, 0.6, 118.0)
+    wt = tracks.WorldTracks(None, 0.6, 65.0)
     assert wt.lookup(5, 0.0) is None

@@ -1,6 +1,6 @@
 """v26.5.2: LiDAR through the whole pass on a phone rig: the scale anchor (``ego.depthScaleSource: lidar``), the
 near fusion, the
-ground-plane height; without LiDAR the output is the v26.5.1 one, and a GoPro stream never uses it."""
+ground-plane height; without LiDAR the output is the v26.5.1 one, and a stream without a host IMU never uses it."""
 
 from __future__ import annotations
 
@@ -35,13 +35,15 @@ def _run(
         cfg["depth"]["lidar"].update(config_depth)
     if object_factor is not None:
         cfg["depth"]["mobile"]["objectFactor"] = object_factor
-        if no_lidar_factor is None:  # v26.5.16: the shipped config names objectFactorNoLidar (0.75) explicitly; a test factor stands for both
+        if (
+            no_lidar_factor is None
+        ):  # v26.5.16: the shipped config names objectFactorNoLidar (0.75) explicitly; a test factor stands for both
             cfg["depth"]["mobile"].pop("objectFactorNoLidar", None)
     if no_lidar_factor is not None:
         cfg["depth"]["mobile"]["objectFactorNoLidar"] = no_lidar_factor
     import dataclasses
 
-    args = (*args[:4], dataclasses.replace(args[4], hfov_deg=69.0, projection="rectilinear"), *args[5:])
+    args = (*args[:4], dataclasses.replace(args[4], hfov_deg=69.0), *args[5:])
     if mobile:
         kw["sensors"] = _wf._mobile(kw["sensors"])
     if lidar_fn is not None:
@@ -80,12 +82,6 @@ def test_without_lidar_a_phone_is_unchanged_and_has_no_lidar_keys() -> None:
     ego = plain["frames"][-1]["ego"]
     assert ego["depthScaleSource"] == "plane"
     assert not any(k in ego for k in ("cameraHeightM", "lidarPixels", "lidarHeightM"))
-
-
-def test_a_gopro_stream_never_uses_lidar_or_the_object_factor() -> None:
-    plain = _run(False, object_factor=1.0)
-    with_lidar = _run(False, _provider())  # the shipped objectFactor 0.75 is for a mobile rig only
-    assert with_lidar == plain
 
 
 def test_the_object_factor_only_moves_a_phone_and_only_the_object_depth() -> None:

@@ -142,7 +142,7 @@ def device_heading_series(
     Returns (relative heading: deg, 0 at the first time, + = right turn, unwrapped, "only changes are used"; absolute
     heading: the same series with the first sample's value kept, clockwise from the attitude reference frame's x axis,
     NOT wrapped; info {"source": "q" | "headingDeg", "usable": fraction}) or None when the sensors carry neither the
-    quaternion ``q`` nor CoreMotion's ``headingDeg`` (GoPro). The quaternion is preferred; ``headingDeg`` (-1 / NaN =
+    quaternion ``q`` nor CoreMotion's ``headingDeg``. The quaternion is preferred; ``headingDeg`` (-1 / NaN =
     invalid) is the fallback. The same video-lag ``timeOffsetS`` as the gyro heading is applied."""
     t = s.get("heading_t")
     if t is None or len(t) < 2:
@@ -267,7 +267,7 @@ def gravity_angles(s: dict[str, Any], cfg: dict[str, Any] | None = None) -> tupl
 def gravity_angles_device(s: dict[str, Any], cfg: dict[str, Any] | None = None) -> tuple[Arr, Arr, Arr] | None:
     """v26.5.7 (``ego.imu.mobilePitchSource`` "grav"): (times, pitch deg, roll deg) from the phone's own gravity
     vector (CoreMotion ``gravity``, the fused attitude's down direction; no low-pass: the video wobble is in it), same
-    axes and signs as ``gravity_angles``; None when the sensors have no ``grav`` (GoPro, an old cache). Against the
+    axes and signs as ``gravity_angles``; None when the sensors have no ``grav`` (an old cache). Against the
     LiDAR ground plane's pitch on Chest-left-iphone-0014 its MAD is 0.8 deg (the 0.5 s low-passed accelerometer: 1.4
     deg)."""
     if "grav" not in s or "grav_t" not in s or len(s["grav_t"]) < 2 or len(s["grav"]) != len(s["grav_t"]):
@@ -326,21 +326,70 @@ def gps_xy(s: dict[str, Any]) -> tuple[Arr, Arr]:
     return ((lon - lon[i0]) * 111320.0 * math.cos(math.radians(lat[i0])), (lat - lat[i0]) * 110540.0)
 
 
+def _gated_xy(s: dict[str, Any], cfg: dict[str, Any]) -> tuple[Arr, Arr, Arr, Arr]:
+    """(t, east, north, gated) of every GPS sample: gated = fix >= ``minFix``, DOP <= ``maxDop`` and (v26.6.6) the
+    horizontal accuracy ``gps_dop * 5`` <= ``maxHaccM`` (iPhone / Android: ``gps_dop`` = hAcc / 5)."""
+    e, n = gps_xy(s)
+    ok = gps_good(s, int(cfg.get("minFix", 3)), float(cfg.get("maxDop", 2.5)))
+    ok = ok & (np.asarray(s["gps_dop"], dtype=float) * 5.0 <= float(cfg.get("maxHaccM", 10.0)))
+    return np.asarray(s["gps_t"], dtype=float), e, n, cast("Arr", ok)
+
+
+def _chord_speed_at(t: Arr, e: Arr, n: Arr, ok: Arr, k: int, cfg: dict[str, Any]) -> float:
+    """v26.6.6: the trailing position speed at sample ``k``: the median over the gated fixes j with ``minSpanS`` <=
+    t[k] - t[j] <= ``positionWindowS`` of the chord speed hypot(p[k] - p[j]) / (t[k] - t[j]), the chords shorter than
+    ``minChordM`` dropped. NaN when ``k`` is not gated or no chord is left. Uses samples up to ``k`` only (causal)."""
+    if not ok[k]:
+        return float("nan")
+    win = float(cfg.get("positionWindowS", 10.0))
+    span = float(cfg.get("positionMinSpanS", 3.0))
+    min_chord = float(cfg.get("minChordM", 5.0))
+    j0 = int(np.searchsorted(t, t[k] - win - 1e-9, side="left"))
+    idx = np.arange(j0, k)
+    idx = idx[ok[idx] & (t[k] - t[idx] >= span - 1e-9)]
+    if len(idx) == 0:
+        return float("nan")
+    d = np.hypot(e[k] - e[idx], n[k] - n[idx])
+    keep = d >= min_chord
+    if not keep.any():
+        return float("nan")
+    return float(np.median(d[keep] / (t[k] - t[idx][keep])))
+
+
+def gps_position_speed(s: dict[str, Any], cfg: dict[str, Any]) -> Arr:
+    """v26.6.6 (``ego.gps.speedFrom`` "position"): the GPS speed of every sample from the positions instead of the
+    Doppler (which reads ~10 % low on a phone): the median of the trailing chords over ``positionWindowS`` (see
+    ``_chord_speed_at``). NaN where unknown. Trailing only, so it is the same series on a growing recording."""
+    if not s or "gps" not in s or len(s.get("gps_t", ())) == 0:
+        return np.zeros(0)
+    t, e, n, ok = _gated_xy(s, cfg)
+    return np.array([_chord_speed_at(t, e, n, ok, k, cfg) for k in range(len(t))])
+
+
+def gps_speed_series(s: dict[str, Any], cfg: dict[str, Any]) -> Arr:
+    """The GPS 2D speed of every sample as ``ego.gps.speedFrom`` says: "position" the trailing chord speed, "doppler"
+    (the config default) the receiver's."""
+    if str(cfg.get("speedFrom", "doppler")) == "position":
+        return gps_position_speed(s, cfg)
+    return np.asarray(s["gps"][:, 3], dtype=float)
+
+
 def crop(s: dict[str, Any], t0: float, t1: float) -> dict[str, Any]:
     """The sensors restricted to [t0, t1] (each stream by its own ``*_t``)."""
     groups = {
-        "attitude": ("heading", "heading_t", "q"),  # v26.5.1: the phone's fused attitude (absent for GoPro)
+        "attitude": ("heading", "heading_t", "q"),  # v26.5.1: the phone's fused attitude (absent in an old cache)
         "gyro": ("gyro", "gyro_t"),
         "accl": ("accl", "accl_t"),
         "grav": (
             "grav",
             "grav_t",
-        ),  # v26.5.7: CoreMotion's gravity vector (the phone's pitch / roll source; absent for GoPro)
+        ),  # v26.5.7: CoreMotion's gravity vector (the phone's pitch / roll source)
         "gps": ("gps", "gps_t", "gps_fix", "gps_dop", "gps_utc"),
         "shut": ("shut", "shut_t"),
         "isog": ("isog", "isog_t"),
+        "arpose": ("arpose", "arpose_t", "arpose_tracking"),  # v26.6.7: the ARKit camera pose (absent without ARKit)
     }
-    out: dict[str, Arr] = {}
+    out: dict[str, Any] = {}
     for _g, keys in groups.items():
         if keys[1] not in s:
             continue
@@ -350,6 +399,8 @@ def crop(s: dict[str, Any], t0: float, t1: float) -> dict[str, Any]:
                 out[k] = s[k][m]
     if "gyro_bias_corrected" in s:
         out["gyro_bias_corrected"] = s["gyro_bias_corrected"]
+    if "planes" in s:  # v26.6.7: the ARKit plane lines (video clock ``t``) of the window
+        out["planes"] = [p for p in s["planes"] if t0 <= float(p["t"]) <= t1]
     return out
 
 
@@ -358,11 +409,10 @@ def wrap_deg(d: Any) -> Arr:
 
 
 def _min_course_fixes(gt: Arr, w: float) -> float:
-    """Good fixes a ``w``-second course chord needs: a quarter of the window at the GoPro's 18 Hz (as it always was);
-    a slow GPS (an iPhone, 1 Hz) needs 4 (v26.5.1: the 18 Hz literal made every window of a 1 Hz fix stream too
-    sparse, so the course correction never ran on a phone)."""
-    rate = 1.0 / float(np.median(np.diff(gt))) if len(gt) > 1 and float(np.median(np.diff(gt))) > 0 else 18.0
-    return 0.5 * w * 18 * 0.5 if rate >= 10.0 else max(4.0, 0.5 * w * rate * 0.5)
+    """Good fixes a ``w``-second course chord needs: a quarter of the window at the fix rate, at least 4 (the phone's
+    GPS is 1 Hz; v26.6.2: the 18 Hz literal of the old standalone camera is gone)."""
+    rate = 1.0 / float(np.median(np.diff(gt))) if len(gt) > 1 and float(np.median(np.diff(gt))) > 0 else 1.0
+    return max(4.0, 0.5 * w * rate * 0.5)
 
 
 def gps_course_offset(s: dict[str, Any], ht: Any, heading: Any, cfg: dict[str, Any]) -> tuple[Arr, dict[str, Any]]:
@@ -456,7 +506,7 @@ def gps_step_length(
     k = np.where(np.abs(mt[k - 1] - gt) <= np.abs(mt[k] - gt), k - 1, k)
     ok = good & (np.abs(mt[k] - gt) <= 0.25) & (gt >= mt[0]) & (gt <= mt[-1])
     cad = cadence[k]
-    spd = np.asarray(s["gps"][:, 3], dtype=float)
+    spd = gps_speed_series(s, cfg)
     stat = np.zeros(len(gt), dtype=bool) if stationary is None else np.asarray(stationary, dtype=bool)[k]
     ok &= (
         np.isfinite(cad)

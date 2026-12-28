@@ -11,7 +11,7 @@ and the trackers that decide surface changes and crosswalk enter / exit. Modules
 - `walking_region(grid, ids, config) -> Region | None` (`collision.walking_region`).
 - `smooth_bounds(prev, cur, alpha=0.5)` (`collision._smooth_bounds`): per-row EMA of region bounds.
 - `estimate_horizon(left, right, config, bounds=(0, 1)) -> float | None` (`collision.estimate_horizon`).
-- `HorizonGravity(cfg, gh, gw, hfov_deg, projection, lens=None)` (`collision.HorizonGravity`): `update(t, pitch_deg, h_img, source)`.
+- (v26.6.4: `HorizonGravity` and `horizon.source` "gravity" | "fused" are deleted; a phone always has the absolute horizon below, `horizon.mobileSource` "image" = the image estimate.)
 - `SurfaceTracker(cfg)` (`collision._SurfaceTracker`): `note_evidence(t)`, `update(t, group)`.
 - `CrosswalkTracker(cfg)` (`collision._CrosswalkTracker`): `update(t, fraction, stationary)`.
 - `seed_fraction(grid, class_id, seed_box) -> float` (`collision._seed_fraction`).
@@ -21,8 +21,7 @@ and the trackers that decide surface changes and crosswalk enter / exit. Modules
   per-row `left` / `right` in 0..1, NaN on empty rows) or None when no surface class is in the seed box.
 - `estimate_horizon`: the region bounds; output the horizon as a fraction of the frame height, or None when the fit is
   not credible (too few rows, lines do not converge upward, outside the valid range).
-- `HorizonGravity.update`: gravity pitch and the image horizon; returns the horizon row fraction ("gravity" or "fused").
-- `HorizonAbsolute.update` (v26.5.7, a phone: `horizon.mobileSource` "absolute"): `(cy + fy tan(pitch + offset)) / gh` of the K lens at the frame's IMU pitch; no image level, no memory, **not clamped** (it can be < 0 or > 1).
+- `HorizonAbsolute.update(t, pitch_deg)` (v26.5.7, `horizon.mobileSource` "absolute"): `(cy + fy tan(pitch + offset)) / gh` of the K lens at the frame's IMU pitch; no image level, no memory, **not clamped** (it can be < 0 or > 1).
 - `SurfaceTracker.update` returns `(old, new, announce)` when a new group is adopted, else None.
 - `CrosswalkTracker.update` returns "enter" / "exit" on the deciding frame, else None.
 
@@ -30,7 +29,7 @@ and the trackers that decide surface changes and crosswalk enter / exit. Modules
 - `walking_region`: `surfaces.seedBox`, `surfaces.groups.<g>.label`.
 - `estimate_horizon`: `geometry.minRegionRows`, `geometry.horizonValidRange`.
 - `HorizonAbsolute` (`horizon` block, v26.5.7): `mobilePitchOffsetDeg` (0).
-- `HorizonGravity` (`horizon` block): `levelTauS` (30), `gravityWeight` (0.5), `horizonValidRange` ([0.25, 0.75]).
+- `horizonValidRange` ([0.25, 0.75], `geometry` block): the image estimate's accepted range (`levelTauS` / `gravityWeight` of the deleted `HorizonGravity` are gone).
 - `SurfaceTracker` (`surfaces`): `windowSeconds` (10), `majority` (0.7), `minPersistSeconds` (8),
   `requireCrossingEvidence` (true), `announceFirstSurface` (false), `evidenceLookbackSeconds` (window), `evidenceLeadSeconds` (1e9).
 - `CrosswalkTracker` (`crosswalk`): `enterFraction`, `enterSeconds`, `exitFraction`, `exitSeconds`.
@@ -60,7 +59,7 @@ and the trackers that decide surface changes and crosswalk enter / exit. Modules
   box (bottom centre, under the user's feet): >= ``enterFraction`` for ``enterSeconds`` while walking = in, <=
   ``exitFraction`` for ``exitSeconds`` = out. Tone kinds ``crosswalk-enter`` (one deep, long tone) and
   ``crosswalk-exit`` (two deep short tones), ``tones.crosswalk``; the speech phrases are unchanged."
-- v26.2.11 (`HorizonGravity`, `horizon.source` "gravity" | "fused"): the horizon row from the camera pitch of the gravity
+- v26.2.11 (`HorizonGravity`, `horizon.source` "gravity" | "fused"; deleted in v26.6.4): the horizon row from the camera pitch of the gravity
   vector; the level is the slow average of (image horizon - gravity horizon); "fused" pulls the image horizon toward it
   by `gravityWeight`.
 - "``WARMUP_S`` ... the horizon is the mean of the raw estimates so far (else the mount / body preset); the last good
@@ -90,7 +89,7 @@ The rules below used to be sections of the Lab contract. Section references (`§
 - The adopted surface changes only when **all** hold:
   1. the new group holds ≥ `majority` of the frames of the last `windowSeconds`, and the window spans ≥ `minPersistSeconds`;
   2. the new group has run uninterrupted for ≥ `minPersistSeconds`;
-  3. **evidence:** a curb or crosswalk really passed *under* the user (`requireCrossingEvidence`): an item of class curb/crosswalk with `lane_hit`, its contact within the bottom `passUnderRows` rows, bbox width ≥ `passUnderMinWidth`, whose track was gone within `passUnderGoneSeconds`; the track must also have **crossed the lane** (§7.9: role feature with `lane_hit`, not along the path, for ≥ `confirmFrames` frames) so that a curb that merely flickers under the feet is not evidence, and the evidence must belong to the change: no earlier than `evidenceLookbackSeconds` (3 s) before and no later than `evidenceLeadSeconds` (2 s) after the start of the new group's stretch (its first frame in the window, flickers of ≤ 1.5 s bridged). Review 4: a crosswalk at the left edge of the lane 7 s before and one 5 s after the road run began had backed the wrong "road" at 159.8 s.
+  3. **evidence:** a curb or crosswalk really passed *under* the user (`requireCrossingEvidence`): an item of class curb/crosswalk with `lane_hit`, its contact within the bottom `passUnderRows` rows, bbox width ≥ `passUnderMinWidth`, whose track was gone within `passUnderGoneSeconds`; the track must also have **crossed the lane** (§7.9: role feature with `lane_hit`, not along the path, for ≥ `confirmS` seconds) so that a curb that merely flickers under the feet is not evidence, and the evidence must belong to the change: no earlier than `evidenceLookbackSeconds` (3 s) before and no later than `evidenceLeadSeconds` (2 s) after the start of the new group's stretch (its first frame in the window, flickers of ≤ 1.5 s bridged). Review 4: a crosswalk at the left edge of the lane 7 s before and one 5 s after the road run began had backed the wrong "road" at 159.8 s.
 - Otherwise the old surface is kept silently: the region still follows the model, nothing is spoken and no memory is reset.
 - The **first** surface of a run needs only the majority and is adopted silently (`announceFirstSurface: false`).
 - A change is spoken only if the new or the old group is in `announceGroups` (road, rail); sidewalk ↔ bike lane is silent. The phrase is the group's label; it waits for the gap and for dangers.

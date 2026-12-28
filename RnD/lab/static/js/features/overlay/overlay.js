@@ -1,5 +1,5 @@
 // Canvas overlay: mask PNG, walking region, danger lane, horizon, role-coloured item outlines / boxes, ego HUD. Frame-synchronised to the <video>.
-import { ROLE_COLOR, lastAtOrBefore } from "../../util/index.js";
+import { ROLE_COLOR, frameAt } from "../../util/index.js";
 import { itemTooltip, showTip } from "../../util/selection.js";
 import { egoExtraLines } from "../../util/ego.js";
 
@@ -172,7 +172,7 @@ export class Overlay {
     // Only inside the analysed range, and only once the first analysed frame is reached.
     if (t < run.request.start || t > run.request.end) { this.updateHud(null); return; }
     this.drawWindow();
-    const k = lastAtOrBefore(this.frames, t);
+    const k = frameAt(this.frames, t);
     // A window that doesn't cover t yet (just after a seek) must not show a far-away frame.
     if (k < 0 || (t - this.frames[k].t > STALE_FRAME_S && k === this.frames.length - 1)) { this.updateHud(null); return; }
     if (k !== this.lastK) { this.lastK = k; this.preload(k); }

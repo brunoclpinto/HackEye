@@ -230,9 +230,10 @@ def test_recentre_moves_the_traffic_with_the_votes():
     assert int((fu.tr.inferred == SW).sum()) in (0, before)  # shifted whole (or out of the window), never torn
 
 
-def test_traffic_is_a_phone_feature_by_default():
+def test_traffic_is_on_by_default():
+    """v26.6.4: every run is a phone's; ``traffic.mode`` "on" (the frozen config's "mobile" / "all" read as on), "off" = off."""
     cfg = worldmap.load_config()
-    assert cfg["traffic"]["mode"] == "mobile"
-    assert T.enabled(cfg["traffic"], phone=True) and not T.enabled(cfg["traffic"], phone=False)
-    assert T.enabled({"mode": "all"}, phone=False) and not T.enabled({"mode": "off"}, phone=True)
-    assert not T.enabled(None, phone=True)
+    assert cfg["traffic"]["mode"] == "on"
+    assert T.enabled(cfg["traffic"])
+    assert T.enabled({"mode": "mobile"}) and T.enabled({"mode": "all"}) and not T.enabled({"mode": "off"})
+    assert not T.enabled(None)

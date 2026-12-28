@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 import numpy as np  # noqa: E402
 
 import collision as col  # noqa: E402
-from worldtracks_fixtures import FIXTURES  # noqa: E402
+FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
@@ -31,7 +31,7 @@ def norm(t):
 def runs(cfg, name):
     meta = json.load(open(FIXTURES / f"{name}.json"))
     s = meta["settings"]
-    st = col.resolve_settings(cfg, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"], projection=s.get("projection"),
+    st = col.resolve_settings(cfg, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"],
                               distance_source=s.get("distanceSource", "ground"), user_height_m=s.get("userHeightM"),
                               camera_location=s.get("cameraLocation"), camera_side=s.get("cameraSide"))
     npz = np.load(FIXTURES / f"{name}.npz")
@@ -112,7 +112,7 @@ def replay_window(meta: dict, npz, i: int, overrides: dict, stride: int = 1):
     s = meta["settings"]
     cfg = collisions.apply_overrides(col.load_config(), {"collision": overrides}, "collision")
     wcfg = worldmap.load_config()
-    st = col.resolve_settings(cfg, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"], projection=s.get("projection"),
+    st = col.resolve_settings(cfg, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"],
                               distance_source=s.get("distanceSource", "ground"), user_height_m=s.get("userHeightM"),
                               camera_location=s.get("cameraLocation"), camera_side=s.get("cameraSide"),
                               object_distance=s.get("objectDistance"), use_horizon=s.get("useHorizon"))

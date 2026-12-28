@@ -13,7 +13,9 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
-HFOV, CAM_H, GH, GW = 118.0, 1.4, 135, 240
+from tests.phone_lens import PHONE_HFOV_DEG
+
+HFOV, CAM_H, GH, GW = PHONE_HFOV_DEG, 1.4, 135, 240
 
 
 Snap = tuple[npt.NDArray[Any], npt.NDArray[Any], npt.NDArray[Any], float]

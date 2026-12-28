@@ -1,19 +1,13 @@
-"""v26.1.12 (review 5): movers within 10 steps, beeps from 5 steps, "approaching" re-announced once, motion states that say
-nothing when unsure, motion available earlier for people, unknown motion near the user beeps.
-
-Synthetic units for every rule, then the real-footage block on ``4929_review5.{json,npz}`` (one window, 0-110 s, no depth maps)."""
-
+"""v26.1.12 (review 5): movers within 10 steps, beeps from 5 steps, "approaching" re-announced once, motion states that say nothing when unsure, motion available earlier for people, unknown motion near the user beeps. (v26.6.2: the tests on GoPro fixtures were removed.)"""
 from __future__ import annotations
 
 import math
-import re
 
 import numpy as np
 import pytest
 
 import collision as col
 from tests.test_collision import CONFIG, _policy, _rated, _tracks
-from tests.test_collision_regression import FIXTURES, _all, _load, _near, _produced, _run_windows
 from tests.test_collision_v26111 import _mover
 
 ROLES = CONFIG["roles"]
@@ -24,7 +18,7 @@ ROLES = CONFIG["roles"]
 # --------------------------------------------------------------------------
 
 def test_the_v26112_numbers():
-    assert CONFIG["version"] == "v26.2.14"            # (the file keeps the v26.1.12 rules; the version is the current one)
+    assert CONFIG["version"] == "v26.6.11"            # (the file keeps the v26.1.12 rules; the version is the current one)
     assert ROLES["movingDangerSteps"] == ROLES["dangerSteps"] == 10
     assert CONFIG["tones"]["maxSteps"] == 5 and CONFIG["tones"]["bySteps"][0][0] == 5
     assert ROLES["approachingMps"] == 0.4 and ROLES["standingMps"] == 0.3 and ROLES["standingHoldSeconds"] == 1.0
@@ -195,133 +189,13 @@ def test_a_person_gets_a_closing_speed_after_half_a_second_and_a_pole_still_afte
 # 6. Pronunciation lives in the Lab's audio feature (features/audio/speech.js; Lab only); the text of the events is untouched
 # --------------------------------------------------------------------------
 
-def test_audio_js_has_the_pronunciation_map_and_the_phrase_text_is_not_changed():
-    audio = FIXTURES.parent.parent / "lab" / "static" / "js" / "features" / "audio"   # v26.3.0 p6-03: audio.js + speech.js
-    js = "\n".join((audio / f).read_text(encoding="utf-8") for f in ("speech.js", "audio.js"))
-    assert re.search(r"PRONUNCIATIONS\s*=\s*\[\[/\\bcurb\\b/gi,\s*\"kerb\"\]\]", js)
-    assert "new SpeechSynthesisUtterance(spoken)" in js and "spoken, voice" in js
-    assert CONFIG["spokenLabels"]["curb"] == "curb"                           # display text unchanged
-
 
 # --------------------------------------------------------------------------
 # Review 5 (v26.1.11, 4929 0-110 s; fixtures 4929_review5)
 # --------------------------------------------------------------------------
-
-@pytest.fixture(scope="module")
-def review5():
-    return _run_windows("4929_review5")
 
 
 def _ann(meta, t, kind=None):
     return [a for a in meta["annotations"] if abs(a["t"] - t) < 0.01 and (kind is None or a["event"]["type"] == kind)]
 
 
-def test_review5_fixture_is_the_documented_one():
-    meta, settings = _load("4929_review5")
-    npz = np.load(FIXTURES / "4929_review5.npz")
-    assert [(w["start"], w["end"]) for w in meta["windows"]] == [(0.0, 110.0)]
-    t = npz["w0_t"]
-    assert t[0] < 0.2 and 109.5 <= t[-1] <= 110.0
-    assert npz["w0_grids"].shape == (len(t), meta["gridH"], meta["gridW"])
-    assert len(npz["w0_mt"]) == len(npz["w0_mdx"]) == len(npz["w0_mresid"]) > 2000
-    ann = meta["annotations"]
-    assert len(ann) == 17 and meta["summary"] == {"correct": 12, "incorrect": 3, "remove": 2, "added": 0}
-    assert (sum(a["verdict"] == "correct" for a in ann), sum(a["verdict"] == "incorrect" for a in ann),
-            sum(a["verdict"] == "remove" for a in ann)) == (12, 3, 2)
-    assert max(a["t"] for a in ann) < 110.0 and all(a["runId"] == "2ced2e0f2909" for a in ann)
-    assert any("kerb" in a["note"].lower() or "tarmack" in a["note"] for a in ann)
-    assert meta["depth"] is None and settings.user_height_m == 1.78
-    # the v26.1.11 events of the run, as the user heard them
-    old = [e["text"] for e in meta["systemEventsV26_1_11"] if e["type"] in ("speech", "beeps")]
-    assert "person standing at 1 in 4" in old and "person standing at 12:15 in 14" in old and len(old) == 19
-
-
-def test_review5_window_run_reproduces_the_user_run_before_the_changes_in_what_did_not_change(review5):
-    meta, _, windows = review5
-    new = {(e["t"], e["text"]) for e in _all(windows) + _all(windows, "beeps")}
-    for t, text in ((0.6673, "obstacle at 11:15 in 5"), (3.1698, "building at 12:45 in 4"), (15.5155, "pole at 12:15 in 11"),
-                    (18.3517, "obstacle at 12:45 in 4"), (28.8205, "pole at 12 in 8"), (39.331, "curb at 12 in 3"),
-                    (52.344, "crosswalk at 10:15 in 4"), (39.4978, "beeps · center · obstacle at 12 · 5 steps")):
-        assert (t, text) in new, (t, text)
-
-
-def test_review5_curb_is_still_said_as_curb_in_the_text(review5):
-    """39.3 s ("text says curb, speech says tarmack"): the Lab's speech is "kerb" (audio.js), the event text stays."""
-    assert [e for e in _near(_all(review5[2]), 39.331, 0.1) if e["text"] == "curb at 12 in 3"]
-
-
-def test_review5_person_is_no_longer_standing_at_41_8_s(review5):
-    meta, _, windows = review5
-    assert not [e for e in _all(windows) if "standing" in e["text"] and 38 <= e["t"] <= 46]
-    assert not _produced(meta, windows, _ann(meta, 41.8335)[0])
-    f = min((f for f in windows[0]["doc"]["frames"]), key=lambda f: abs(f["t"] - 41.83))
-    hz = [h for h in f["hazards"] if h["trackId"] == 743][0]
-    assert hz["moving"] is not False                                   # unknown, or moving away: never "standing"
-
-
-def test_review5_far_movers_are_silent_at_54_7_and_63_5_s(review5):
-    meta, _, windows = review5
-    # v26.1.15: a feature phrase no longer holds a danger back for a second (priority gap): "person moving away at 11:45 in 9" is said at 53.0 s,
-    # within the user's 10 steps; what stays silent is everything farther
-    said = [e for e in _all(windows) if "person" in e["text"] and 53 <= e["t"] <= 76 and e["t"] != 76.4932]
-    assert all(int(re.search(r" in (\d+)$", e["text"]).group(1)) <= CONFIG["roles"]["movingDangerSteps"] for e in said), said
-    for t in (54.6797, 63.4801):
-        assert not _produced(meta, windows, _ann(meta, t)[0])
-
-
-def test_review5_approaching_is_said_instead_of_the_beeps_at_9_steps_at_76_5_s(review5):
-    meta, _, windows = review5
-    sp = [e for e in _near(_all(windows), 76.4932, 0.2) if e["text"].startswith("person approaching")]      # (ids shift with the tracking: v26.1.16)
-    assert [e["text"] for e in sp] == ["person approaching at 12:15 in 9"]
-    assert not [b for b in _all(windows, "beeps") if 70 <= b["t"] <= 80]                     # 9 steps: speech, no beeps
-    assert not _produced(meta, windows, _ann(meta, 76.4932)[0])
-
-
-def test_review5_the_person_at_90_8_s_is_announced_as_approaching_at_5_steps(review5):
-    meta, _, windows = review5
-    sp = [e for e in _near(_all(windows), 90.8408, 0.3) if e["text"].startswith("person approaching")]
-    assert [e["text"] for e in sp] == ["person approaching at 12:45 in 5"]
-    tid = sp[0]["trackId"]
-    # v26.1.13: the speech carries it (5 steps, with the distance); the person is at 2.1 m, not on a collision course: no beeps
-    assert not [b for b in _near(_all(windows, "beeps"), 90.84, 1.5) if b["trackId"] == tid]
-    f = min(windows[0]["doc"]["frames"], key=lambda f: abs(f["t"] - 90.84))
-    hz = [h for h in f["hazards"] if h["trackId"] == tid][0]
-    assert hz["closingMps"] is not None and hz["moving"] is True                  # the motion is known 0.5 s after the first sighting
-
-
-def test_review5_no_standing_phrase_at_105_1_s(review5):
-    meta, _, windows = review5
-    assert not [e for e in _all(windows) if "standing" in e["text"]]
-    assert not _produced(meta, windows, _ann(meta, 105.1468)[0])
-
-
-def test_review5_beeps_only_within_5_steps_and_only_for_collision_tracks(review5):
-    _, _, windows = review5
-    w = windows[0]
-    for b in w["beeps"]:
-        assert b["minSteps"] <= 5.0 + 1e-9 and b["role"] == "danger", b
-        assert all(re.search(r"(\d+)(?:→(\d+))? steps?$", b["text"]) for _ in [0])
-    steps_by_frame = {f["t"]: {h["trackId"]: h for h in f["hazards"]} for f in w["doc"]["frames"]}
-    for tone in w["tones"]:
-        t0 = max(t for t in steps_by_frame if t <= tone["t"] + 1e-9)
-        h = steps_by_frame[t0].get(tone["trackId"])
-        assert h is None or h["stepsTo"] <= 5.5, (tone, h)
-    # no mover phrase beyond 10 steps
-    for e in w["speech"]:
-        m = re.search(r" in (\d+)$", e["text"])
-        if m and re.match(r"(person|cyclist)", e["text"]):
-            assert int(m.group(1)) <= 10, e
-
-
-def test_review5_ticks_that_stay_and_ticks_that_move(review5):
-    meta, _, windows = review5
-    stay = [(0.6673, None), (3.1698, None), (15.5155, None), (18.3517, None), (28.8205, "speech"), (39.331, None),
-            (39.4978, None), (52.344, None), (90.8408, None)]
-    for t, kind in stay:
-        for a in _ann(meta, t, kind):
-            assert _produced(meta, windows, a), (t, a["event"]["text"])
-    # moved on purpose: 28.8 pole beeps at 8 steps (beeps start at 5), 43.2 beeps for a person who is walking away (said as
-    # "moving away"), 49.8 obstacle (context, held back by the dangers around it)
-    for t, kind in ((28.8205, "beeps"), (43.1682, None), (49.8415, None)):
-        for a in _ann(meta, t, kind):
-            assert not _produced(meta, windows, a), (t, a["event"]["text"])

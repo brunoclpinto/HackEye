@@ -32,7 +32,7 @@ from input_ab import GRID_H, GRID_W, prep  # noqa: E402
 MODELS = {
     "m48": "/hackeye-models/Yolo26m-sem-HackEye26.1-48-1280.pt",       # the Lab default (Vistas merged to 48, from ADE20K)
     "x124": "/hackeye-models/Yolo26x-sem-Vistas124-HackEye-1280.pt",    # x, full Vistas 124 classes
-    "student": "/hackeye-models/Student-HackEye26.4.2-48-736.pt",       # m48 further trained on the GoPro footage
+    "student": "/hackeye-models/Student-HackEye26.4.2-48-736.pt",       # m48 further trained (v26.4.2 student)
     "ade": "/base-models/ultralytics/yolo26m-sem-ade20k.pt",            # the pre-training only: no Vistas at all
 }
 ADE_GROUND = {"road", "sidewalk", "floor", "path", "runway", "dirt track", "earth", "sand", "rug"}

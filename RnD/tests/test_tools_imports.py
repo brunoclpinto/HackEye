@@ -29,7 +29,7 @@ import pytest
 
 RND = Path(__file__).resolve().parents[1]
 TOOLS = RND / "tools"
-# Flat test helpers (``worldtracks_fixtures``) are imported by name, as collision_score.py does; tests/ is not on sys.path by default.
+# Flat test helpers (``replay``) are imported by name, as collision_score.py does; tests/ is not on sys.path by default.
 sys.path.insert(0, str(RND / "tests"))
 sys.path.insert(0, str(RND / "tools"))  # collision_score (read by tools/course/course_fixtures.py)
 sys.path.insert(0, str(RND / "tools" / "course"))  # track_eval, extract_obs (read by the course tools)
@@ -45,7 +45,6 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "collision": ("load_config", "resolve_settings", "run_collision"),
         "lab.collisions": ("apply_overrides",),
         "worldmap": ("load_config",),
-        "worldtracks_fixtures": ("NAMES", "FIXTURES"),
         "tests.replay": ("fixture_sensors",),
     },
     "course/course_eval.py": {
@@ -56,6 +55,8 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "collision_score": ("ALL_NAMES", "FIXTURES", "run_variant"),
     },
     "course/extract_obs.py": {},
+    "time_offset_check.py": {"engine.egosignals": ("imu", "iphone")},
+    "offset_effect.py": {"engine.egosignals": ("iphone", "series")},
     "course/track_eval.py": {
         "extract_obs": ("extract_doc",),
     },
@@ -83,10 +84,15 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         ),
         "groundfuse": ("settings",),
     },
-    "make_fixture.py": {  # v26.5.7: --lidar stores the recording's LiDAR grids of the window frames
+    "iphone_snapshot.py": {  # v26.6.1: the behaviour snapshots of the iPhone rule windows (replays them through tests/replay.py)
+        "tests.iphone_rules": ("SNAPSHOTS", "WINDOWS", "snap"),
+        "tests.replay": ("load_fixture", "replay"),
+    },
+    "make_fixture.py": {  # v26.5.7: --lidar stores the recording's LiDAR grids of the window frames; v26.6.1: --depth-profile
         "lab": ("recordings",),
         "lab.recordings": ("get_recording",),
         "lab.stages": ("collision",),
+        "lab.store": ("constants",),
     },
     "offline_pass.py": {  # v26.5.7: the collision + world-map pass in memory and a scratch directory (nothing written into the Lab store)
         "lab": ("collisions",),
@@ -114,26 +120,14 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.stages": ("worldmap",),
         "lab.store": ("runs",),
     },
-    "sensors_report.py": {
-        "sensors": (
-            "crop",
-            "gps_course_offset",
-            "gps_good",
-            "gps_step_length",
-            "gps_xy",
-            "heading_series",
-            "hilights",
-            "vertical_signals",
-        ),
-        "collision": ("_sensor_series", "estimate_cadence", "load_config"),
-        "lab.analysis": ("get_run", "run_dir"),
-        "lab.collisions": ("collision_dir", "resolve"),
-        "lab.recordings": ("get_recording", "list_recordings", "sensors_for"),
-    },
     "worldmap_agreement.py": {
         "collision": ("load_config",),
         "worldmap": ("build", "load_config"),
         "lab.analysis": ("run_dir",),
+    },
+    "worldmap_arpose.py": {  # v26.6.8
+        "offline_pass": ("scratch",),
+        "worldtracks_metrics": ("Acc",),
     },
     "worldmap_metrics.py": {
         "collision": ("load_config",),
@@ -145,7 +139,6 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "reference_library.py": {
         "engine": ("reference",),
-        "engine.egosignals": ("gpmf",),
         "lab.recordings": ("sensors_for",),
         "lab.stages": ("reference",),
     },
@@ -187,7 +180,7 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "offline_pass": ("scratch",),
     },
     "lidar_flat.py": {},  # v26.5.8 W3: the LiDAR floor-plane fit (numpy only)
-    "domain_gap.py": {  # v26.5.8 W3: flat-ground recall against LiDAR, class shares vs the GoPro fixtures
+    "domain_gap.py": {  # v26.5.8 W3: flat-ground recall against LiDAR
         "lab": ("recordings",),
         "lab.recordings": ("get_recording",),
         "lab.analysis": ("run_dir",),
@@ -225,7 +218,6 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
     "worldtracks_metrics.py": {
         "collision": ("LAST_WORLD_TRACKS_MS", "load_config"),
         "lab.analysis": ("run_dir",),
-        "tests.worldtracks_fixtures": ("all_runs",),
     },
 }
 

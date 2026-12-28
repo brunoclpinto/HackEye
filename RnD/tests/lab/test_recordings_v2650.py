@@ -123,16 +123,16 @@ def test_a_folder_with_two_unrelated_videos_is_skipped(media: Path) -> None:
     assert recordings.scan_recordings() == []
 
 
-def test_loose_files_keep_the_old_layout_and_the_gopro_source(media: Path) -> None:
+def test_loose_video_files_are_one_recording_each_without_chapter_grouping(media: Path) -> None:
+    """v26.6.2: GoPro chapter grouping and ``source: "gopro"`` are gone; a ``GOPR`` / ``GP`` name is a plain video."""
     _video(media / "GOPR0001.avi")
     _video(media / "GP010001.avi")
     _video(media / "clip.avi")
     recs = {r["id"]: r for r in recordings.scan_recordings()}
-    assert recs["0001"]["source"] == "gopro" and len(recs["0001"]["chapters"]) == 2
-    assert recs["0001"]["name"] == "GoPro 0001"
-    assert recs["clip"]["source"] == "video"
-    assert recs["0001"]["telemetry"] is None and recs["0001"]["lidar"] is None and recs["0001"]["segment"] is None
-    assert recs["0001"]["headerDefaults"] == {}
+    assert sorted(recs) == ["GOPR0001", "GP010001", "clip"]
+    assert all(r["source"] == "video" and len(r["chapters"]) == 1 and r["name"] == r["id"] for r in recs.values())
+    assert recs["GOPR0001"]["telemetry"] is None and recs["GOPR0001"]["lidar"] is None and recs["GOPR0001"]["segment"] is None
+    assert recs["GOPR0001"]["headerDefaults"] == {}
 
 
 def test_loose_file_with_a_telemetry_beside_it(media: Path) -> None:
@@ -202,7 +202,6 @@ def test_header_hfov_is_the_median_frame_k_not_the_first_one(media: Path) -> Non
     hdr = recordings.read_header(tele)
     assert hdr is not None
     assert hdr["_K"][0] == pytest.approx(float(np.median(fx)))
-    assert hdr["_K0"][0] == pytest.approx(fx[0])
     hfov = _rec("Chest-left-iphone-0020")["headerDefaults"]["hfovDeg"]
     assert hfov == round(math.degrees(2 * math.atan(w / (2 * float(np.median(fx))))), 1)
     from engine.egosignals import iphone
@@ -221,8 +220,8 @@ def test_a_truncated_telemetry_still_gives_the_median(media: Path) -> None:
     assert hdr["_K"][0] == 21.0
 
 
-def test_a_stored_settings_hfov_of_the_old_first_frame_default_is_not_a_user_value(media: Path) -> None:
-    # v26.5.0 saved the first frame's hfov with the settings; it was never typed, so the header's (median K) shows through
+def test_a_stored_settings_hfov_never_wins_over_the_lens(media: Path) -> None:
+    # v26.6.3: the field of view is the device's lens only; a stored value (an old first-frame default or a typed one) is ignored
     tele = _make(media / "Chest-left-iphone-0022", "Chest-left-iphone-0022", lidar=False)
     w = 64
     fx = [FX * w / 3840 * 0.97] + [FX * w / 3840 * 1.03] * 5
@@ -232,8 +231,8 @@ def test_a_stored_settings_hfov_of_the_old_first_frame_default_is_not_a_user_val
     assert old != new
     recordings.save_settings("Chest-left-iphone-0022", {"hfovDeg": old, "mount": "chest"})
     assert recordings.get_settings("Chest-left-iphone-0022", "chest")["hfovDeg"] == new
-    recordings.save_settings("Chest-left-iphone-0022", {"hfovDeg": 75.0, "mount": "chest"})  # a typed value stays
-    assert recordings.get_settings("Chest-left-iphone-0022", "chest")["hfovDeg"] == 75.0
+    recordings.save_settings("Chest-left-iphone-0022", {"hfovDeg": 75.0, "mount": "chest"})  # a typed value does not stay either
+    assert recordings.get_settings("Chest-left-iphone-0022", "chest")["hfovDeg"] == new
 
 
 def test_hfov_falls_back_to_the_lens_calibration_then_the_field_of_view(media: Path) -> None:
@@ -262,13 +261,13 @@ def test_stored_settings_win_but_null_means_not_chosen(media: Path) -> None:
     assert s["hfovDeg"] == 68.9 and s["userHeightM"] == 1.78 and s["projection"] == "rectilinear" and s["cameraLocation"] == "chest"
     assert s["cameraSide"] == "right"  # an explicit choice
     assert "cameraSide" not in recordings.settings_from_recording(rid, s)
-    recordings.save_settings(rid, {**base, "hfovDeg": 90.0, "projection": "fisheye"})
+    recordings.save_settings(rid, {**base, "hfovDeg": 90.0, "projection": "rectilinear"})
     s = recordings.get_settings(rid, "chest")
-    assert (s["hfovDeg"], s["projection"]) == (90.0, "fisheye")
-    assert "hfovDeg" not in recordings.settings_from_recording(rid, s)
+    assert (s["hfovDeg"], s["projection"]) == (68.9, "rectilinear")  # v26.6.3: the stored 90.0 is ignored, the lens (header) decides
+    assert "hfovDeg" in recordings.settings_from_recording(rid, s)
 
 
-def test_gopro_settings_are_unchanged(media: Path) -> None:
+def test_plain_video_settings_come_from_the_name(media: Path) -> None:
     _video(media / "Chest-center-0004.avi")
     s = recordings.get_settings("Chest-center-0004", "chest")
     assert s["hfovDeg"] is None and s["projection"] == "auto" and s["orientation"] == "landscape"
@@ -351,23 +350,12 @@ def test_iphone_extract_failure_is_no_sensors(media: Path, monkeypatch: pytest.M
     assert recordings.sensors_for("Chest-left-iphone-0014") is None
 
 
-def test_gopro_sensors_use_gpmf_and_never_touch_the_iphone_module(media: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import sensors
-
+def test_a_plain_video_has_no_sensors_and_never_touches_the_iphone_module(media: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _video(media / "Chest-center-0004.avi")
     calls: list[str] = []
     _fake_iphone(monkeypatch, calls)
-    seen: list[str] = []
-
-    def fake_extract(path: str) -> dict[str, Any]:
-        seen.append(path)
-        return {"gyro": np.zeros((3, 3)), "gyro_t": np.arange(3.0), "accl": np.zeros((3, 3)), "accl_t": np.arange(3.0)}
-
-    monkeypatch.setattr(sensors, "extract", fake_extract)
-    got = recordings.sensors_for("Chest-center-0004")
-    assert got is not None and set(got) == {"gyro", "gyro_t", "accl", "accl_t"}
-    assert len(seen) == 1 and calls == []
-    assert recordings.sensors_for("Chest-center-0004") is not None and len(seen) == 1
+    assert recordings.sensors_for("Chest-center-0004") is None
+    assert calls == []
 
 
 # --------------------------------------------------------------------------
@@ -377,7 +365,8 @@ def test_gopro_sensors_use_gpmf_and_never_touch_the_iphone_module(media: Path, m
 
 def test_ego_sources_follow_rule_1() -> None:
     assert stage_collision.ego_sources(None) is None
-    assert stage_collision.ego_sources({"gyro": np.zeros((1, 3))}) is None  # GoPro: nothing added
+    # v26.6.4: every sensors dict is a phone's (no host marker needed); the tilt is the image's without ``imu.camera == "host"``
+    assert stage_collision.ego_sources({"gyro": np.zeros((1, 3))}) == {"source": None, "body": "host", "tilt": "image"}
     phone = {"source": "iphone", "imu": {"host": True, "camera": "host"}}
     assert stage_collision.ego_sources(phone) == {"source": "iphone", "body": "host", "tilt": "host"}
     meta = {"source": "meta", "imu": {"host": True}}

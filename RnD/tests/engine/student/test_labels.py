@@ -8,13 +8,15 @@ import pytest
 
 from engine.reference import RectGeom, rect_geometry, rectify_map_geom
 from engine.student import labels
+from tests.phone_lens import PHONE_HFOV_DEG
 
-SRC_W, SRC_H, HFOV = 1920, 1080, 118.0
+SRC_W, SRC_H, HFOV = 1920, 1080, PHONE_HFOV_DEG
+VIEW_DEG = 40.0  # the rectified view's long side (was 100 deg on the fisheye)
 IN_W, IN_H = 1280, 736
 
 
 def _work_geom() -> RectGeom:
-    return rect_geometry(SRC_W, SRC_H, HFOV, None, IN_W, IN_H, 100.0, 1.0).scaled(0.5)
+    return rect_geometry(SRC_W, SRC_H, HFOV, None, IN_W, IN_H, VIEW_DEG, 1.0).scaled(0.5)
 
 
 def _field(g: RectGeom) -> npt.NDArray[np.float32]:
@@ -61,7 +63,7 @@ def test_range_map_invalid_outside_crop_and_padding() -> None:
     rmap = labels.build_range_map(g, SRC_W, SRC_H, HFOV, IN_W, IN_H, 2)
     assert not rmap.ok[:3].any()  # the 8 padding rows (cells 0..3)
     assert not rmap.ok[-3:].any()
-    assert not rmap.ok[4, 0]  # a fisheye corner ray is outside the 100 degree rectified crop
+    assert not rmap.ok[4, 0]  # a corner ray is outside the 40 degree rectified crop
     assert rmap.ok[IN_H // 4, IN_W // 4]
     rng = labels.apply_range_map(_field(g), rmap)
     assert (rng[~rmap.ok] == 0).all()

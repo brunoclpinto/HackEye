@@ -1,19 +1,12 @@
-"""v26.1.14: warn when stepping onto and off a crosswalk (deeper, longer tone in; the same deep tone twice out).
-
-Units for the state machine (``_CrosswalkTracker``), the tone / episode events and their overlap rule, then the real-footage block:
-``chest0002_crosswalk.{json,npz}`` (Lab run 341fd5511f4d, recording Chest-center-0002, six windows with crossings and one
-single-frame flicker) and ``4929_review6`` (the same footage, 0-452 s, from the start)."""
-
+"""v26.1.14: warn when stepping onto and off a crosswalk (deeper, longer tone in; the same deep tone twice out). (v26.6.2: the tests on GoPro fixtures were removed.)"""
 from __future__ import annotations
 
-import re
 
 import numpy as np
 import pytest
 
 import collision as col
 from tests.test_collision import CONFIG
-from tests.test_collision_regression import _run_windows
 
 CW = CONFIG["crosswalk"]
 TONES = CONFIG["tones"]
@@ -31,7 +24,7 @@ def _feed(tracker, fractions, stationary=False, t0=0.0, dt=DT):
 
 
 def test_the_crosswalk_numbers():
-    assert CONFIG["version"] == "v26.2.14"
+    assert CONFIG["version"] == "v26.6.11"
     assert (CW["enterFraction"], CW["enterSeconds"], CW["exitFraction"], CW["exitSeconds"]) == (0.3, 0.5, 0.15, 0.7)
     assert CW["enterFraction"] > CW["exitFraction"]                     # hysteresis
     assert CONFIG["surfaces"]["seedBox"] == [0.40, 0.90, 0.60, 1.00]    # the box the share is measured in (under the feet)
@@ -162,11 +155,6 @@ def _pairs(marks):
     return [(marks[i][0], marks[i + 1][0]) for i in range(0, len(marks), 2)]
 
 
-@pytest.fixture(scope="module")
-def chest():
-    return _run_windows("chest0002_crosswalk")
-
-
 # (window start, expected enter / exit times) from the share of the seed box in Chest-center-0002 (run 341fd5511f4d)
 EXPECTED = {
     36.0: [(41.3, 50.3), (62.0, 64.8)],           # the long crossing (9 s) and a short one
@@ -178,54 +166,3 @@ EXPECTED = {
 }
 
 
-def test_chest_crossings_get_one_in_and_one_out_and_the_flicker_none(chest):
-    meta, _, wins = chest
-    for w, out in zip(meta["windows"], wins):
-        got = _pairs(_marks(out["events"]))
-        want = EXPECTED[w["start"]]
-        assert len(got) == len(want), (w, got)
-        for (a, b), (wa, wb) in zip(got, want):
-            assert a == pytest.approx(wa, abs=0.3) and b == pytest.approx(wb, abs=0.3), (w, got)
-            assert w["start"] <= a < b <= w["end"]
-
-
-def test_chest_crossings_last_between_2_and_10_seconds(chest):
-    durations = [b - a for out in chest[2] for a, b in _pairs(_marks(out["events"]))]
-    assert len(durations) == 9
-    assert min(durations) >= 2.0 and max(durations) <= 10.0, durations
-    assert max(durations) > 8.0                                          # the 9 s crossing at 41-50 s
-
-
-def test_chest_tones_and_episodes_are_consistent(chest):
-    for out in chest[2]:
-        tones = [e for e in out["events"] if e["type"] == "tone" and e["kind"].startswith("crosswalk-")]
-        eps = [e for e in out["events"] if e["type"] == "beeps" and e["kind"].startswith("crosswalk-")]
-        assert len(tones) == len(eps) and [e["t"] for e in tones] == [e["t"] for e in eps]
-        assert all(e["frequencyHz"] == 330.0 for e in tones)
-        # the old kinds are untouched by the new ones
-        assert all(e["kind"] in ("collision-left", "collision-center", "collision-right", "proximity") for e in out["tones"] + out["softTones"])
-
-
-def test_the_speech_phrase_for_the_crosswalk_is_unchanged(chest):
-    texts = [e["text"] for out in chest[2] for e in out["speech"] if "crosswalk" in e["text"]]
-    assert texts and all(re.search(r"(^|, )crosswalk at \d+(?::\d\d)?( and \d+(?::\d\d)?)? in \d+(,|$)", t) for t in texts), texts
-
-
-@pytest.fixture(scope="module")
-def review6():
-    return _run_windows("4929_review6")
-
-
-def test_review6_footage_0_452_s_has_eight_crossings_and_no_false_triggers(review6):
-    _, _, wins = review6
-    pairs = _pairs(_marks(wins[0]["events"]))
-    # the crosswalk-share segments of this footage: 40.7-49.3 (long), 61, 142, 154.7, 218.7, 233.3, 391.3, 403.8 (2-3 s each);
-    # 354.2 (one frame, 0.8 share) is the only flicker
-    starts = [40.7, 61.0, 142.0, 154.7, 218.7, 233.3, 391.3, 403.8]
-    assert len(pairs) == 8, pairs
-    for (a, b), s in zip(pairs, starts):
-        assert s <= a <= s + 1.5 and a < b, (a, b, s)
-    assert not any(353.0 < a < 356.0 for a, _ in pairs)
-    assert all(2.0 <= b - a <= 10.0 for a, b in pairs)
-    # the review-6 speech and the old tones are not changed by the new tones
-    assert {e["kind"] for e in wins[0]["beeps"]} <= {"collision-left", "collision-center", "collision-right"}

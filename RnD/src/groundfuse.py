@@ -4,10 +4,8 @@ Metric mono depth (measured on DA2, removed in v26.5.21) is right in the near fi
 base row (``H f q / ((y - horizon) gh)``) has no such squashing, but it gets noisy near the horizon. This module holds the pieces
 both the collision pass (item distances) and the world map (object bases) use, so that the map reads exactly what the pass used:
 
-* ``ground_z``: the ground ray in the lens's own geometry: the pixel's ray (equidistant fisheye or pinhole), the pitch the horizon row
-  implies, the camera height; it returns the z-depth of the ground point, the quantity the depth map holds. (The first build used the
-  pinhole formula ``H f / ((y - horizon) gh)``: under the 118 deg fisheye it is 1.45 times off in the near field and wrong towards the
-  image sides, which moved distances of off-axis bases by metres.)
+* ``ground_z``: the ground ray in the lens's own geometry: the pixel's pinhole ray, the pitch the horizon row
+  implies, the camera height; it returns the z-depth of the ground point, the quantity the depth map holds.
 * ``Corrector``: per frame, the walking-region cells give two things, both in the units of the scaled depth (metres):
   ``ref`` (q) = median depth / ground ray in the near field (``refGroundM``; ~1 when the camera height and the horizon are right) and the
   **range correction** rho(d) = (depth / ground ray) / q, binned by depth. rho is ~1 in

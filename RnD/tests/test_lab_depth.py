@@ -7,8 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lab import analysis, recordings, server
+from tests.phone_lens import PHONE_HFOV_DEG
 
-REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1"}
+REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}}
 RUN = "0123456789ab"
 
 
@@ -117,7 +118,7 @@ def test_settings_defaults_validation_and_resolved(fake):
     c = TestClient(server.app)
     got = c.get("/api/recordings/rec1/settings").json()
     assert got["projection"] == "auto" and got["distanceSource"] == "depth"
-    assert got["resolved"]["projection"] == "fisheye"        # default HFOV 118 -> fisheye
+    assert got["resolved"]["projection"] == "rectilinear" and got["resolved"]["hfovDeg"] == 65.0   # v26.6.3: the default is the phone pinhole (was HFOV 118 -> fisheye)
     put = c.put("/api/recordings/rec1/settings", json={"projection": "rectilinear", "distanceSource": "depth",
                                                        "hfovDeg": 90})
     assert put.status_code == 200
@@ -125,6 +126,7 @@ def test_settings_defaults_validation_and_resolved(fake):
     assert (body["projection"], body["distanceSource"], body["resolved"]["projection"]) == ("rectilinear", "depth", "rectilinear")
     assert c.get("/api/recordings/rec1/settings").json()["distanceSource"] == "depth"
     assert c.put("/api/recordings/rec1/settings", json={"projection": "equirect"}).status_code == 422
+    assert c.put("/api/recordings/rec1/settings", json={"projection": "fisheye"}).status_code == 422   # v26.6.3: deleted
     assert c.put("/api/recordings/rec1/settings", json={"distanceSource": "lidar"}).status_code == 422
     assert c.put("/api/recordings/rec1/settings", json={"distanceSource": "fused"}).status_code == 422   # dropped in v26.1.10
     # omitted keys fall back to the defaults

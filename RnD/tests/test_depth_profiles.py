@@ -140,12 +140,11 @@ def test_fit_helpers() -> None:
 
 def test_matrix_row_resolution() -> None:
     mx = _tool("matrix")
-    row = {"runs": {"0014": "plain"}, "zerosRuns": {"0014": "zeros"}, "overrides": {"depth.profile": "hkm-depth"},
+    row = {"runs": {"0014": "plain"}, "overrides": {"depth.profile": "hkm-depth"},
            "perRec": {"0014": {"distance.planeTrack.gain": 1.1}}}
-    assert mx.run_of(row, "L", "0014") == "plain" and mx.run_of(row, "LI", "0014") == "zeros"
-    assert mx.run_of({"runs": {"0014": "plain"}}, "I", "0014") == "plain"  # no zeros run (DA2 rows)
-    ov = mx.overrides_of(row, "LI", "0014")
-    assert ov["ego.simulate.drop"] == ["lidar", "imu"] and ov["distance.planeTrack.gain"] == 1.1 and ov["depth.profile"] == "hkm-depth"
+    assert mx.run_of(row, "L", "0014") == "plain"
+    ov = mx.overrides_of(row, "LG", "0014")
+    assert ov["ego.simulate.drop"] == ["lidar", "gps"] and ov["distance.planeTrack.gain"] == 1.1 and ov["depth.profile"] == "hkm-depth"
 
 
 def test_report_verdict_and_ci() -> None:

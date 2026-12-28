@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import copy
-import json
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -32,7 +30,7 @@ def _items(g, config=None, dmap=None):
     config = config or _cfg()
     ids = col.resolve_class_ids(config, NAMES)
     region = col.walking_region(g, ids, config)
-    geo = col._frame_geometry(H, W, HV, HC, F, 118.0, 0.6, region, config["roles"]["boundaryMarginPx"])
+    geo = col._frame_geometry(H, W, HV, HC, F, 65.0, 0.6, region, config["roles"]["boundaryMarginPx"])
     return [i for i in col.detect_items(g, ids, geo, config, dmap) if i.class_name == "person"]
 
 
@@ -45,7 +43,7 @@ def _cfg(**over):
 def test_config():
     ps = col.load_config()["personSplit"]
     assert ps["enabled"] is True and ps["personWidthM"] == 0.55 and ps["splitWidthFactor"] == 1.4 and ps["splitDepthJumpM"] == 0.6
-    assert col.load_config()["version"] == "v26.2.14"
+    assert col.load_config()["version"] == "v26.6.11"
 
 
 def test_three_people_standing_together_are_three_items_and_off_is_one():
@@ -54,7 +52,8 @@ def test_three_people_standing_together_are_three_items_and_off_is_one():
         _person(g, D, lat, w_m=0.55)
     on = _items(g)
     assert len(on) == 3
-    assert [round(i.lateral_m, 1) for i in sorted(on, key=lambda i: i.lateral_m)] == pytest.approx([-0.5, 0.05, 0.6], abs=0.2)
+    # the contact pixel of a piece is the one nearest the image centre: half a person width (0.275 m) inside the person's own lateral
+    assert [round(i.lateral_m, 1) for i in sorted(on, key=lambda i: i.lateral_m)] == pytest.approx([-0.225, 0.05, 0.325], abs=0.2)
     assert all(i.distance_m == pytest.approx(D, rel=0.1) and i.shape is not None for i in on)
     assert len(_items(g, _cfg(enabled=False))) == 1
 
@@ -87,14 +86,3 @@ def test_a_person_in_front_of_another_splits_on_the_depth_jump():
     assert len(_items(g, dmap=dmap)) == 2
 
 
-def test_chest0004_at_zero_seconds_has_three_people():
-    fx = Path(__file__).resolve().parent / "fixtures"      # frame 0 of Lab run 5fda5626e808 (Chest-center-0004) + its c1 horizon / camera height
-    meta = json.load(open(fx / "chest0004_frame0.json"))
-    grid = np.load(fx / "chest0004_frame0.npz")["grid0"]
-    ids = col.resolve_class_ids(CONFIG, meta["classNames"])
-    horizon = meta["horizonY"]
-    region = col.walking_region(grid, ids, CONFIG)
-    geo = col._frame_geometry(135, 240, horizon, meta["cameraHeightM"], col.focal_px(240, 118.0), 118.0, 0.6, region,
-                              CONFIG["roles"]["boundaryMarginPx"], meta.get("projection") or "rectilinear")
-    items = [i for i in col.detect_items(grid, ids, geo, _cfg()) if i.class_name == "person"]
-    assert len([i for i in items if i.area_frac > 0.0004]) == 3

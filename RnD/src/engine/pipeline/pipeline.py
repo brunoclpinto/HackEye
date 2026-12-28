@@ -1,11 +1,13 @@
 """``Pipeline``: ``setup``, the registered stages frame by frame, ``finish``; the timings are explicit ``stats``."""
 
+# ruff: noqa: E501
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
 
 from engine.pipeline import keyframe
+from engine.pipeline.live import CausalRunner, setup_mode
 from engine.pipeline.stages import STAGES, Stage, finish, setup
 from engine.pipeline.state import FrameState
 
@@ -42,8 +44,65 @@ class Pipeline:
         progress: Any = None,
         sensors: Any = None,
         lidar: Any = None,
+        sensor_cutoff_t: Any = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Per-frame hazards and the speech/tone event list (see ``run_collision`` for the arguments)."""
+        """Per-frame hazards and the speech/tone event list (see ``run_collision`` for the arguments). ``ego.setup`` "causal" (v26.6.0)
+        runs ``CausalRunner``; "whole" (and a config without the key) the whole-run setup."""
+        if setup_mode(config, motion) == "causal":
+            runner = CausalRunner(self.stages)
+            self.stats = PipelineStats()
+            res = runner.run(
+                grids,
+                times,
+                class_names,
+                config,
+                settings,
+                motion,
+                depth,
+                window,
+                sounds,
+                worldmap_config,
+                progress,
+                sensors,
+                lidar,
+                sensor_cutoff_t,
+            )
+            if runner.state is not None:
+                self.stats.world_tracks_ms = list(runner.state.wtracks.ms)
+                self.stats.map_ms = list(runner.state.map_ms)
+            return res
+        return self._run_whole(
+            grids,
+            times,
+            class_names,
+            config,
+            settings,
+            motion,
+            depth,
+            window,
+            sounds,
+            worldmap_config,
+            progress,
+            sensors,
+            lidar,
+        )
+
+    def _run_whole(
+        self,
+        grids: Any,
+        times: Any,
+        class_names: Any,
+        config: Any,
+        settings: Any,
+        motion: Any = None,
+        depth: Any = None,
+        window: Any = None,
+        sounds: Any = None,
+        worldmap_config: Any = None,
+        progress: Any = None,
+        sensors: Any = None,
+        lidar: Any = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         self.stats = PipelineStats()
         s = setup(
             grids,

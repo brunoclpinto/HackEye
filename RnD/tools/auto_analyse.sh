@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Auto-analyse new footage (user request, 2026-12-08: "for now analyze any footage that pops up").
 # For every recording the live Lab lists that has no analysis run yet: build its proxy if missing, then queue a
-# full-length run with the standard settings (the Lab adds collision c1 when the run is done). Idempotent; meant
-# for cron (every 10 min). Logs to debug/lab/auto-analyse.log.
+# full-length run with the standard settings (the Lab adds collision c1 when the run is done). Idempotent.
+# Manual only since 2026-12-27 (user rule "work with what you need only": the cron entry was removed; run it by hand when
+# every new recording is needed). Logs to debug/lab/auto-analyse.log.
 #   RnD/tools/auto_analyse.sh [--dry-run]
 set -euo pipefail
 LAB="${LAB_URL:-http://127.0.0.1:8765}"
@@ -40,7 +41,7 @@ for r in recs:
         if not dry:
             post(f"/api/recordings/{rid}/proxy")
     body = {"recording": rid, "start": 0.0, "end": float(r["duration"]), "model": model, "profile": "736p",
-            "fps": 6.0, "depth": "hkm"}
+            "depth": "hkm"}  # v26.6.0: no fps: the phone's frames when the recording has a timings sidecar, else 6 fps
     print(f"{stamp} {rid}: analysis 0-{r['duration']:.0f} s" + (" (dry run)" if dry else ""))
     if not dry:
         out = post("/api/runs", body)

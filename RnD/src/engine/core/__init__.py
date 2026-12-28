@@ -81,7 +81,6 @@ from engine.core.pose import (
     PoseLike,
 )
 from engine.core.settings import (
-    AUTO_FISHEYE_HFOV_DEG,
     DISTANCE_SOURCES,
     HORIZON_HOLD_S,
     MIN_TRACK_AGE_S,
@@ -89,7 +88,6 @@ from engine.core.settings import (
     SIDE_SIGN,
     WARMUP_S,
     CollisionSettings,
-    resolve_projection,
     resolve_settings,
 )
 from engine.core.types import (
@@ -104,7 +102,6 @@ from engine.core.types import (
 )
 
 __all__ = [
-    "AUTO_FISHEYE_HFOV_DEG",
     "DISTANCE_SOURCES",
     "FIELD_WRITERS",
     "FOUR_CONNECTIVITY",
@@ -169,7 +166,6 @@ __all__ = [
     "ray_dir",
     "resolve",
     "resolve_class_ids",
-    "resolve_projection",
     "resolve_settings",
     "resolved_mode",
     "rho_at",

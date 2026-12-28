@@ -308,18 +308,20 @@ def test_hazard_json() -> None:
 
 
 def _geo(offset: float) -> Any:
-    f = collision.focal_px(240, 118.0)
-    return collision._frame_geometry(135, 240, 0.45, 1.3, f, 118.0, 0.6, None, 0, "rectilinear", offset)
+    f = collision.focal_px(240, 65.0)
+    return collision._frame_geometry(135, 240, 0.45, 1.3, f, 65.0, 0.6, None, 0, offset)
 
 
 def test_lane_polygon() -> None:
     from engine.output.hazards import lane_polygon
 
     geo = _geo(0.0)
-    assert lane_polygon(geo, 0.6, 15.0) == [[0.3572, 1.0], [0.6428, 1.0], [0.512, 0.4963], [0.488, 0.4963]]
-    assert lane_polygon(geo, 0.9, 3.0) == [[0.2858, 1.0], [0.7142, 1.0], [0.5901, 0.6814], [0.4099, 0.6814]]
-    assert lane_polygon(geo, 0.6, 500.0) == [[0.3572, 1.0], [0.6428, 1.0], [0.5004, 0.4514], [0.4996, 0.4514]]
-    assert lane_polygon(_geo(0.25), 0.6, 15.0) == [[0.2977, 1.0], [0.5833, 1.0], [0.507, 0.4963], [0.483, 0.4963]]
+    # the far edge: y = horizon + H f / (d gh), half width = lane_half f / (d gw) of the 65 deg pinhole (f = 188.4 px)
+    assert lane_polygon(geo, 0.6, 15.0) == [[0.3572, 1.0], [0.6428, 1.0], [0.5314, 0.5709], [0.4686, 0.5709]]
+    # (the 0.9 m lane at 3 m lies below the 65 deg frame: 6 m)
+    assert lane_polygon(geo, 0.9, 6.0) == [[0.2858, 1.0], [0.7142, 1.0], [0.6177, 0.7523], [0.3823, 0.7523]]
+    assert lane_polygon(geo, 0.6, 500.0) == [[0.3572, 1.0], [0.6428, 1.0], [0.5009, 0.4536], [0.4991, 0.4536]]
+    assert lane_polygon(_geo(0.25), 0.6, 15.0) == [[0.2977, 1.0], [0.5833, 1.0], [0.5183, 0.5709], [0.4555, 0.5709]]
 
 
 def test_region_rows() -> None:

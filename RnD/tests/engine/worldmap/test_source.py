@@ -124,6 +124,7 @@ def _tracks(items: list[Any], runs: dict[int, int] | None = None) -> dict[int, A
         box = collision.Box(0.4, 0.5, 0.5, 0.6)
         tr = collision._Track(it.track_id, it.group, it.class_name, box, 0.0, 0.0, it.distance_m, 0.0)
         tr.present_run = (runs or {}).get(it.track_id, 5)
+        tr.present_t0 = 10.0 - 0.35 * (tr.present_run - 1)  # the source stage runs at t = 10 s
         out[it.track_id] = tr
     return out
 

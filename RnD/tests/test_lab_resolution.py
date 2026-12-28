@@ -3,9 +3,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lab import analysis, recordings, server
+from tests.phone_lens import PHONE_HFOV_DEG
 
-REC_4K = {"id": "r4k", "duration": 100.0, "width": 3840, "height": 2160, "fps": 24.0, "chapters": [], "name": "r4k"}
-REC_SMALL = {"id": "rsm", "duration": 100.0, "width": 960, "height": 540, "fps": 24.0, "chapters": [], "name": "rsm"}
+REC_4K = {"id": "r4k", "duration": 100.0, "width": 3840, "height": 2160, "fps": 24.0, "chapters": [], "name": "r4k", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}}
+REC_SMALL = {"id": "rsm", "duration": 100.0, "width": 960, "height": 540, "fps": 24.0, "chapters": [], "name": "rsm", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}}
 
 
 @pytest.fixture(autouse=True)

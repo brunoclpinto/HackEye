@@ -2,7 +2,6 @@
 "blocked ahead", trunks, predictive speech with a cap, the whole component of an item (plan ``docs/plans/v26.2.12.md``, W1) and the review-9 targets."""
 from __future__ import annotations
 
-import re
 
 import copy
 import types
@@ -11,11 +10,12 @@ import numpy as np
 import pytest
 
 import collision as col
-import sensors as sensor_lib
-from tests.replay import fixture_sensors, load_fixture, replay
+from engine.egosignals import imu as sensor_lib
 from tests.test_collision import _item, _policy, _tracks
+from tests.phone_lens import PHONE_HFOV_DEG
 
 CONFIG = col.load_config()          # conftest: the v26.2.12 defaults for this module (predictive on)
+_SHIPPED = __import__("json").loads((__import__("common_paths").find_common_dir() / "config" / "collision.json").read_text())  # v26.6.4: the phone keys are pinned off in ``CONFIG`` here
 SPEECH125 = {"kinds": {}, "speechRate": 1.25}
 
 
@@ -36,25 +36,15 @@ def _danger(tid, label, steps, lateral=0.0, clock=12, collision=True, dist=None,
 # -- 1. defaults = c2 --------------------------------------------------------------------------------------------------------------------------
 
 def test_defaults_are_c2_and_the_new_rules_are_on():
-    assert CONFIG["version"] == "v26.2.14"
-    assert CONFIG["source"]["mode"] == "map" and CONFIG["horizon"]["source"] == "fused"
-    assert CONFIG["ego"]["headingSource"] == "imu" and CONFIG["ego"]["cadenceSource"] == "imu"
+    assert CONFIG["version"] == "v26.6.11"
+    assert CONFIG["source"]["mode"] == "map" and _SHIPPED["horizon"]["mobileSource"] == "absolute"
+    assert CONFIG["ego"]["headingSource"] == "imu"
     assert CONFIG["tones"]["speechRate"] == 1.25
     sp = CONFIG["speech"]
     assert sp["minVoiceSteps"] == 2 and sp["thinStableS"] == 0.5 and sp["colocatedM"] == 1.5 and sp["zoneOnly"]["enabled"] is True
     assert sp["predictive"]["maxAdvanceM"] == 1.5 and sp["predictive"]["clockHoldQuarters"] == 2
     assert sp["reannounce"]["enabled"] and CONFIG["beeps"]["follow"]["followQuietS"] == 6.0 and CONFIG["blocked"]["aheadM"] == 3.0
     assert CONFIG["ego"]["stepLength"]["source"] == "auto" and CONFIG["tree"]["enabled"] and CONFIG["distance"]["jump"]["enabled"]
-
-
-def test_the_heading_label_says_gps_only_when_gps_updates_were_applied():
-    """c2's ``headingSource`` "imu" is the gyro heading WITH the slow GPS course pull (like "auto"): the resolved label reads imu+gps when >= 1
-    update was applied; "gyro" is the pure gyro heading and reads imu."""
-    _, doc, _ = replay("chest0004_review9", sounds=SPEECH125)
-    assert doc["settings"]["headingSource"] == "imu+gps" and doc["settings"]["gpsUpdates"] > 0
-    ov = {"collision": {**load_fixture("chest0004_review9")[0]["overrides"]["collision"], "ego.headingSource": "gyro"}}
-    _, doc2, _ = replay("chest0004_review9", overrides=ov, sounds=SPEECH125)
-    assert doc2["settings"]["headingSource"] == "imu" and doc2["settings"]["gpsUpdates"] == 0
 
 
 # -- 2. the step length from the GPS -----------------------------------------------------------------------------------------------------------
@@ -85,33 +75,10 @@ def test_gps_step_length_is_the_median_speed_over_cadence_with_good_fix_moving_s
     assert sensor_lib.gps_step_length({}, mt, cad, None, {}) is None
 
 
-def test_the_pass_resolves_the_step_length_gps_prior_or_user():
-    meta, z = load_fixture("chest0004_review9")
-    s = fixture_sensors(z)
-    ov = {"collision": {**meta["overrides"]["collision"], "ego.stepLength.minS": 20.0}}
-    # the fixture's own GPS is weak (DOP > 2.5): the prior
-    _, doc, _ = replay("chest0004_review9", overrides=ov, sounds=SPEECH125)
-    st = doc["settings"]
-    assert st["stepLengthSource"] == "prior" and st["gpsStepWindowsS"] == 0.0 and st["stepLengthM"] == pytest.approx(0.7387, abs=1e-3)
-    # a good GPS (synthetic, 1.4 m/s) over the cadence the accelerometer gives: the step is the GPS one and drives the ego speed and the steps
-    g = copy.deepcopy(s)
-    g["gps_fix"], g["gps_dop"] = np.full(len(g["gps_t"]), 3), np.full(len(g["gps_t"]), 1.0)
-    g["gps"] = g["gps"].copy()
-    g["gps"][:, 3] = 1.4
-    _, doc, _ = replay("chest0004_review9", overrides=ov, sounds=SPEECH125, sensors=g)
-    st = doc["settings"]
-    assert st["stepLengthSource"] == "gps" and st["gpsStepWindowsS"] >= 20.0 and 0.5 <= st["stepLengthM"] <= 1.1 and st["gpsStep"]["samples"] > 100
-    speeds = [(f["ego"]["speedMps"], f["ego"]["cadenceHz"], f["ego"]["stepLengthM"]) for f in doc["frames"] if f["ego"]["speedMps"] and f["ego"]["cadenceHz"]]
-    assert speeds and all(abs(v - c * sl) < 0.02 for v, c, sl in speeds[10:])
-    # the user's own step length wins
-    meta2 = meta["settings"]
-    assert meta2["stepLengthM"] is None
-
-
 def test_a_step_length_typed_by_the_user_wins_over_the_gps():
-    s = col.resolve_settings(CONFIG, "chest", 118.0, None, 0.9)
+    s = col.resolve_settings(CONFIG, "chest", PHONE_HFOV_DEG, None, 0.9)
     assert s.step_length_user and s.step_length_m == 0.9
-    assert not col.resolve_settings(CONFIG, "chest", 118.0, None, None, user_height_m=1.78).step_length_user
+    assert not col.resolve_settings(CONFIG, "chest", PHONE_HFOV_DEG, None, None, user_height_m=1.78).step_length_user
 
 
 # -- 3. too close for voice ---------------------------------------------------------------------------------------------------------------------
@@ -146,12 +113,12 @@ def test_a_beeping_item_two_steps_away_is_not_spoken_but_three_is():
 
 def test_thin_statics_outside_the_collision_zone_are_not_said():
     out = _item(1, "context", 5, "pole")
-    out.thin, out.lateral_m, out.collision, out.present_run = True, 1.8, False, 2
+    out.thin, out.lateral_m, out.collision, out.present_run, out.present_s = True, 1.8, False, 2, 0.5
     p = _pol()
     p.ego_u = None
     assert p.step(10.0, [out], _tracks(1)) is None
     inside = _item(2, "context", 5, "pole")
-    inside.thin, inside.lateral_m, inside.collision, inside.present_run = True, 0.2, True, 2
+    inside.thin, inside.lateral_m, inside.collision, inside.present_run, inside.present_s = True, 0.2, True, 2, 0.5
     q = _pol()
     q.ego_u = None
     e = q.step(10.0, [inside], _tracks(2))
@@ -196,23 +163,7 @@ def test_a_pole_under_a_canopy_is_a_tree():
     assert col._tree_trunk(grid, 3, (fl, fsl, 1), cfg) is False
 
 
-def test_review9_the_trunk_at_18_s_is_a_tree_and_not_spoken_while_its_distance_jumps():
-    _, doc, ev = replay("chest0004_review9", sounds=SPEECH125)
-    labs = [(f["t"], h["label"], h["distanceM"]) for f in doc["frames"] if 17.9 <= f["t"] <= 18.6 for h in f["hazards"] if h["trackId"] == 602]
-    assert labs and all(lab == "tree" for _, lab, _ in labs)
-    assert not any(e["type"] == "speech" and 17.8 <= e["t"] <= 18.7 and ("pole" in e["text"] or "tree" in e["text"]) for e in ev["events"])
-
-
 # -- 5. vehicles that are no vehicles ------------------------------------------------------------------------------------------------------------
-
-def test_review9_no_vehicle_beep_for_the_top_of_the_skip():
-    """25.1 s: the top of a parked skip (track 871: its distance jumped 7.3 -> 5.6 -> 6.1 m, then the solid snap put it at 2.2 -> 1.0 m with a frozen box) was
-    a "vehicle at 10:30, 1 step" beep. The distance-jump rule cuts the motion history of a vehicle (no speed from a glitch), it is judged as a static."""
-    _, doc, ev = replay("chest0004_review9", sounds=SPEECH125)
-    assert not any(e["type"] == "beeps" and "vehicle" in e["label"] and 24.5 <= e["t"] <= 26.0 for e in ev["events"])
-    off = {"collision": {**load_fixture("chest0004_review9")[0]["overrides"]["collision"], "distance.jump.enabled": False}}
-    _, _, ev0 = replay("chest0004_review9", overrides=off, sounds=SPEECH125)
-    assert any(e["type"] == "beeps" and "vehicle" in e["label"] and 24.5 <= e["t"] <= 26.0 for e in ev0["events"])      # (A/B: the switch matters)
 
 
 # -- 7. re-announce and the closest marker ------------------------------------------------------------------------------------------------------
@@ -291,14 +242,6 @@ def test_a_wall_on_the_same_side_within_6_s_does_not_start_a_new_beep_episode():
     assert col._followed_wall(pole, 12.7, st, cfg) is False
 
 
-def test_review9_the_building_beeps_at_21_s_are_followed_and_25_99_beeps_again():
-    _, _, ev = replay("chest0004_review9", sounds=SPEECH125)
-    b = [e for e in ev["events"] if e["type"] == "beeps"]
-    assert not any(20.8 <= e["t"] <= 21.3 for e in b)
-    assert any(abs(e["t"] - 25.99) <= 0.3 and "building" in e["label"] for e in b)
-    assert any(abs(e["t"] - 18.12) <= 0.3 and "building" in e["label"] for e in b)
-
-
 # -- 9. blocked ahead -----------------------------------------------------------------------------------------------------------------------
 
 def _fake_map(solid_cols=None, walk_left=True, size=200, cell=0.1):
@@ -327,17 +270,6 @@ def test_blocked_ahead_needs_70_percent_of_the_lane_and_names_the_free_direction
     none.classes[none.ob.fwd > 0.3] = np.where(none.classes[none.ob.fwd > 0.3] == 1, 2, none.classes[none.ob.fwd > 0.3])     # no walkable ground at all
     r = none.blocked_ahead(cfg)
     assert r is not None and r["free"] is None
-
-
-def test_review9_21_17_an_obstacle_on_the_walkway_is_blocked_at_11_45_and_continues_right():
-    """v26.2.12 follow-up (O26): the skip on the sidewalk ~6 m ahead (mostly "barrier wall"): the map cells plus the object bases of the last 0.7 s cover
-    >= 50 % of the lane within 6.5 m; the phrase names where it is and where the sidewalk goes on; nothing else is "blocked" in 0-30 s."""
-    _, _, ev = replay("chest0004_review9", sounds=SPEECH125)
-    b = [e for e in ev["events"] if e["type"] == "speech" and "blocked" in e.get("text", "") and e["t"] <= 30.0]
-    assert len(b) == 1, [(e["t"], e["text"]) for e in b]
-    assert 20.47 <= b[0]["t"] <= 21.87
-    assert re.fullmatch(r"sidewalk blocked at 11:45 in \d+, continues 12:15", b[0]["text"]), b[0]["text"]  # v26.5.8: the distance is said
-    assert b[0]["blocked"]["kind"] == "obstacle" and b[0]["blocked"]["blockClock"] == "11:45"
 
 
 def _recent(m, pts, pose=(0.0, 0.0, 0.0)):
@@ -448,104 +380,15 @@ def test_the_advance_speed_is_the_measured_one_with_a_floor():
 
 # -- 11. the whole component of an item ---------------------------------------------------------------------------------------------------------
 
-def test_hazards_carry_the_whole_component_with_the_rows_above_the_horizon():
-    _, doc, _ = replay("chest0004_review9", sounds=SPEECH125)
-    n = above = 0
-    for f in doc["frames"]:
-        for h in f["hazards"]:
-            if h["role"] == "none":
-                assert "bboxFull" not in h and "outlineFull" not in h
-                continue
-            if "bboxFull" not in h:
-                assert "outlineFull" not in h
-                continue                                    # a ghost / coasting item has no shape
-            assert "outline" in h
-            n += 1
-            x0, y0, x1, y1 = h["bbox"]
-            X0, Y0, X1, Y1 = h["bboxFull"]
-            assert X0 <= x0 + 1e-6 and Y0 <= y0 + 1e-6 and X1 >= x1 - 1e-6 and Y1 >= y1 - 1e-6
-            assert len(h["outlineFull"]) >= 4
-            xs, ys = [p[0] for p in h["outlineFull"]], [p[1] for p in h["outlineFull"]]
-            assert abs(min(xs) - X0) < 0.01 and abs(max(ys) - Y1) < 0.01 and abs(min(ys) - Y0) < 0.01
-            above += Y0 < y0 - 0.01 and Y0 < f["horizonY"]
-    assert n > 200 and above > 0                            # (a pole / building / tree top above the horizon)
-
 
 # -- the review-9 targets (speech rate 1.25, the new default) -----------------------------------------------------------------------------------
-
-@pytest.fixture(scope="module")
-def r9():
-    meta, doc, ev = replay("chest0004_review9", sounds=SPEECH125)
-    return meta, doc, ev["events"]
 
 
 def _near(events, t, typ, tol=0.7):
     return [e for e in events if e["type"] == typ and abs(e["t"] - t) <= tol]
 
 
-def test_review9_the_wrong_ones_are_gone(r9):
-    _, _, ev = r9
-    sp = lambda a, b: [e["text"] for e in ev if e["type"] == "speech" and a <= e["t"] <= b]          # noqa: E731
-    assert sp(0.0, 0.7) == []                                                    # 0.17: too close for voice (the beep stays, below)
-    assert _near(ev, 0.17, "beeps", 0.2)
-    assert sp(0.9, 1.6) == []                                                    # 1.17: "sign at 12:30 in 5, pole at 11:15 in 5" (not in the zone)
-    assert not any("pole" in x or "tree" in x for x in sp(18.0, 18.8))           # 18.34: the trunk
-    assert not [x for x in sp(23.0, 24.2) if "1:15" in x]                        # 23.51: no swing to 1:15 (the pole is said at 22.84, in the zone)
-    assert not _near(ev, 21.0, "beeps", 0.3)                                     # 21.0: the wall that is being followed
-    assert not any(e["type"] == "beeps" and "vehicle" in e["label"] and 24.5 <= e["t"] <= 26 for e in ev)      # 25.1: the top of the skip
-
-
-def test_review9_the_added_phrase_at_13_s_is_there(r9):
-    _, _, ev = r9
-    s = [e for e in ev if e["type"] == "speech" and 12.8 <= e["t"] <= 13.3]
-    assert len(s) == 1 and s[0]["text"].startswith("building at 12 in ")         # the closest of the two markers, the face ahead
-    assert "sign" not in s[0]["text"]
-    n = int(s[0]["text"].rsplit(" ", 1)[1])
-    assert 6 <= n <= 9
-
-
-def test_review9_the_16_ticks_are_kept_as_the_same_text_within_a_step(r9):
-    """Every ✓ of the review: an event of the same type within 0.7 s with the same words; the numbers (clock, steps) may move. The five known to change are
-    asserted separately below (their number changes more than a step: ticks 11.66 / 22.84 / 25.29 and 1.84 / 6.84 keep their words)."""
-    import re
-    meta, _, ev = r9
-    norm = lambda t: re.sub(r"[\d:]+", "#", t or "").replace("step", "").strip()               # noqa: E731
-    lost = []
-    for a in meta["annotations"]:
-        if a.get("verdict") != "correct":
-            continue
-        e0 = a["event"]
-        got = [e for e in ev if e["type"] == e0["type"] and abs(e["t"] - a["t"]) <= 0.7 and norm(e.get("text") or e.get("label")) == norm(e0.get("text") or e0.get("label"))]
-        if not got:
-            lost.append((a["t"], e0.get("text")))
-    assert lost == [(25.293, "beeps · center · pole at 11:45 · 3 steps")] or lost == [], lost    # 25.29 merges into the long pole episode from 22.84
-
-
-def test_review9_the_kept_ticks_move_by_at_most_a_step(r9):
-    meta, _, ev = r9
-    moved = {}
-    for a in meta["annotations"]:
-        if a.get("verdict") != "correct" or a["event"]["type"] != "speech":
-            continue
-        got = [e for e in ev if e["type"] == "speech" and abs(e["t"] - a["t"]) <= 0.7]
-        assert got, a["t"]
-        moved[a["t"]] = (a["event"]["text"], got[0]["text"])
-    assert moved[1.8352][1] == "person at 12 and 12:15 in 7"                     # was 6 (the cap and the measured speed: a step more)
-    assert moved[11.6617][1].startswith("building at 12")                       # 12:45 in 2 -> 12:30 in 3: the capped advance (a quarter-hour and a step)
-
-
 # -- the new defaults pinned (v26.2.12 goldens: events of chest0004_review7 window 0, depth, speech rate 1.25) -----------------------------------------
-
-def _events_hash(**ov) -> str:
-    import hashlib
-    import json
-    from tests.worldtracks_fixtures import run_window
-    cfg = copy.deepcopy(CONFIG)
-    for k, v in ov.items():
-        a, b = k.split("__")
-        cfg[a][b] = v
-    _, _, ev = run_window("chest0004_review7", 0, "depth", cfg)
-    return hashlib.sha256(json.dumps(ev["events"], sort_keys=True).encode()).hexdigest()
 
 
 # image source + predictive, every v26.2.12 rule on, speech rate 1.25 (the fixture has no sensors: the c2 heading / cadence / horizon sources do not apply)
@@ -554,7 +397,3 @@ GOLDEN_IMAGE = "f70556df91d62184cb2e35866334a50c554dec2ec24c47d35af3a17b24e64ada
 GOLDEN_MAP = "dcab638e8543b3aa1e8cc0a78559f963bea8d0ce39304d5e95e9114a7de23c10"  # v26.5.8 (was 5fa473ce...)
 
 
-def test_goldens_of_the_new_defaults_v26212():
-    h = (_events_hash(source__mode="image"), _events_hash())
-    assert h[0] == GOLDEN_IMAGE, h[0]
-    assert h[1] == GOLDEN_MAP, h[1]

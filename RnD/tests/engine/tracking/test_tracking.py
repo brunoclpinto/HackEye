@@ -453,7 +453,9 @@ def _coast_digest(coast_cls: Callable[[dict[str, Any]], Any]) -> tuple[list[str]
             t = 0.2 * k
             it = _coast_item(cls, dist, lat0 + vlat * t)
             coast.observe(it, t, world)
-            tracks[1] = types.SimpleNamespace(last_t=t, last_distance=dist, last_lateral=it.lateral_m, present_run=k)
+            tracks[1] = types.SimpleNamespace(
+                last_t=t, last_distance=dist, last_lateral=it.lateral_m, present_run=k, present_t0=None
+            )
         return coast, world, tracks
 
     # A: the v26.2.2 person crossing from the left (6 m ahead, 1.5 m/s)

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import importlib
 import json
-import lzma
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -25,13 +24,7 @@ if TYPE_CHECKING:
     import pytest
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
-EQ_CASE = FIXTURES / "equivalence" / "cases" / "4929_review4__w0__default.json.xz"
 N_FRAMES = 8
-
-
-def _chest_names() -> list[str]:
-    names: list[str] = json.loads((FIXTURES / "chest0004_review10.json").read_text())["classNames"]
-    return names
 
 
 def _coll_cfg() -> dict[str, Any]:
@@ -51,15 +44,6 @@ def _egos() -> tuple[np.ndarray[Any, Any], list[dict[str, Any]]]:
             ego["headingDeg"] = 120.0
         egos.append(ego)
     return times, egos
-
-
-def _hazards() -> dict[str, Any]:
-    """The first N_FRAMES frames (and the settings) of a real chest run from the equivalence fixtures."""
-    with lzma.open(EQ_CASE) as fh:
-        h: dict[str, Any] = json.loads(fh.read())["hazards"]
-    out = dict(h)
-    out["frames"] = h["frames"][:N_FRAMES]
-    return out
 
 
 EXPECTED_KIND_LEN = 256
@@ -108,6 +92,8 @@ EXPECTED_KINDS = {
     45: 1,
 }
 EXPECTED_CFG_KEYS = [
+    "alignArkitDeg",
+    "alignArkitShiftM",
     "alignDeg",
     "alignMinCells",
     "alignMinGain",
@@ -118,6 +104,7 @@ EXPECTED_CFG_KEYS = [
     "alignStepDeg",
     "alignStride",
     "alignWindow",
+    "alignWithArkit",
     "cellM",
     "classes",
     "confFullWeight",
@@ -140,7 +127,6 @@ EXPECTED_CFG_KEYS = [
     "hiddenBandM",
     "hiddenBinDeg",
     "hiddenThicknessM",
-    "lateralModel",
     "maxRangeM",
     "minForwardM",
     "objectClearBottomM",
@@ -151,6 +137,7 @@ EXPECTED_CFG_KEYS = [
     "objectWinShare",
     "occluderClasses",
     "poseAlign",
+    "poseFrom",
     "rangeWeightM",
     "snapshot",
     "surfaceHiddenFactor",
@@ -186,7 +173,7 @@ EXPECTED_POSE = [
     [2.7850397421760125, 5.383138465244745, 44.0],
     [3.198725002685438, 5.789665838538658, 47.0],
 ]
-EXPECTED_TRACKER_ATTRS = ["last_heading", "prev_t", "wm"]
+EXPECTED_TRACKER_ATTRS = ["_ar_anchor", "_ar_py0", "ar_used", "arkit", "last_heading", "prev_t", "wm"]  # v26.6.8
 EXPECTED_HOLD_S = 5.0
 EXPECTED_FRAMES = [
     (0.254, 1.0, None, None, -0.4, None),
@@ -201,10 +188,9 @@ EXPECTED_FRAMES = [
 EXPECTED_FRAME_KEYS = ["dcorr", "depthScale", "ego", "horizon", "scale", "worldTracks"]
 EXPECTED_FDS = 0.292
 EXPECTED_SETTINGS = {
-    "hfovDeg": 118.0,
+    "hfovDeg": 65.0,
     "cameraHeightM": 1.282,
     "lateralOffsetM": 0.0,
-    "projection": "fisheye",
     "distanceSource": "depth",
     "objectDistance": "depth",
     "useHorizon": True,
@@ -264,16 +250,6 @@ def test_default_config_loader_sees_facade_patch(monkeypatch: pytest.MonkeyPatch
     assert config.default_config_loader() is sentinel
 
 
-def test_class_kinds_on_chest_names() -> None:
-    config = importlib.import_module("engine.worldmap.config")
-
-    kind = config.class_kinds(config.load_config(), _chest_names())
-    assert kind.dtype == np.uint8
-    assert len(kind) == EXPECTED_KIND_LEN
-    got = {i: int(v) for i, v in enumerate(kind) if v}
-    assert got == EXPECTED_KINDS
-
-
 def test_pose_tracker_attributes() -> None:
     pose = importlib.import_module("engine.worldmap.pose")
 
@@ -291,38 +267,3 @@ def test_integrate_pose_matches_legacy() -> None:
     got = pose.integrate_pose(times, egos, _coll_cfg())
     assert got.shape == (20, 3)
     assert got.tolist() == EXPECTED_POSE
-
-
-def test_frames_from_hazards_on_real_run() -> None:
-    helpers = importlib.import_module("engine.worldmap.helpers")
-
-    frames = helpers.frames_from_hazards(_hazards())
-    assert len(frames) == N_FRAMES
-    assert sorted(frames[0].keys()) == EXPECTED_FRAME_KEYS
-    got = [
-        (f["horizon"], f["scale"], f["depthScale"], f["dcorr"], f["ego"].get("headingDeg"), f["ego"].get("speedMps"))
-        for f in frames
-    ]
-    assert got == EXPECTED_FRAMES
-
-
-def test_first_depth_scale() -> None:
-    helpers = importlib.import_module("engine.worldmap.helpers")
-
-    frames = helpers.frames_from_hazards(_hazards())
-    assert helpers.first_depth_scale(frames) == EXPECTED_FDS
-    assert helpers.first_depth_scale(None) is None
-    assert helpers.first_depth_scale([]) is None
-    synthetic: list[dict[str, Any]] = [
-        {"depthScale": None},
-        {"depthScale": 0.0},
-        {"depthScale": 0.92},
-        {"depthScale": 1.1},
-    ]
-    assert helpers.first_depth_scale(synthetic) == 0.92
-
-
-def test_settings_from_hazards() -> None:
-    helpers = importlib.import_module("engine.worldmap.helpers")
-
-    assert helpers.settings_from_hazards(_hazards()) == EXPECTED_SETTINGS

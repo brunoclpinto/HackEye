@@ -57,9 +57,9 @@ test("summaryText", () => {
   assert.equal(summaryText(null), "");
 });
 
-test("egoExtraLines: only the keys present, a GoPro frame stays empty", () => {
+test("egoExtraLines: only the keys present, a frame without them stays empty", () => {
   assert.deepEqual(egoExtraLines(null), []);
-  assert.deepEqual(egoExtraLines({ speedMps: 1, depthScaleSource: "gait" }), []);   // a GoPro frame carries depthScaleSource too
+  assert.deepEqual(egoExtraLines({ speedMps: 1, depthScaleSource: "gait" }), []);   // a frame carries depthScaleSource too
   const e = { walkYawDeg: -3.25, walkYawSource: "foe", groundVisibleFromM: 2.4, cameraHeightM: 1.317, cameraHeightSource: "lidar", depthScaleSource: "lidar" };
   assert.deepEqual(egoExtraLines(e, { shiftsS: [120.4, 480] }), [
     "walking  ψw -3.3° (foe)", "FOE shifts  120 s, 480 s", "ground visible from  2.4 m", "camera height  1.32 m (lidar)", "depth scale  lidar",

@@ -37,22 +37,14 @@ from __future__ import annotations
 import ast
 import dataclasses
 import inspect
-import json
 import textwrap
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-import numpy as np
-
-import collision
-import worldmap
-from lab import collisions
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
-FIXTURE = "chest0004_review9"
 N_FRAMES = 10
 
 # Bare Store allow-lists, by what binds the name (derivation in the module docstring).
@@ -267,35 +259,6 @@ def _shared_containers(cls: type) -> list[str]:
     ]
 
 
-def _fixture_args() -> tuple[Any, ...]:
-    """Positional args and kwargs of ``run_collision`` for the first N_FRAMES frames of the fixture window."""
-    meta = json.loads((FIXTURES / f"{FIXTURE}.json").read_text())
-    with np.load(FIXTURES / f"{FIXTURE}.npz") as z:
-        grids, times = z["w0_grids"][:N_FRAMES], z["w0_t"][:N_FRAMES]
-        motion = {"t": z["w0_mt"], "dx": z["w0_mdx"], "dy": z["w0_mdy"], "resid": z["w0_mresid"]}
-        d = meta["depth"]
-        depth = {"t": times, "depth": z["w0_depth"][:N_FRAMES], "units": d["units"], "anchor": d["anchor"]}
-        sensors = {k[len("sensors_") :]: z[k] for k in z.files if k.startswith("sensors_")}
-    config = collisions.apply_overrides(collision.load_config(), meta.get("overrides", {}), "collision")
-    s = meta["settings"]
-    settings = collision.resolve_settings(
-        config,
-        s["mount"],
-        s["hfovDeg"],
-        s["cameraHeightM"],
-        s["stepLengthM"],
-        projection=s.get("projection"),
-        distance_source=s.get("distanceSource", "ground"),
-        user_height_m=s.get("userHeightM"),
-        camera_location=s.get("cameraLocation"),
-        camera_side=s.get("cameraSide"),
-        object_distance=s.get("objectDistance"),
-        use_horizon=s.get("useHorizon"),
-    )
-    sounds = {"kinds": {}, "speechRate": meta.get("speechRate", 1.0)}
-    return (grids, times, meta["classNames"], config, settings, motion, depth, sounds, worldmap.load_config(), sensors)
-
-
 def _iter_run_state_fields() -> Iterator[str]:
     from engine.pipeline import state
 
@@ -407,21 +370,3 @@ def test_allowed_names_are_not_read_outside_their_scope() -> None:
 
 def test_lambda_parameters_stay_within_the_allow_list() -> None:
     assert _lambda_params(_function()) <= LAMBDA_PARAMS
-
-
-def test_run_collision_still_returns_hazards_and_events() -> None:
-    from engine.pipeline import run
-
-    grids, times, names, config, settings, motion, depth, sounds, wcfg, sensors = _fixture_args()
-    out = run.run_collision(
-        grids, times, names, config, settings, motion, depth=depth, sounds=sounds, worldmap_config=wcfg, sensors=sensors
-    )
-    assert isinstance(out, tuple)
-    assert len(out) == 2
-    hazards_doc, events_doc = out
-    digest = {
-        "nFrames": len(hazards_doc["frames"]),
-        "hazardCounts": [len(fr["hazards"]) for fr in hazards_doc["frames"]],
-        "nEvents": len(events_doc["events"]),
-    }
-    assert digest == DIGEST

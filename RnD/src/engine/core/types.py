@@ -65,6 +65,7 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.settled": ("tracking",),
     "Item.family": ("roles",),
     "Item.role_run": ("tracking",),
+    "Item.role_s": ("tracking",),
     "Item.closing_raw": ("tracking",),
     "Item.landmark": ("detection",),
     "Item.receding": ("motion",),
@@ -78,8 +79,10 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Item.thin": ("detection",),
     "Item.collision": ("roles", "worldmap"),  # differs: worldmap via mute_solid
     "Item.prox_run": ("tracking",),
+    "Item.prox_s": ("tracking",),
     "Item.proximity": ("roles", "worldmap"),  # differs: worldmap via mute_solid
     "Item.present_run": ("tracking",),
+    "Item.present_s": ("tracking",),
     "Item.wx": ("memory",),
     "Item.wy": ("memory",),
     "Item.mem_id": ("memory", "speech"),  # differs: speech via _register
@@ -150,8 +153,10 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Track.thin_done": ("speech",),
     "Track.contact_s": ("tracking",),
     "Track.present_run": ("tracking",),
+    "Track.present_t0": ("tracking",),
     "Track.role": ("tracking",),
     "Track.role_run": ("tracking",),
+    "Track.role_t0": ("tracking",),
     "Track.mem_id": ("memory", "speech"),  # differs: speech via _register
     "Track.linked_t": ("memory",),
     "Track.under_last": ("tracking",),  # audit: pipeline (stages 13 feature frames and 18 tracking.unseen)
@@ -163,9 +168,12 @@ FIELD_WRITERS: dict[str, tuple[str, ...]] = {
     "Track.along_s": ("motion",),
     "Track.along_t": ("motion",),
     "Track.feature_frames": ("roles",),
+    "Track.feature_s": ("roles",),
+    "Track.feature_last_t": ("roles",),
     "Track.approach_done": ("speech",),
     "Track.mstate": ("motion",),
     "Track.prox_run": ("tracking",),
+    "Track.prox_t0": ("tracking",),
     "Track.context_seen": ("tracking",),
     "Track.ghost_src": ("worldmap",),
     "Track.ghost_t0": ("worldmap",),
@@ -221,6 +229,7 @@ class Item:
     settled: bool = False  # track old enough to speak or beep
     family: str = ""  # label family used as context-memory key ("" = use label)
     role_run: int = 0  # consecutive frames the track has held ``role`` (incl. this one)
+    role_s: float = -1.0  # v26.6.11: seconds the track has held ``role`` (0 on the first frame; ``roles.confirmS``)
     closing_raw: float | None = None  # closing speed in uncalibrated model metres (k = 1)
     landmark: bool = False  # a crosswalk: announced once as a location marker
     receding: bool = False  # a mover measured to walk away from us
@@ -238,10 +247,12 @@ class Item:
     thin: bool = False  # pole, light, sign: easy to miss, warned about when noticed
     # a danger on a collision course: the only thing that beeps (parking beeps)
     collision: bool = False
-    prox_run: int = 0  # consecutive frames the track has been a proximity item (confirmFrames)
+    prox_run: int = 0  # consecutive frames the track has been a proximity item
+    prox_s: float = -1.0  # v26.6.11: ... in seconds (``roles.confirmS``); -1 = not a proximity item
     # a person / animal measured approaching, close and not on a collision course: soft sound (v26.1.13 follow-up)
     proximity: bool = False
     present_run: int = 0  # consecutive analysed frames the track has been seen
+    present_s: float = -1.0  # v26.6.11: ... in seconds (0 on the first frame, -1 = not tracked)
     wx: float = 0.0  # dead-reckoned world position (m), see _WorldMemory
     wy: float = 0.0
     mem_id: int | None = None  # the remembered object this item is, if any
@@ -372,9 +383,11 @@ class Track:
     thin_done: bool = False
     contact_s: float | None = None  # smoothed contact row: the distance (and so the steps) is read from it
     present_run: int = 0  # consecutive analysed frames this track was matched
+    present_t0: float | None = None  # v26.6.11: when the present run started (``present_s`` = now - this)
     # confirmation: consecutive analysed frames holding the same role (v26.1.5)
     role: str = "none"
     role_run: int = 0
+    role_t0: float | None = None  # v26.6.11: when the track started holding ``role`` (``role_s`` = now - this)
     mem_id: int | None = None  # world-memory object this track was matched to (v26.1.7)
     linked_t: float = 0.0  # when it was matched to it
     under_last: float | None = None  # last time a curb/crosswalk track had its contact under our feet
@@ -389,12 +402,15 @@ class Track:
     along_t: float = 0.0
     # frames it held role "feature" in the lane, not along the path: a real crossing (v26.1.11)
     feature_frames: int = 0
+    feature_s: float = 0.0  # v26.6.11: ... in seconds (the sum of the gaps between those frames)
+    feature_last_t: float | None = None
     # announced as "approaching" (v26.1.12): the one re-announcement after an earlier phrase
     approach_done: bool = False
     # motion state with hysteresis: "still" | "approach" | "recede" | "side" | None (v26.1.12)
     mstate: str | None = None
     # consecutive analysed frames the item was a proximity item (v26.1.13 follow-up)
     prox_run: int = 0
+    prox_t0: float | None = None  # v26.6.11: when the proximity run started
     context_seen: bool = False  # the track has been a context item (v26.1.16)
     # a static danger that may be followed on in the map once the image loses it (v26.2.1)
     ghost_src: Item | None = None

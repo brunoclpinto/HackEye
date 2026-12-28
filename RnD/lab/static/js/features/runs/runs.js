@@ -21,7 +21,7 @@ async function windowChanged() {
   if (windowKey(S.run) === want) return;
   const q = S.run.request;
   const match = S.runs.find((r) => r.status === "done" && windowKey(r) === want
-    && r.request.start === q.start && r.request.end === q.end && r.request.fps === q.fps && r.request.profile === $("#profileSel").value
+    && r.request.start === q.start && r.request.end === q.end && r.request.fps === q.fps && !r.request.frameTimes === !q.frameTimes && r.request.profile === $("#profileSel").value
     && r.request.model === q.model && runDepth(r) === runDepth(S.run));
   if (match) loadRun(match.id, { t: video.currentTime });
 }
@@ -46,9 +46,17 @@ export function runOrientation(r) {
   return side ? `${o} · ${side}` : o;
 }
 
+/** v26.6.0: which frame schedule a run used: "phone frames" (timings sidecar), "frame list" (explicit times) or "3 fps". */
+export function runSchedule(r) {
+  const q = r?.request ?? {};
+  if (q.frameTimesFrom) return `phone frames (${q.fps} fps)`;
+  if (q.frameTimes) return `frame list (${q.fps} fps)`;
+  return `${q.fps} fps`;
+}
+
 export function runLabel(r) {
   const q = r.request;
-  return `${fmtTime(q.start)} – ${fmtTime(q.end)} · ${runOrientation(r)} · ${q.fps} fps${r.inputSpec ? ` · ${r.inputSpec.w}×${r.inputSpec.h}` : ""}${runDepth(r) ? ` · ${runDepth(r)}` : ""}`;
+  return `${fmtTime(q.start)} – ${fmtTime(q.end)} · ${runOrientation(r)} · ${runSchedule(r)}${r.inputSpec ? ` · ${r.inputSpec.w}×${r.inputSpec.h}` : ""}${runDepth(r) ? ` · ${runDepth(r)}` : ""}`;
 }
 
 // Resolution select: "576p · 1024×576" from the selected recording; options it can't do (would upscale) are disabled.
@@ -153,9 +161,10 @@ async function startAnalysis() {
   if (Number.isNaN(end)) end = dur;
   start = clamp(start, 0, dur); end = Math.min(end, dur);
   if (!(end > start)) { toast("Range end must be after range start (and within the recording)."); return; }
-  const fps = Number($("#fpsInput").value) || 6;
-  const body = { recording: S.rec.id, start, end, model: $("#modelSel").value, profile: $("#profileSel").value || "default", fps,
+  const fps = Number($("#fpsInput").value);  // v26.6.0: empty = auto (the phone's frames when the recording has them, else 3 fps)
+  const body = { recording: S.rec.id, start, end, model: $("#modelSel").value, profile: $("#profileSel").value || "default",
     orientation: $("#orientSel").value, side: $("#sideSel").value };
+  if (fps > 0) body.fps = fps;
   if ($("#depthSel").value && $("#depthSel").value !== "none") body.depth = $("#depthSel").value;
   body.device = $("#deviceSel").value;
   await submitAnalysis(body, false);

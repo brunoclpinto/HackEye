@@ -67,9 +67,8 @@ test("itemsNear: items within 0.3 m of the cell (map, solid-corrected raw and im
   assert.deepEqual(itemsNear({}, 5, 1), []);
 });
 
-test("footprintOf: segment across the item's width (rectilinear, fisheye, no lens)", () => {
-  close(footprintOf({ lateralM: 0, distanceM: 5, bbox: [0.4, 0.2, 0.6, 0.8] }, 400, { hfovDeg: 90, projection: "rectilinear" }), { x1: 181, y1: 301, x2: 221, y2: 301, x: 201, y: 301 });
-  close(footprintOf({ lateralM: 1, distanceM: 5, bbox: [0.4, 0.2, 0.6, 0.8] }, 400, { hfovDeg: 90, projection: "fisheye" }), { x1: 205.16155596754638, y1: 301, x2: 236.83844403245362, y2: 301, x: 221, y: 301 });
+test("footprintOf: segment across the item's width (rectilinear, no lens)", () => {
+  close(footprintOf({ lateralM: 0, distanceM: 5, bbox: [0.4, 0.2, 0.6, 0.8] }, 400, { hfovDeg: 90 }), { x1: 181, y1: 301, x2: 221, y2: 301, x: 201, y: 301 });
   close(footprintOf({ lateralM: 1, distanceM: 5, bbox: [0.1, 0.2, 0.9, 0.8] }, 400, { hfovDeg: 120 }), { x1: 101, y1: 301, x2: 341, y2: 301, x: 221, y: 301 });
   close(footprintOf({ lateralM: 0, distanceM: 30, bbox: [0, 0, 1, 1] }, 400, { hfovDeg: 120 }), { x1: 81, y1: -199, x2: 321, y2: -199, x: 201, y: -199 });
   close(footprintOf({ lateralM: 0, distanceM: 5, bbox: [0.4, 0.2, 0.6, 0.8] }, 400, null), { x1: 201, y1: 301, x2: 201, y2: 301, x: 201, y: 301 });

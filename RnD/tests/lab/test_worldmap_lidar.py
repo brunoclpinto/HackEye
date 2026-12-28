@@ -24,7 +24,7 @@ DOC = {"request": {"recording": "rec1"}}
 
 def test_no_lidar_settings_or_no_provider_leave_the_pass_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     _setup(monkeypatch, np.full((2, 2), 1.0, np.float32))
-    assert stage.mobile_depth_fn(DOC, {"settings": {}}, [0.0], (2, 2)) is None  # a GoPro run
+    assert stage.mobile_depth_fn(DOC, {"settings": {}}, [0.0], (2, 2)) is None  # a run without LiDAR
     assert stage.mobile_depth_fn(DOC, {"settings": {"depthMobile": {"objectFactor": 0.75}}}, [0.0], (2, 2)) is None
     _setup(monkeypatch, None)
     assert stage.mobile_depth_fn(DOC, {"settings": {"depthMobile": {"lidar": {"nearM": 5.0}}}}, [0.0], (2, 2)) is None

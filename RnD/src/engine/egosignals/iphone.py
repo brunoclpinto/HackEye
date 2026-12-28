@@ -2,7 +2,7 @@
 Lab's sensors dict (v26.5.0 W1).
 
 ``read_telemetry(path)`` parses the file (tolerant of a missing ``end``, unknown line types and a truncated last line)
-and ``extract(path)`` returns the same keys as ``gpmf.extract`` so ``imu`` / ``series`` / ``cadence`` work unchanged:
+and ``extract(path)`` returns the keys the engine reads (``imu`` / ``series`` / ``cadence``):
 ``gyro`` ``gyro_t`` ``accl`` ``accl_t`` ``gps`` (lat, lon, alt, speed2D, speed3D) ``gps_t`` ``gps_fix`` ``gps_dop``
 ``gps_utc`` ``shut`` ``shut_t`` ``isog`` ``isog_t``, all times in VIDEO seconds (``t_host - video.firstFrameHostT``),
 plus the extras ``source`` ("iphone"), ``imu`` ({"host": True, "camera": "host"}: host IMU always, and the phone is its
@@ -15,7 +15,7 @@ lines exist: ``arpose_t`` (video s), ``arpose`` ((N, 4, 4) camera-to-world, row-
 (int8, index into ``ARPOSE_TRACKING``, -1 unknown), and ``planes`` (list of the plane lines with ``t`` in video
 seconds). Nothing in the Lab's passes reads them yet (the app does not use the pose either).
 
-Units: accel m/s2 in the GPMF reaction convention (at rest it reads +g on the "up" channel; CoreMotion's
+Units: accel m/s2 in the reaction convention (at rest it reads +g on the "up" channel; CoreMotion's
 ``acc + grav`` is the opposite sign, so accel = -(acc + grav) * 9.80665); gyro rad/s.
 
 Axis mapping (derived 2026-12-05). ``default_imu_cfg()`` reads the IMU channels as c0 = up, c1 = right, c2 = back
@@ -63,7 +63,7 @@ AXIS_MAP: dict[str, tuple[tuple[int, float], tuple[int, float], tuple[int, float
 
 
 def map_axes(v: Arr, orientation: str | None) -> Arr:
-    """(N, 3) CoreMotion device-frame vectors -> the GoPro channel order (up, right, back) for ``orientation``
+    """(N, 3) CoreMotion device-frame vectors -> the canonical channel order (up, right, back) for ``orientation``
     (unknown / missing: portrait, the CoreMotion frame's own orientation)."""
     m = AXIS_MAP.get(orientation or "portrait", AXIS_MAP["portrait"])
     v = np.asarray(v, dtype=float).reshape(-1, 3)

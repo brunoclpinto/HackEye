@@ -47,7 +47,7 @@ def iou(a: Box, b: Box) -> float:
 
 def focal_px(grid_w: float, hfov_deg: float, lens: Lens | None = None) -> float:
     """Focal length in grid pixels: (W / 2) / tan(hfov / 2); a calibrated pinhole ``lens`` (v26.5.1): its ``fx``."""
-    if lens is not None and lens.model == "pinhole":
+    if lens is not None:
         return lens.fx
     return (grid_w / 2.0) / math.tan(math.radians(hfov_deg) / 2.0)
 

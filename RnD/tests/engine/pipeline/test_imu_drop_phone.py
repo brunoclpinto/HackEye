@@ -1,5 +1,6 @@
-"""v26.5.15: a phone recording WITHOUT IMU arrays (a real one, or ``ego.simulate.drop`` ["imu"]) stays on the phone path:
-``s.mobile`` true, the image horizon (no gravity horizon), no walking frame, no crash. Full-sensor phone runs are unchanged."""
+"""v26.5.15 (v26.6.4: the IMU-less phone is refused, ``NoImuError``): ``ego.simulate.drop`` ["gps"] keeps the IMU
+path; full-sensor
+phone runs are unchanged."""
 
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ def _run(drop: list[str], walking_frame: str = "auto") -> dict[str, Any]:
     args, kw = _tp._call(worldmap.load_config())
     config = args[3]
     config["ego"]["walkingFrame"] = walking_frame
-    phone = dataclasses.replace(args[4], hfov_deg=69.0, projection="rectilinear", camera_height_mobile_m=None)
+    phone = dataclasses.replace(args[4], hfov_deg=69.0, camera_height_mobile_m=None)
     args = (*args[:4], phone, *args[5:])
     kw["sensors"] = mask_sensors(_tw._mobile(kw["sensors"]), drop)
     doc, _ev = _tw.Pipeline().run(*args, **kw)
@@ -31,16 +32,18 @@ def _run(drop: list[str], walking_frame: str = "auto") -> dict[str, Any]:
     return out
 
 
-def test_a_phone_without_imu_stays_a_phone_on_the_image_horizon() -> None:
-    doc = _run(["imu"])
-    st = doc["settings"]
-    assert "horizonSource" not in st  # written only with the IMU series
-    assert "walkingFrame" not in st  # the walking frame needs the IMU: camera frame
-    fr = doc["frames"][-1]["ego"]
-    assert "groundVisibleFromM" in fr  # a mobile rig always writes it (None without a pitch)
-    assert fr["groundVisibleFromM"] is None
-    assert "pitchDeg" not in fr
-    assert "walkYawDeg" not in fr
+def test_a_phone_without_imu_is_refused() -> None:
+    """v26.6.4: the flow-only pass is gone; sensors without gyro / accelerometer arrays raise ``NoImuError``."""
+    import pytest
+
+    from engine.egosignals import NoImuError
+
+    args, kw = _tp._call(worldmap.load_config())
+    kw["sensors"] = {
+        k: v for k, v in _tw._mobile(kw["sensors"]).items() if k not in ("gyro", "gyro_t", "accl", "accl_t")
+    }
+    with pytest.raises(NoImuError):
+        _tw.Pipeline().run(*args, **kw)
 
 
 def test_a_phone_without_gps_runs_with_the_imu() -> None:

@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from engine.core.clock import clock_from_bearing, clock_quarter, clock_text, pan_from_bearing
+from engine.core.config import mode_on
 from engine.core.geom import steps_to
 
 if TYPE_CHECKING:
@@ -15,13 +16,6 @@ if TYPE_CHECKING:
     from engine.core.types import Item, Track
 
 __all__ = ["NearHold", "mode_on"]
-
-
-def mode_on(value: Any, mobile: bool) -> bool:
-    """A config switch: ``True`` / ``False``, or ``"mobile"`` / ``"auto"`` = on for a mobile rig only."""
-    if isinstance(value, str):
-        return bool(mobile) and value.lower() in ("mobile", "auto", "on", "true")
-    return bool(value)
 
 
 class NearHold:
@@ -35,12 +29,12 @@ class NearHold:
     ordinary rules read it as if visible: the same role, the same 0-2 step ladder (beeps, "stop"). It is never fed
     back to the world tracks (a ghost is not a measurement). Config ``roles.nearHold``."""
 
-    def __init__(self, cfg: dict[str, Any], mobile: bool) -> None:
-        self.on = mode_on(cfg.get("enabled", False), mobile)
+    def __init__(self, cfg: dict[str, Any]) -> None:
+        self.on = mode_on(cfg.get("enabled", False))
         self.margin_m = float(cfg.get("marginM", 0.5))  # "near the bottom edge": distance <= visible-from + this
         self.max_s = float(cfg.get("maxS", 10.0))
         self.gone_margin_m = float(cfg.get("goneMarginM", 0.4))  # only judged gone this far beyond the visible ground
-        self.gone_frames = int(cfg.get("goneFrames", 2))
+        self.gone_s = float(cfg.get("goneS", 0.3))  # v26.6.11: seconds (was ``goneFrames`` 2)
         self.surface_share = float(cfg.get("surfaceShare", 0.8))
         self.rematch = float(cfg.get("rematchRadiusM", 1.0))
         self.lane_margin_m = float(cfg.get("laneMarginM", 0.15))
@@ -49,7 +43,12 @@ class NearHold:
         self.episodes: list[dict[str, Any]] = []
 
     def observe(
-        self, it: Item, t: float, pose: tuple[float, float, float] | None, ground_visible: float | None, confirm: int
+        self,
+        it: Item,
+        t: float,
+        pose: tuple[float, float, float] | None,
+        ground_visible: float | None,
+        confirm_s: float,
     ) -> None:
         """Called for every real item of a keyframe after the roles: remember it while it qualifies."""
         if not self.on or pose is None or it.ghost or it.coasting or it.held:
@@ -57,7 +56,11 @@ class NearHold:
         tid = it.track_id
         near = it.clipped or (ground_visible is not None and it.distance_m <= ground_visible + self.margin_m)
         if not (
-            it.group == "static" and it.role == "danger" and it.collision and it.settled and it.role_run >= confirm
+            it.group == "static"
+            and it.role == "danger"
+            and it.collision
+            and it.settled
+            and it.role_s >= confirm_s - 1e-9
         ):
             self.last.pop(tid, None)
             return
@@ -153,6 +156,7 @@ class NearHold:
                     "groundVisibleM": None if ground_visible is None else round(ground_visible, 2),
                     "place": src,
                     "gone": 0,
+                    "gone_t0": None,
                     "steps0": round(steps_to(max(fwd, 0.0), step_len), 1),
                     "lastM": round(fwd, 2),
                     "poseXY0": (
@@ -197,8 +201,11 @@ class NearHold:
                 and fwd >= ground_visible + self.gone_margin_m
             ):
                 inside, clear = view(fwd, right)
-                ep["gone"] = ep["gone"] + 1 if (inside and clear) else 0
-                if ep["gone"] >= self.gone_frames:
+                if not (inside and clear):
+                    ep["gone_t0"] = None
+                elif ep.get("gone_t0") is None:
+                    ep["gone_t0"] = t
+                if ep.get("gone_t0") is not None and t - ep["gone_t0"] >= self.gone_s - 1e-9:
                     self._end(tid, t, "gone", propagatedM=round(fwd, 2))
                     continue
             bearing = math.degrees(math.atan2(right, fwd))
@@ -226,5 +233,6 @@ class NearHold:
             tr.last_t, tr.last_distance, tr.last_lateral = t, fwd, right
             tr.present_run += keyframe
             g.present_run = tr.present_run
+            g.present_s = t - tr.present_t0 if tr.present_t0 is not None else 0.0
             out.append(g)
         return out

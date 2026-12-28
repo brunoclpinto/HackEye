@@ -70,4 +70,4 @@ The rules below used to be sections of the Lab contract. Section references (`§
 
 ### 7.17 Device sensors — one pose
 
-- **One pose** (`ego.onePose` `auto` = on with sensors, `on`, `off`; a string so the override keeps its type): `_WorldMemory.advance(pose=...)` takes the online map's corrected pose (`_StaticMap.pose` = dead reckoning + `poseAlign`, computed before the world memory in the same frame) instead of integrating its own, so the memory, the world tracks (`wtracks.step`) and the map agree; `settings.onePose` true when active.
+- **One pose** (always on since v26.6.4; the `ego.onePose` switch is deleted, `settings.onePose` stays a fixed output label): `_WorldMemory.advance(pose=...)` takes the online map's corrected pose (`_StaticMap.pose` = dead reckoning + `poseAlign`, computed before the world memory in the same frame) instead of integrating its own, so the memory, the world tracks (`wtracks.step`) and the map agree; `settings.onePose` true when active.

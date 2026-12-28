@@ -38,7 +38,7 @@ const sounds = new SoundsPanel({ audio, rerun: () => rerunCollision(), hasRun: (
 const notesPanel = new NotesPanel({ getRecId: () => S.rec?.id ?? null, getTime: () => S.pendingSeek ?? (video.currentTime || 0), getRunId: () => S.run?.id ?? null });
 const issuesPanel = new IssuesPanel();
 const worldmap = new WorldMapPanel({ getStyle: () => overlay.style, getFrames: () => overlay.frames, isPlaying: () => !video.paused,
-  getLens: () => ({ hfovDeg: overlay.head?.settings?.hfovDeg, projection: overlay.head?.projection }) });
+  getLens: () => ({ hfovDeg: overlay.head?.settings?.hfovDeg }) });
 window.__labWorldmap = worldmap;                           // E2E hook (CONTRACTS 13): the tests read the snapshot grid to find a wall cell
 // v26.2.10: items (and map regions) are selected as a whole; the video overlay and the world map share the selection
 const selection = new Selection();

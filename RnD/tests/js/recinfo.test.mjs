@@ -6,7 +6,7 @@ import { deviceLine, partInfo, fromRecordingKeys } from "../../lab/static/js/uti
 test("deviceLine", () => {
   assert.equal(deviceLine({ device: "iPhone 12 Pro Max", source: "iphone", lidar: "/m/x.lidar.bin" }), "iPhone 12 Pro Max · iPhone · LiDAR yes");
   assert.equal(deviceLine({ device: "iPhone 12", source: "iphone", lidar: null }), "iPhone 12 · iPhone · LiDAR no");
-  assert.equal(deviceLine({ source: "gopro" }), "GoPro");
+  assert.equal(deviceLine({ source: "video" }), "video file");
   assert.equal(deviceLine({ source: "meta", lidar: null }), "Meta glasses · LiDAR no");
   assert.equal(deviceLine({}), "video file");
   assert.equal(deviceLine({ device: "Pixel 8", source: "android", depthSensor: "tof", lidar: "/m/x.depth.bin" }), "Pixel 8 · Android · depth tof · LiDAR yes");

@@ -1,5 +1,5 @@
-"""v26.5.1: ``engine.core.lens.Lens``: the hfov-only constructor equals the old maths bit for bit, K scaling through
-windows, the principal point's effect on bearings, and the geometry routed through a lens."""
+"""v26.5.1: ``engine.core.lens.Lens``: the hfov-only constructor equals the old pinhole maths bit for bit, K scaling
+through windows, the principal point's effect on bearings, and the geometry routed through a lens."""
 
 from __future__ import annotations
 
@@ -11,53 +11,40 @@ import pytest
 from engine.core import clock, geom, groundgeom
 from engine.core.lens import Lens, lens_for
 
-HFOVS = [60.0, 69.0, 90.0, 118.0, 127.3]
+HFOVS = [60.0, 65.0, 69.0, 90.0, 110.0]
 GRIDS = [(240, 135), (135, 240), (240, 180)]
 
 
 @pytest.mark.parametrize("hfov", HFOVS)
 @pytest.mark.parametrize(("gw", "gh"), GRIDS)
 def test_from_hfov_equals_the_old_focal_lengths(hfov: float, gw: int, gh: int) -> None:
-    eq = Lens.from_hfov(hfov, "fisheye", gw, gh)
-    pin = Lens.from_hfov(hfov, "rectilinear", gw, gh)
-    assert eq.fx == eq.fy == gw / math.radians(hfov)
+    pin = Lens.from_hfov(hfov, gw, gh)
     assert pin.fx == pin.fy == geom.focal_px(gw, hfov)
-    assert (eq.cx, eq.cy) == (gw / 2.0, gh / 2.0) == (pin.cx, pin.cy)
-    assert eq.model == "equidistant"
+    assert (pin.cx, pin.cy) == (gw / 2.0, gh / 2.0)
     assert pin.model == "pinhole"
-    assert eq.hfov_deg == hfov
     assert pin.hfov_deg == hfov
 
 
-@pytest.mark.parametrize("projection", ["fisheye", "rectilinear"])
 @pytest.mark.parametrize("hfov", HFOVS)
-def test_from_hfov_bearing_is_bit_equal_to_clock_bearing(projection: str, hfov: float) -> None:
-    lens = Lens.from_hfov(hfov, projection, 240, 135)
+def test_from_hfov_bearing_is_bit_equal_to_clock_bearing(hfov: float) -> None:
+    lens = Lens.from_hfov(hfov, 240, 135)
     for x in np.linspace(0.0, 1.0, 41):
-        assert lens.bearing_deg(float(x)) == clock.bearing_deg(float(x), hfov, projection)
-        assert clock.bearing_deg(float(x), hfov, projection, lens) == clock.bearing_deg(float(x), hfov, projection)
+        assert lens.bearing_deg(float(x)) == clock.bearing_deg(float(x), hfov)
+        assert clock.bearing_deg(float(x), hfov, lens) == clock.bearing_deg(float(x), hfov)
 
 
-@pytest.mark.parametrize("projection", ["fisheye", "rectilinear"])
-def test_ray_project_round_trip_and_old_ray_values(projection: str) -> None:
+def test_ray_project_round_trip_and_old_ray_values() -> None:
     gw, gh = 240, 135
-    lens = Lens.from_hfov(110.0, projection, gw, gh)
+    lens = Lens.from_hfov(110.0, gw, gh)
     col, row = np.meshgrid(np.arange(gw) + 0.5, np.arange(gh) + 0.5)
     xn, yn = lens.ray(col, row)
     c2, r2 = lens.project(xn, yn)
-    ok = np.isfinite(xn)
-    assert np.allclose(c2[ok], col[ok], atol=1e-9)
-    assert np.allclose(r2[ok], row[ok], atol=1e-9)
+    assert np.allclose(c2, col, atol=1e-9)
+    assert np.allclose(r2, row, atol=1e-9)
     f = lens.fx
     px, py = col - gw / 2.0, row - gh / 2.0
-    if projection == "rectilinear":
-        assert np.array_equal(xn, px / f)
-        assert np.array_equal(yn, py / f)
-    else:
-        r = np.hypot(px, py)
-        theta = r / f
-        k = np.where(r > 0, np.tan(theta) / np.maximum(r, 1e-12), 1.0 / f)
-        assert np.array_equal(xn[ok], (k * px)[ok])
+    assert np.array_equal(xn, px / f)
+    assert np.array_equal(yn, py / f)
 
 
 def test_roll_is_undone_about_the_principal_point() -> None:
@@ -135,10 +122,10 @@ def test_portrait_window_rays_agree_with_the_full_frame_rays() -> None:
 
 def test_lens_for_scales_a_calibrated_lens_and_falls_back_to_hfov() -> None:
     k = Lens.from_K(1500.0, 1500.0, 960.0, 540.0, 1920, 1080)
-    assert lens_for(k, 69.0, "rectilinear", 240, 135).w == 240
-    assert lens_for(None, 118.0, "fisheye", 240, 135) == Lens.from_hfov(118.0, "fisheye", 240, 135)
+    assert lens_for(k, 69.0, 240, 135).w == 240
+    assert lens_for(None, 65.0, 240, 135) == Lens.from_hfov(65.0, 240, 135)
     same = Lens.from_K(300.0, 300.0, 120.0, 67.5, 240, 135)
-    assert lens_for(same, 69.0, "rectilinear", 240, 135) is same
+    assert lens_for(same, 69.0, 240, 135) is same
 
 
 def test_to_dict_round_trip_and_unknown_inputs() -> None:
@@ -147,9 +134,9 @@ def test_to_dict_round_trip_and_unknown_inputs() -> None:
     assert d["source"] == "K"
     assert Lens.from_dict(d) == k
     with pytest.raises(ValueError):
-        Lens.from_hfov(90.0, "orthographic", 240, 135)
-    with pytest.raises(ValueError):
         Lens(1, 1, 0, 0, 1, 1, "weird")
+    with pytest.raises(ValueError):
+        Lens(1, 1, 0, 0, 1, 1, "equidistant")  # v26.6.3: the fisheye model is gone
 
 
 def test_range_to_z_centre_keeps_value_and_edges_shrink() -> None:
@@ -163,18 +150,10 @@ def test_range_to_z_centre_keeps_value_and_edges_shrink() -> None:
     assert z[0, 0] == pytest.approx(10.0 / math.sqrt(1.0 + float(xn) ** 2 + float(yn) ** 2), rel=1e-5)
 
 
-@pytest.mark.parametrize("projection", ["fisheye", "rectilinear"])
-def test_geometry_from_lens_equals_the_old_constructor(projection: str) -> None:
-    old = groundgeom.Geometry(135, 240, 118.0, projection, 1.3)
-    new = groundgeom.Geometry.from_lens(Lens.from_hfov(118.0, projection, 240, 135), 1.3)
-    assert (new.gh, new.gw, new.hfov, new.fisheye, new.f_eq, new.f_pin) == (
-        old.gh,
-        old.gw,
-        old.hfov,
-        old.fisheye,
-        old.f_eq,
-        old.f_pin,
-    )
+def test_geometry_from_lens_equals_the_old_constructor() -> None:
+    old = groundgeom.Geometry(135, 240, 65.0, 1.3)
+    new = groundgeom.Geometry.from_lens(Lens.from_hfov(65.0, 240, 135), 1.3)
+    assert (new.gh, new.gw, new.hfov, new.f_pin) == (old.gh, old.gw, old.hfov, old.f_pin)
     rows, cols = np.meshgrid(np.arange(135) + 0.5, np.arange(240) + 0.5, indexing="ij")
     gp_old = groundgeom.ground_point(old, rows, cols, 0.45)
     gp_new = groundgeom.ground_point(new, rows, cols, 0.45)

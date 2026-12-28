@@ -1,21 +1,17 @@
-"""Recordings of the Lab: discovery in MEDIA_DIR, GoPro chapter grouping, per-recording settings, sensor cache path.
+"""Recordings of the Lab: discovery in MEDIA_DIR, per-recording settings, sensor cache path.
 
 Moved from lab/recordings.py (the proxy builder stays there until p5-03). `LAB_DIR` here is the recordings module's
 own global (`recordings.LAB_DIR` forwards to it); it is independent of `lab.store.runs.LAB_DIR` and
 `lab.features.reviews.LAB_DIR`.
 
-GoPro splits a long take into ~4 GB chapters (GOPR4927, GP014927, GP024927).
-The Lab treats them as one continuous timeline: recording time `t` is the
-sum of the preceding chapters' durations plus the time inside the chapter,
-and the proxy is a concat of all chapters so proxy time equals recording
-time. Chapter duration is `frames / fps` (not the container duration) so the
-analysis reader can address a frame by index and land on the same `t` the
-proxy plays at.
+A recording is one video file (``chapters`` keeps one entry: file, start 0, duration, frames; the duration is
+`frames / fps`, not the container duration, so the analysis reader can address a frame by index and land on the same
+`t` the proxy plays at). v26.6.2: GoPro recordings (GOPR / GP chapter groups, GPMF telemetry) are no longer supported.
 
 v26.5.0: a recording may also be a folder ``<media>/<name>/`` (or ``<media>/iphone/<name>/``) holding ``<name>.mov`` +
 ``<name>.telemetry.jsonl`` [+ ``<name>.lidar.bin``] written by the HackEye app's Capture feed (iPhone; Meta glasses
 ``<Location>-<side>-meta-<NNNN>``). Its header gives the device, mount, lens (hfov from ``K``) and the part chain
-(``segment``); loose files keep the old layout and the GoPro chapter grouping.
+(``segment``); a loose video file (a telemetry file beside it makes it a phone recording) is its own recording.
 
 Metadata comes from cv2.VideoCapture properties (header only, no decoding)
 and is cached per (path, mtime, size) because listing runs on every page load.
@@ -39,14 +35,12 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 import profiles
+from engine.egosignals import npzcache
 from lab.store.util import _atomic_write_json
 
 MEDIA_DIR = Path(os.environ.get("HACKEYE_MEDIA_DIR", "/media"))
 LAB_DIR = Path(os.environ.get("HACKEYE_LAB_DIR", "/debug/lab"))
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mkv", ".avi"}
-
-_GOPR = re.compile(r"^GOPR(\d{4})$", re.IGNORECASE)
-_GP = re.compile(r"^GP(\d{2})(\d{4})$", re.IGNORECASE)
 
 
 def _log(msg: str) -> None:
@@ -104,47 +98,34 @@ def sensors_for(rec_id: str) -> dict[str, Any] | None:
     ``iphone`` / ``meta`` folder recording reads its ``.telemetry.jsonl`` (``engine.egosignals.iphone.extract``; an
     ``android`` one (v26.5.5) goes through ``engine.egosignals.mobile.extract`` to the Android reader,
     the host IMU; its non-array extras ``source`` / ``imu`` / ``lens`` / ... are kept in the cache as one JSON
-    string), anything else is GoPro GPMF (``src/sensors.py``). None for a recording without telemetry (an empty
-    marker is cached too) or an unknown id."""
+    string). None for a recording without telemetry (an empty marker is cached too) or an unknown id."""
     rec = get_recording(rec_id)
     if rec is None:
         return None
     tele = str(rec.get("telemetry") or "")
     phone = rec.get("source") in ("iphone", "meta", "android") and bool(tele)
     android = rec.get("source") == "android"
-    try:
-        import sensors
-    except ImportError:
+    if not phone:
         return None
-    if phone:
-        st = Path(tele).stat()
-        key = (
-            f"android|{tele}|{st.st_size}|{int(st.st_mtime)}|{_iphone_module_stamp('android')}"
-            if android
-            else f"iphone|{tele}|{st.st_size}|{int(st.st_mtime)}|{_iphone_module_stamp()}"
-        )
-    else:
-        key = ";".join(
-            f"{c['file']}|{Path(c['file']).stat().st_size}|{int(Path(c['file']).stat().st_mtime)}"
-            for c in rec["chapters"]
-        )
+    st = Path(tele).stat()
+    key = (
+        f"android|{tele}|{st.st_size}|{int(st.st_mtime)}|{_iphone_module_stamp('android')}"
+        if android
+        else f"iphone|{tele}|{st.st_size}|{int(st.st_mtime)}|{_iphone_module_stamp()}"
+    )
     path = sensors_path(rec_id)
-    cached = sensors.load(path)
+    cached = npzcache.load(path)
     if cached is not None and str(cached.get("_src", "")) == key:
         return _unpack_sensors(cached)
-    got: dict[str, Any] | None
-    if phone:
-        from engine.egosignals import iphone, mobile  # lazy: the GoPro path never needs it
+    from engine.egosignals import iphone, mobile  # lazy
 
-        try:
-            got = mobile.extract(tele) if android else iphone.extract(tele)
-        except Exception as exc:  # an unreadable telemetry file is "no sensors", not a failed run
-            _log(f"{rec_id}: telemetry unreadable ({exc!r})")
-            got = None
-    else:
-        parts = [(float(c["start"]), sensors.extract(c["file"])) for c in rec["chapters"]]
-        got = sensors.concat(parts)
-    sensors.save(path, _pack_sensors(got, key))
+    got: dict[str, Any] | None
+    try:
+        got = mobile.extract(tele) if android else iphone.extract(tele)
+    except Exception as exc:  # an unreadable telemetry file is "no sensors", not a failed run
+        _log(f"{rec_id}: telemetry unreadable ({exc!r})")
+        got = None
+    npzcache.save(path, _pack_sensors(got, key))
     return got
 
 
@@ -187,17 +168,6 @@ def _probe(path: Path) -> _VideoInfo | None:
     return info
 
 
-def _group_key(path: Path) -> tuple[str, int]:
-    """(recording id, chapter number starting at 1) for a media file."""
-    m = _GOPR.match(path.stem)
-    if m:
-        return m.group(1), 1
-    m = _GP.match(path.stem)
-    if m:
-        return m.group(2), int(m.group(1)) + 1
-    return path.stem, 1
-
-
 # --- folder recordings of the HackEye app (v26.5.0, rule 4) ---------------------------------------------
 
 _header_cache: dict[tuple[str, float, int], dict[str, Any] | None] = {}
@@ -236,7 +206,6 @@ def read_header(telemetry: Path) -> dict[str, Any] | None:
                         except (TypeError, ValueError):
                             continue
                 if ks:
-                    header["_K0"] = list(ks[0])  # the first frame's K: v26.5.0's default (``_legacy_header_hfov``)
                     arr = np.array(ks, dtype=float)
                     arr = arr[np.isfinite(arr).all(axis=1)]
                     if len(arr):
@@ -441,56 +410,40 @@ def _scan_folders() -> list[dict[str, Any]]:
 
 
 def scan_recordings() -> list[dict[str, Any]]:
-    """Recordings (without proxy state) found in MEDIA_DIR, sorted by id: loose files (GoPro chapter groups, other
-    videos, with a ``<stem>.telemetry.jsonl`` beside them = a HackEye app recording) and, v26.5.0, recording folders."""
-    groups: dict[str, list[tuple[int, Path]]] = {}
-    if MEDIA_DIR.is_dir():
-        for p in MEDIA_DIR.iterdir():
-            if p.is_file() and p.suffix.lower() in VIDEO_EXTENSIONS:
-                rec_id, chapter = _group_key(p)
-                groups.setdefault(rec_id, []).append((chapter, p))
-
+    """Recordings (without proxy state) found in MEDIA_DIR, sorted by id: loose video files (with a
+    ``<stem>.telemetry.jsonl`` beside them = a HackEye app recording) and, v26.5.0, recording folders."""
     recs: list[dict[str, Any]] = []
-    for rec_id, items in sorted(groups.items()):
-        items.sort()
-        chapters: list[dict[str, Any]] = []
-        infos: list[_VideoInfo] = []
-        t = 0.0
-        for _, p in items:
+    if MEDIA_DIR.is_dir():
+        for p in sorted(MEDIA_DIR.iterdir()):
+            if not (p.is_file() and p.suffix.lower() in VIDEO_EXTENSIONS):
+                continue
             info = _probe(p)
             if info is None:
                 _log(f"skipping unreadable file {p}")
                 continue
+            rec_id = p.stem
             dur = info.frames / info.fps
-            chapters.append({"file": str(p), "start": round(t, 6), "duration": round(dur, 6), "frames": info.frames})
-            infos.append(info)
-            t += dur
-        if not chapters:
-            continue
-        first = infos[0]
-        first_path = Path(chapters[0]["file"])
-        is_gopro = bool(_GOPR.match(first_path.stem))
-        tele = first_path.with_name(f"{first_path.stem}.telemetry.jsonl")
-        header = read_header(tele) if len(chapters) == 1 and tele.is_file() else None
-        lidar_file = _depth_file(first_path)
-        rec = {
-            "id": rec_id,
-            "name": f"GoPro {rec_id}" if is_gopro else rec_id,
-            "source": "gopro"
-            if (is_gopro or _GP.match(first_path.stem))
-            else (_source_of(rec_id, header) if header else "video"),
-            "chapters": chapters,
-            "duration": round(t, 3),
-            "width": first.width,
-            "height": first.height,
-            "fps": round(first.fps, 3),
-            "orientationNative": "portrait" if first.height > first.width else "landscape",
-            "inputSizes": _input_sizes(first.width, first.height),
-            "inputSizesPortrait": _input_sizes(first.width, first.height, "portrait"),
-            "nameHints": name_hints(rec_id),
-        }
-        _phone_extras(rec, header, tele if header else None, lidar_file if header and lidar_file.is_file() else None)
-        recs.append(rec)
+            tele = p.with_name(f"{p.stem}.telemetry.jsonl")
+            header = read_header(tele) if tele.is_file() else None
+            lidar_file = _depth_file(p)
+            rec = {
+                "id": rec_id,
+                "name": rec_id,
+                "source": _source_of(rec_id, header) if header else "video",
+                "chapters": [{"file": str(p), "start": 0.0, "duration": round(dur, 6), "frames": info.frames}],
+                "duration": round(dur, 3),
+                "width": info.width,
+                "height": info.height,
+                "fps": round(info.fps, 3),
+                "orientationNative": "portrait" if info.height > info.width else "landscape",
+                "inputSizes": _input_sizes(info.width, info.height),
+                "inputSizesPortrait": _input_sizes(info.width, info.height, "portrait"),
+                "nameHints": name_hints(rec_id),
+            }
+            _phone_extras(
+                rec, header, tele if header else None, lidar_file if header and lidar_file.is_file() else None
+            )
+            recs.append(rec)
     recs.extend(r for r in _scan_folders() if r["id"] not in {x["id"] for x in recs})
     recs.sort(key=lambda r: r["id"])
     _link_segments(recs)
@@ -591,22 +544,8 @@ def _header_defaults_of(rec_id: str) -> dict[str, Any]:
     return {}
 
 
-def _legacy_header_hfov(rec_id: str) -> float | None:
-    """v26.5.1: the header hfov of v26.5.0 (from the FIRST frame's K) of a recording, or None. A settings file saved
-    with it unchanged holds a number the user never chose; the header default (the median K's) replaces it."""
-    for rec in scan_recordings():
-        if rec["id"] == rec_id:
-            tele = rec.get("telemetry")
-            header = read_header(Path(tele)) if tele else None
-            if not header or not header.get("_K0"):
-                return None
-            return _hfov_from_header({"_K": header["_K0"]}, int(rec["width"]), int(rec["height"]))
-    return None
-
-
 # a stored value that means "not chosen": the header default shows through (v26.5.0)
 _UNSET = {
-    "hfovDeg": None,
     "userHeightM": None,
     "cameraLocation": None,
     "projection": "auto",
@@ -623,7 +562,7 @@ def get_settings(rec_id: str, default_mount: str) -> dict[str, Any]:
     if location not in _body_locations():
         location = None
     obj_dist, use_h = _distance_defaults()
-    defaults = {
+    defaults: dict[str, Any] = {
         "mount": default_mount,
         "hfovDeg": None,
         "cameraHeightM": None,
@@ -639,6 +578,7 @@ def get_settings(rec_id: str, default_mount: str) -> dict[str, Any]:
     }
     hd = _header_defaults_of(rec_id)
     defaults.update({k: v for k, v in hd.items() if k in defaults})
+    defaults["hfovDeg"] = lens_hfov(rec_id)  # v26.6.3: the device lens only (header hfov); a stored value is ignored
     try:
         stored = json.loads(_settings_path(rec_id).read_text())
     except (OSError, ValueError):
@@ -647,11 +587,29 @@ def get_settings(rec_id: str, default_mount: str) -> dict[str, Any]:
     for k in defaults:
         if k in stored and not (k in hd and k in _UNSET and stored[k] == _UNSET[k]):
             out[k] = stored[k]
-    saved = stored.get("hfovDeg")
-    if "hfovDeg" in hd and saved not in (None, hd["hfovDeg"]) and saved == _legacy_header_hfov(rec_id):
-        # v26.5.1: the v26.5.0 default (first frame's K), never typed: the header's shows through
-        out["hfovDeg"] = hd["hfovDeg"]
+    out["mount"] = default_mount  # v26.6.2: a label only; an old stored mount ("head") is ignored
+    out["hfovDeg"] = defaults["hfovDeg"]
     return out
+
+
+def lens_hfov(rec_id: str) -> float | None:
+    """The recording's field of view from its lens (header hfov / frame K), or None (it cannot be analysed)."""
+    v = ((get_recording(rec_id) or {}).get("headerDefaults") or {}).get("hfovDeg")
+    return float(v) if isinstance(v, (int, float)) else None
+
+
+def has_imu(rec_id: str) -> bool:
+    """v26.6.4: does the recording carry a usable IMU (a gyroscope and an accelerometer with the sample counts the
+    engine's ego series
+    needs)? A phone always has one; a recording without it cannot be analysed (the flow-only pass is gone)."""
+    sens = sensors_for(rec_id)
+    return (
+        sens is not None
+        and "gyro" in sens
+        and "accl" in sens
+        and len(sens.get("gyro_t", ())) >= 200
+        and len(sens.get("accl_t", ())) >= 100
+    )
 
 
 def settings_from_recording(rec_id: str, settings: dict[str, Any]) -> list[str]:

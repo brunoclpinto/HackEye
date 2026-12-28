@@ -26,7 +26,7 @@ def _run(lens_shift_px: float | None) -> dict[str, Any]:
     args, kw = _tp._call(worldmap.load_config())
     grids = args[0]
     gh, gw = grids.shape[1:]
-    settings = dataclasses.replace(args[4], hfov_deg=HFOV, projection="rectilinear")
+    settings = dataclasses.replace(args[4], hfov_deg=HFOV)
     if lens_shift_px is not None:
         f = (gw / 2.0) / math.tan(math.radians(HFOV) / 2.0)
         settings = dataclasses.replace(settings, lens=Lens.from_K(f, f, gw / 2.0 + lens_shift_px, gh / 2.0, gw, gh))

@@ -35,7 +35,7 @@ class _FrameReader:
         self.chapters = rec["chapters"]
         # v26.5.1: the video time of every frame of a one-file recording that carries telemetry (``frame_t``, the
         # phone's per-frame presentation times): a frame index maps to its own time, so a dropped frame or a variable
-        # frame rate keeps every later frame at its real time. None (GoPro, no telemetry, a count that does not match
+        # frame rate keeps every later frame at its real time. None (no telemetry, a count that does not match
         # the file) = ``chapter start + index / fps``, as before.
         self.frame_t: NDArray[Any] | None = None
         if frame_times is not None and len(self.chapters) == 1:

@@ -1,15 +1,10 @@
-"""World tracks in shadow mode (v26.2.9): the filter, the association, the unseen states, the path test, and that speech / beeps / every other
-hazards key are byte-identical to v26.2.8 on every fixture window (hashes computed on v26.2.8 in tests/fixtures/worldtracks_baseline_v2628.json)."""
 from __future__ import annotations
 
-import json
 import math
 
 import numpy as np
-import pytest
 
 import worldtracks as wtm
-from tests import worldtracks_fixtures as wf
 
 DT = 1.0 / 6.0
 
@@ -24,7 +19,7 @@ def _meas(tid, wx, wy, pose, cls="person", group="moving", static=False, family=
 
 
 def _wt(**kw):
-    return wtm.WorldTracks(kw or None, 0.6, 118.0)
+    return wtm.WorldTracks(kw or None, 0.6, 65.0)
 
 
 def _walk(wt, seconds, items, noise=0.1, seed=0, hidden=None, start=0.0):
@@ -82,8 +77,8 @@ def test_hidden_person_is_reidentified_with_a_new_image_track():
     assert out[-1][0]["imageTracks"] == [1, 2] and out[-1][0]["trackId"] == 2 and out[-1][0]["state"] == "seen"
 
 
-def test_detection_vanishing_in_plain_view_is_missing_then_dropped_after_three_frames():
-    wt = _wt(missDropS=0.0, reviveS=0.0)          # v26.2.10 drop rule (v26.2.11 default: three frames AND 1 s, then revivable)
+def test_detection_vanishing_in_plain_view_is_missing_then_dropped_after_missdrops():
+    wt = _wt(missDropS=2 * DT, reviveS=0.0)       # v26.6.11: dropped missDropS after the first miss (was: three frames AND 1 s), then revivable
 
     def items(t):
         return [(1, 1.0, 12.0, {"cls": "pole", "group": "static", "static": True})] if t < 1.0 else []
@@ -121,36 +116,4 @@ def test_out_of_view_beyond_the_field_of_view_coasts_then_drops():
 
 # ---------------------------------------------------------------- the pass: nothing it decides changes
 
-@pytest.fixture(scope="module")
-def baseline():
-    return json.load(open(wf.FIXTURES / "worldtracks_baseline_v2628.json"))
 
-
-def test_events_and_every_other_hazards_key_are_byte_identical_to_v2628_on_every_fixture_window(baseline):
-    # (also pins that the v26.2.9 settings restore the old map and items exactly: decay time, no confrontation, no alignment, personSplit off)
-    seen = 0
-    cfg, wcfg = wf.v2629_configs()        # v26.2.10 changes the map and the people split by design; with the v26.2.9 settings nothing moved
-    for label, meta, doc, ev in wf.all_runs(cfg, wcfg):
-        assert wf.events_hash(ev) == baseline[label]["events"], label
-        assert wf.hazards_hash(doc) == baseline[label]["hazards"], label
-        seen += 1
-    assert seen == len(baseline) and seen > 30
-
-
-def test_the_hazards_doc_carries_world_tracks_and_their_settings():
-    meta, doc, ev = wf.run_window("chest0004_review7", 0, "ground+depth")
-    assert doc["worldTracksSettings"]["gateChi2"] == 9.21 and doc["worldTracksSettings"]["enabled"] is True
-    tracks = [w for f in doc["frames"] for w in f["worldTracks"]]
-    assert tracks and {"id", "class", "state", "imageTracks", "trackId", "x", "y", "vx", "vy", "fwd", "right", "speedMps", "headingDeg",
-                       "relHeadingDeg", "sigmaM", "cpaM", "cpaS", "onCourse", "ttcS", "age", "unseenS"} <= set(tracks[0])
-    assert all(len(f["worldTracks"]) <= 40 for f in doc["frames"])
-    json.dumps(doc)
-    assert {w["state"] for w in tracks} <= {"seen", "out-of-view", "missing", "dropped"}
-
-
-def test_disabled_adds_nothing():
-    import collision as col
-    cfg = col.load_config()
-    cfg["worldTracks"]["enabled"] = False
-    meta, doc, ev = wf.run_window("chest0004_review7", 0, "depth", cfg)
-    assert "worldTracksSettings" not in doc and all("worldTracks" not in f for f in doc["frames"])

@@ -90,7 +90,6 @@ def seg_block() -> dict[str, Any]:
         "gridPortrait": [constants.GRID_W, round(constants.GRID_W * 3840 / 2160)],
         "gridRule": "gridWidth 240; gridHeight = round(240 * srcH / srcW) (full-frame run, 16:9 source)",
         "resample": "INTER_AREA" if constants.MOBILE_RESAMPLE == "area" else "INTER_LINEAR",
-        "resampleGoPro": "INTER_LINEAR",
         "classes": names,
         "mapping": SEG_MAPPING,
         "noData": constants.NO_DATA,

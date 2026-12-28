@@ -47,32 +47,21 @@ class Observer:
         # horizon switch
         self.use_horizon = settings.get("useHorizon", True) is not False
         self.object_mode = distfuse.resolved_mode(settings.get("objectDistance", "depth"), self.use_horizon)
-        self.fisheye = settings.get("projection") == "fisheye"
         self.gd = gd_cfg if gd_cfg is not None else distfuse.settings({})
         # v26.5.1: the run's calibrated lens (hazards settings ``lens``, a source K) or the hfov-only one
         k_lens = settings.get("lens")
-        self.cam = lens_for(
-            Lens.from_dict(k_lens) if k_lens else None, self.hfov, "fisheye" if self.fisheye else "rectilinear", gw, gh
-        )
+        self.cam = lens_for(Lens.from_dict(k_lens) if k_lens else None, self.hfov, gw, gh)
         self.geo = groundgeom.Geometry.from_lens(self.cam, self.cam_h)
         self.f_px = focal_px(gw, self.hfov, self.cam if k_lens else None)
         self.cx_off = self.cam.cx - gw / 2.0  # principal point minus the image centre (0.0 without a calibrated lens)
-        model = cfg.get("lateralModel", "collision")
-        self.lens = model == "lens"
-        # v26.2.7: "geometry" = the lens ground geometry (groundgeom.ground_point / ground_pixel / lateral_at) for the
-        # map's surfaces, the object
-        # bases and the laterals; only on a fisheye run with depth distances (on a rectilinear one the collision pass's
-        # pinhole formulas are exact
-        # and stay; with ground distances the gait scale already absorbs the lens factor, see collision._frame_geometry)
-        self.geometry = model == "geometry" and self.fisheye and self.depth_source
         # v26.5.7 (``groundGeometry`` "tilt", written by the collision pass for a phone with depth distances): the
         # TILTED pinhole ground geometry for the surfaces, the object bases' laterals and the wall faces (ground_pixel
         # / ground_point / lateral_at on the K lens, with the pitch the frame's horizon implies; the horizon may lie
         # above the image); the camera height is the LiDAR plane's when the frame has it
-        self.tilt = settings.get("groundGeometry") == "tilt" and not self.fisheye
+        self.tilt = settings.get("groundGeometry") == "tilt"
         self.wobble = float(cfg.get("wobbleDegPerS", 0.0))
         self.wobble_free = float(cfg.get("wobbleFreeDegPerS", 0.0))
-        self.geometry = self.geometry or self.tilt
+        self.geometry = self.tilt
         self.range_w = float(cfg["rangeWeightM"])
         self.max_range = float(cfg["maxRangeM"])
         self.min_fwd = float(cfg["minForwardM"])
@@ -145,8 +134,6 @@ class Observer:
     def _lateral(self, x: npt.NDArray[Any], d: npt.NDArray[Any]) -> Any:
         """Camera-axis lateral (m, + right) of a pixel column at forward distance d; + the body offset is added by the
         caller."""
-        if self.lens:
-            return d * np.tan(np.radians((x - 0.5) * self.hfov))
         return ((x - 0.5) * self.gw - self.cx_off) * d / self.f_px
 
     def ground_xy(
@@ -154,7 +141,7 @@ class Observer:
     ) -> tuple[npt.NDArray[Any], npt.NDArray[Any]]:
         """(forward m, camera-axis lateral m) of the floor point seen at grid position (``row_c`` row coordinate,
         ``col_c`` column coordinate, floats) for a horizon at ``horizon`` and a camera ``cam_h`` m above the floor, by
-        the ground geometry of this run (the lens ground geometry on a fisheye or tilted-pinhole run, else the level
+        the ground geometry of this run (the lens ground geometry on a tilted-pinhole run, else the level
         pinhole formula); nan above the horizon. The map's surface projection is the inverse of this
         (``_ground_surfaces``); ``tools/ground_lidar_check.py`` measures it against LiDAR."""
         row_c, col_c = np.asarray(row_c, dtype=np.float64), np.asarray(col_c, dtype=np.float64)
@@ -167,10 +154,11 @@ class Observer:
         return fwd, self._lateral(col_c / self.gw, fwd)
 
     def frame_cam_h(self, frame: dict[str, Any]) -> float:
-        """The camera height (m) the ground geometry of this frame uses: the LiDAR ground plane's
-        (``ego.cameraHeightM`` with source "lidar") on a tilted-pinhole run, else the setting x the ground scale."""
+        """The camera height (m) the ground geometry of this frame uses: the measured one
+        (``ego.cameraHeightM`` with source "lidar" or "arkit-plane") on a tilted-pinhole run, else the setting x the
+        ground scale."""
         ego = frame.get("ego") or {}
-        if self.tilt and ego.get("cameraHeightSource") == "lidar" and ego.get("cameraHeightM"):
+        if self.tilt and ego.get("cameraHeightSource") in ("lidar", "arkit-plane") and ego.get("cameraHeightM"):
             return float(ego["cameraHeightM"])
         return self.cam_h * self.ground_scale(frame)
 
@@ -589,8 +577,7 @@ class Observer:
         self, obs: npt.NDArray[Any], grid: npt.NDArray[Any], kgrid: npt.NDArray[Any], horizon: float, cam_h: float
     ) -> None:
         """Surfaces: inverse ground-plane sampling (each map cell -> the image pixel that sees it, through the horizon).
-        v26.2.7
-        (``lateralModel`` "geometry", fisheye): through the lens (``groundgeom.ground_pixel``, the exact inverse of
+        A tilted-pinhole run goes through the lens (``groundgeom.ground_pixel``, the exact inverse of
         ``ground_point``)."""
         gh, gw = self.gh, self.gw
         fwd = self.fwd
@@ -604,10 +591,7 @@ class Observer:
             ci = np.floor(np.where(ok, col_f, -1.0)).astype(np.int64)
         else:
             y = horizon + cam_h * self.f_px / (d * gh)
-            if self.lens:
-                x = 0.5 + np.arctan2(lat, d) / math.radians(self.hfov)
-            else:
-                x = 0.5 + lat * self.f_px / (d * gw) + self.cx_off / gw
+            x = 0.5 + lat * self.f_px / (d * gw) + self.cx_off / gw
             ri = np.floor(y * gh).astype(np.int64)
             ci = np.floor(x * gw).astype(np.int64)
         ok &= (ri >= 0) & (ri < gh) & (ci >= 0) & (ci < gw)
@@ -625,7 +609,7 @@ class Observer:
         dmap: npt.NDArray[Any],
     ) -> None:
         """Surfaces through the depth map (horizon off): every surface pixel is back-projected along its lens ray
-        (equidistant fisheye or pinhole)
+        (pinhole)
         at its z-depth x the depth scale, forward distance = z cos(pitch) - y sin(pitch) with the plane-fit pitch when
         the run has one, and splatted
         into the cells around it (the footprint of a pixel grows with range); nearer pixels are written last."""
@@ -642,17 +626,8 @@ class Observer:
         if self.geo.roll:
             cr, sr = math.cos(self.geo.roll), math.sin(self.geo.roll)
             px, py = px * cr - py * sr, px * sr + py * cr
-        if self.fisheye:
-            r = np.hypot(px, py)
-            theta = r / self.cam.fx
-            c_t = np.cos(theta)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                k = np.where(r > 0, np.sin(theta) / np.maximum(r, 1e-12), 0.0) / c_t
-            xn, yn = k * px, k * py
-            good = c_t > 1e-3
-        else:
-            xn, yn = px / self.f_px, py / self.f_px
-            good = np.ones(rr.size, dtype=bool)
+        xn, yn = px / self.f_px, py / self.f_px
+        good = np.ones(rr.size, dtype=bool)
         pitch = math.radians(float((frame.get("ego") or {}).get("depthPitchDeg") or 0.0))
         fwd = z * (math.cos(pitch) - yn * math.sin(pitch))
         right = xn * z + self.lat_off

@@ -9,14 +9,14 @@ from typing import Any
 import pytest
 
 from common_paths import find_common_dir
+from tests.phone_lens import PHONE_HFOV_DEG
 
 _BASE: dict[str, Any] = {
     "mount": "chest",
-    "hfov_deg": 118.0,
+    "hfov_deg": 65.0,
     "camera_height_m": 1.3,
     "step_length_m": None,
     "horizon_default": 0.45,
-    "projection": "fisheye",
     "distance_source": "ground",
     "depth_level_prior": None,
     "user_height_m": None,
@@ -39,7 +39,6 @@ _FIELDS = [
     "camera_height_m",
     "step_length_m",
     "horizon_default",
-    "projection",
     "distance_source",
     "depth_level_prior",
     "user_height_m",
@@ -77,9 +76,7 @@ def test_identity_of_moved_names() -> None:
     from engine.core import settings
 
     assert collision.CollisionSettings is settings.CollisionSettings
-    assert collision.resolve_projection is settings.resolve_projection
     assert collision.resolve_settings is settings.resolve_settings
-    assert collision.AUTO_FISHEYE_HFOV_DEG is settings.AUTO_FISHEYE_HFOV_DEG
     assert collision.DISTANCE_SOURCES is settings.DISTANCE_SOURCES
     assert collision.OBJECT_DISTANCES is settings.OBJECT_DISTANCES
     assert collision.SIDE_SIGN is settings.SIDE_SIGN
@@ -91,7 +88,6 @@ def test_identity_of_moved_names() -> None:
 def test_constants() -> None:
     from engine.core import settings
 
-    assert settings.AUTO_FISHEYE_HFOV_DEG == 100.0
     assert settings.DISTANCE_SOURCES == ("ground", "depth")
     assert settings.OBJECT_DISTANCES == ("depth", "ground-contact", "ground+depth")
     assert settings.SIDE_SIGN == {"left": -1.0, "center": 0.0, "right": 1.0}
@@ -110,84 +106,25 @@ def test_collision_settings_field_order() -> None:
 def test_collision_settings_positional_and_defaults() -> None:
     from engine.core.settings import CollisionSettings
 
-    s = CollisionSettings("chest", 118.0, 1.3, None, 0.45)
-    assert dataclasses.asdict(s) == {**_BASE, "projection": "rectilinear"}
-
-
-@pytest.mark.parametrize(
-    ("projection", "hfov", "expected"),
-    [
-        (None, 100, "fisheye"),
-        (None, 140, "fisheye"),
-        (None, 99.9, "rectilinear"),
-        (None, 60, "rectilinear"),
-        ("rectilinear", 140, "rectilinear"),
-        ("fisheye", 60, "fisheye"),
-        ("auto", 140, "fisheye"),
-        ("auto", 60, "rectilinear"),
-        ("bogus", 140, "fisheye"),
-        ("bogus", 60, "rectilinear"),
-    ],
-)
-def test_resolve_projection(projection: str | None, hfov: float, expected: str) -> None:
-    from engine.core.settings import resolve_projection
-
-    assert resolve_projection(projection, hfov) == expected
+    s = CollisionSettings("chest", 65.0, 1.3, None, 0.45)
+    assert dataclasses.asdict(s) == {**_BASE}
 
 
 @pytest.mark.parametrize("mount", [None, "left", "center", "right"])
-@pytest.mark.parametrize("hfov", [None, 100.0, 140.0])
-def test_resolve_settings_grid_unknown_and_default_mounts(mount: str | None, hfov: float | None) -> None:
+@pytest.mark.parametrize("hfov", [100.0, 140.0])
+def test_resolve_settings_grid_unknown_and_default_mounts(mount: str | None, hfov: float) -> None:
     from engine.core.settings import resolve_settings
 
-    # "left"/"center"/"right" are not mount presets: legacy falls back to the default mount "chest".
-    _check(resolve_settings(_real_config(), mount=mount, hfov_deg=hfov), hfov_deg=118.0 if hfov is None else hfov)
+    # v26.6.2: the mount argument is ignored (the mount presets are gone): every value gives the default camera "chest".
+    _check(resolve_settings(_real_config(), mount=mount, hfov_deg=hfov), hfov_deg=hfov)
 
 
-@pytest.mark.parametrize(
-    ("mount", "hfov", "over"),
-    [
-        ("head", None, {"mount": "head", "camera_height_m": 1.65, "horizon_default": 0.4}),
-        (
-            "head",
-            60.0,
-            {
-                "mount": "head",
-                "hfov_deg": 60.0,
-                "camera_height_m": 1.65,
-                "horizon_default": 0.4,
-                "projection": "rectilinear",
-            },
-        ),
-        ("head", 140.0, {"mount": "head", "hfov_deg": 140.0, "camera_height_m": 1.65, "horizon_default": 0.4}),
-        ("handheld", None, {"mount": "handheld", "camera_height_m": 1.1, "horizon_default": 0.5}),
-        (
-            "handheld",
-            60.0,
-            {
-                "mount": "handheld",
-                "hfov_deg": 60.0,
-                "camera_height_m": 1.1,
-                "horizon_default": 0.5,
-                "projection": "rectilinear",
-            },
-        ),
-        ("handheld", 140.0, {"mount": "handheld", "hfov_deg": 140.0, "camera_height_m": 1.1, "horizon_default": 0.5}),
-    ],
-)
-def test_resolve_settings_real_mounts(mount: str, hfov: float | None, over: dict[str, Any]) -> None:
-    from engine.core.settings import resolve_settings
-
-    _check(resolve_settings(_real_config(), mount=mount, hfov_deg=hfov), **over)
-
-
-def test_resolve_settings_depth_source_and_explicit_projection() -> None:
+def test_resolve_settings_depth_source() -> None:
     from engine.core.settings import resolve_settings
 
     _check(
-        resolve_settings(_real_config(), distance_source="depth", projection="rectilinear", hfov_deg=140.0),
+        resolve_settings(_real_config(), distance_source="depth", hfov_deg=140.0),
         hfov_deg=140.0,
-        projection="rectilinear",
         distance_source="depth",
     )
 
@@ -196,7 +133,7 @@ def test_resolve_settings_body_mode_default_height() -> None:
     from engine.core.settings import resolve_settings
 
     _check(
-        resolve_settings(_real_config(), user_height_m=1.7),
+        resolve_settings(_real_config(), user_height_m=1.7, hfov_deg=PHONE_HFOV_DEG),
         camera_height_m=1.224,
         step_length_m=0.7054999999999999,
         user_height_m=1.7,
@@ -217,9 +154,9 @@ def test_resolve_settings_body_mode_all_overrides() -> None:
         camera_side="left",
         step_length_m=0.5,
         camera_height_m=1.2,
-        projection="fisheye",
         use_horizon=False,
         object_distance="ground-contact",
+        hfov_deg=PHONE_HFOV_DEG,
     )
     _check(
         s,
@@ -241,7 +178,9 @@ def test_resolve_settings_body_waist_right() -> None:
     from engine.core.settings import resolve_settings
 
     _check(
-        resolve_settings(_real_config(), camera_location="waist", user_height_m=1.6, camera_side="right"),
+        resolve_settings(
+            _real_config(), camera_location="waist", user_height_m=1.6, camera_side="right", hfov_deg=PHONE_HFOV_DEG
+        ),
         camera_height_m=0.9279999999999999,
         step_length_m=0.664,
         user_height_m=1.6,
@@ -256,7 +195,7 @@ def test_resolve_settings_body_head_default_height() -> None:
     from engine.core.settings import resolve_settings
 
     _check(
-        resolve_settings(_real_config(), camera_location="head", camera_side="center"),
+        resolve_settings(_real_config(), camera_location="head", camera_side="center", hfov_deg=PHONE_HFOV_DEG),
         camera_height_m=1.83,
         step_length_m=0.7387,
         horizon_default=0.48,
@@ -270,26 +209,26 @@ def test_resolve_settings_body_head_default_height() -> None:
 def test_resolve_settings_unknown_mount_edge() -> None:
     from engine.core.settings import resolve_settings
 
-    _check(resolve_settings(_real_config(), mount="nope"))
+    _check(resolve_settings(_real_config(), mount="nope", hfov_deg=PHONE_HFOV_DEG))
 
 
 def test_resolve_settings_unknown_distance_source_edge() -> None:
     from engine.core.settings import resolve_settings
 
-    _check(resolve_settings(_real_config(), distance_source="x"))
+    _check(resolve_settings(_real_config(), distance_source="x", hfov_deg=PHONE_HFOV_DEG))
 
 
 def test_resolve_settings_unknown_object_distance_edge() -> None:
     from engine.core.settings import resolve_settings
 
-    _check(resolve_settings(_real_config(), object_distance="x"))
+    _check(resolve_settings(_real_config(), object_distance="x", hfov_deg=PHONE_HFOV_DEG))
 
 
 def test_resolve_settings_unknown_location_and_side_edge() -> None:
     from engine.core.settings import resolve_settings
 
     _check(
-        resolve_settings(_real_config(), camera_location="zzz", camera_side="zzz"),
+        resolve_settings(_real_config(), camera_location="zzz", camera_side="zzz", hfov_deg=PHONE_HFOV_DEG),
         camera_height_m=1.2816,
         step_length_m=0.7387,
         user_height_m=1.78,
@@ -304,21 +243,19 @@ def test_resolve_settings_missing_body_section_ignores_body_args() -> None:
     from engine.core.settings import resolve_settings
 
     cfg = {k: v for k, v in _real_config().items() if k not in ("body", "distance")}
-    _check(resolve_settings(cfg, user_height_m=1.7, camera_location="eye"))
+    _check(resolve_settings(cfg, user_height_m=1.7, camera_location="eye", hfov_deg=PHONE_HFOV_DEG))
 
 
-def test_resolve_settings_missing_presets_section_raises() -> None:
+def test_resolve_settings_missing_default_camera_raises() -> None:
     from engine.core.settings import resolve_settings
 
-    cfg = {k: v for k, v in _real_config().items() if k != "mountPresets"}
-    with pytest.raises(KeyError, match="mountPresets"):
-        resolve_settings(cfg)
+    cfg = {k: v for k, v in _real_config().items() if k != "defaultCamera"}
+    with pytest.raises(KeyError, match="defaultCamera"):
+        resolve_settings(cfg, hfov_deg=PHONE_HFOV_DEG)
 
 
 _MINI: dict[str, Any] = {
-    "defaultMount": "m",
-    "defaultHfovDeg": 90,
-    "mountPresets": {"m": {"horizon": 0.3, "cameraHeightM": 2.0, "depthLevelPrior": 2.5}},
+    "defaultCamera": {"mount": "m", "horizon": 0.3, "cameraHeightM": 2.0, "depthLevelPrior": 2.5},
 }
 
 
@@ -326,12 +263,11 @@ def test_resolve_settings_minimal_config_with_depth_prior() -> None:
     from engine.core.settings import resolve_settings
 
     _check(
-        resolve_settings(_MINI),
+        resolve_settings(_MINI, hfov_deg=90.0),
         mount="m",
         hfov_deg=90.0,
         camera_height_m=2.0,
         horizon_default=0.3,
-        projection="rectilinear",
         depth_level_prior=2.5,
     )
 
@@ -340,13 +276,12 @@ def test_resolve_settings_minimal_config_explicit_values() -> None:
     from engine.core.settings import resolve_settings
 
     _check(
-        resolve_settings(_MINI, camera_height_m=1.0, step_length_m=0.6, projection="fisheye", use_horizon=False),
+        resolve_settings(_MINI, camera_height_m=1.0, step_length_m=0.6, use_horizon=False, hfov_deg=90.0),
         mount="m",
         hfov_deg=90.0,
         camera_height_m=1.0,
         step_length_m=0.6,
         horizon_default=0.3,
-        projection="fisheye",
         depth_level_prior=2.5,
         use_horizon=False,
         step_length_user=True,
@@ -357,37 +292,39 @@ def test_resolve_settings_minimal_config_body_args_ignored_without_body() -> Non
     from engine.core.settings import resolve_settings
 
     _check(
-        resolve_settings(_MINI, user_height_m=1.7, camera_location="eye"),
+        resolve_settings(_MINI, user_height_m=1.7, camera_location="eye", hfov_deg=90.0),
         mount="m",
         hfov_deg=90.0,
         camera_height_m=2.0,
         horizon_default=0.3,
-        projection="rectilinear",
         depth_level_prior=2.5,
     )
 
 
-def test_mobile_height_prior_only_for_a_mobile_rig_without_lidar() -> None:
-    """v26.5.5: heightRatioMobile x height is a prior; GoPro, LiDAR runs and typed heights keep the legacy height."""
-    from engine.core.settings import mobile_height_prior, resolve_settings
+def test_phone_height_prior_only_without_lidar() -> None:
+    """v26.5.5: heightRatioMobile x height is a prior; LiDAR runs and typed heights keep the legacy height."""
+    from engine.core.settings import phone_height_prior, resolve_settings
 
     cfg = _real_config()
     chest = {"heightRatioMobile": cfg["body"]["cameraLocations"]["chest"]["heightRatioMobile"]}
-    s = resolve_settings(cfg, camera_location="chest", user_height_m=1.78)
+    s = resolve_settings(cfg, camera_location="chest", user_height_m=1.78, hfov_deg=PHONE_HFOV_DEG)
     assert s.camera_height_m == pytest.approx(0.72 * 1.78)
     assert s.camera_height_mobile_m == pytest.approx(chest["heightRatioMobile"] * 1.78)
-    assert mobile_height_prior(s, False, False) is s  # GoPro (not mobile)
-    assert mobile_height_prior(s, True, True) is s  # LiDAR run: measures its own height
-    m = mobile_height_prior(s, True, False)
+    assert phone_height_prior(s, True) is s  # LiDAR run: measures its own height
+    m = phone_height_prior(s, False)
     assert m.camera_height_m == pytest.approx(chest["heightRatioMobile"] * 1.78)
-    typed = resolve_settings(cfg, camera_location="chest", user_height_m=1.78, camera_height_m=1.2)
-    assert typed.camera_height_mobile_m is None and mobile_height_prior(typed, True, False) is typed
-    legacy = resolve_settings(cfg)  # no body mode
-    assert legacy.camera_height_mobile_m is None and mobile_height_prior(legacy, True, False) is legacy
-    # v26.5.16 A3: the no-LiDAR scale / offset (1 / 0 = untouched; never for GoPro or a LiDAR run)
-    assert mobile_height_prior(s, True, False, 1.0, 0.0).camera_height_m == pytest.approx(chest["heightRatioMobile"] * 1.78)
-    assert mobile_height_prior(s, True, False, 0.95, 0.01).camera_height_m == pytest.approx(chest["heightRatioMobile"] * 1.78 * 0.95 + 0.01)
-    assert mobile_height_prior(s, False, False, 0.9) is s and mobile_height_prior(s, True, True, 0.9) is s
+    typed = resolve_settings(
+        cfg, camera_location="chest", user_height_m=1.78, camera_height_m=1.2, hfov_deg=PHONE_HFOV_DEG
+    )
+    assert typed.camera_height_mobile_m is None and phone_height_prior(typed, False) is typed
+    legacy = resolve_settings(cfg, hfov_deg=PHONE_HFOV_DEG)  # no body mode
+    assert legacy.camera_height_mobile_m is None and phone_height_prior(legacy, False) is legacy
+    # v26.5.16 A3: the no-LiDAR scale / offset (1 / 0 = untouched; never for a LiDAR run)
+    assert phone_height_prior(s, False, 1.0, 0.0).camera_height_m == pytest.approx(chest["heightRatioMobile"] * 1.78)
+    assert phone_height_prior(s, False, 0.95, 0.01).camera_height_m == pytest.approx(
+        chest["heightRatioMobile"] * 1.78 * 0.95 + 0.01
+    )
+    assert phone_height_prior(s, True, 0.9) is s
 
 
 # --- v26.5.14: step prior = stepRatio x height (gender and step size dropped) ----------------------------------
@@ -400,12 +337,12 @@ def test_medium_reproduces_the_old_priors() -> None:
 
     cfg = _real_config()
     for loc, ratio in (("waist", 0.58), ("chest", 0.72), ("eye", 0.94)):
-        s = resolve_settings(cfg, camera_location=loc, user_height_m=1.78)
+        s = resolve_settings(cfg, camera_location=loc, user_height_m=1.78, hfov_deg=PHONE_HFOV_DEG)
         assert s.camera_height_m == pytest.approx(ratio * 1.78)
         assert s.step_length_m == pytest.approx(0.415 * 1.78) and s.step_ratio == pytest.approx(0.415)
-    head = resolve_settings(cfg, camera_location="head", user_height_m=1.78)
+    head = resolve_settings(cfg, camera_location="head", user_height_m=1.78, hfov_deg=PHONE_HFOV_DEG)
     assert head.camera_height_m == pytest.approx(1.78 + 0.05)
-    chest = resolve_settings(cfg, camera_location="chest", user_height_m=1.78)
+    chest = resolve_settings(cfg, camera_location="chest", user_height_m=1.78, hfov_deg=PHONE_HFOV_DEG)
     assert chest.camera_height_mobile_m == pytest.approx(0.79 * 1.78)
 
 
@@ -413,7 +350,7 @@ def test_step_prior_is_the_ratio_times_the_height() -> None:
     from engine.core.settings import resolve_settings, step_ratio
 
     cfg = _real_config()
-    s = resolve_settings(cfg, camera_location="chest", user_height_m=1.78)
+    s = resolve_settings(cfg, camera_location="chest", user_height_m=1.78, hfov_deg=PHONE_HFOV_DEG)
     assert s.step_length_m == pytest.approx(0.415 * 1.78) and s.step_ratio == pytest.approx(0.415)
     assert step_ratio(cfg) == pytest.approx(0.415)
     assert not hasattr(s, "sex") and not hasattr(s, "step_size")
@@ -424,9 +361,16 @@ def test_typed_values_win_and_legacy_mode_has_no_step_ratio() -> None:
     from engine.core.settings import resolve_settings
 
     cfg = _real_config()
-    t = resolve_settings(cfg, camera_location="chest", user_height_m=1.78, camera_height_m=1.1, step_length_m=0.6)
+    t = resolve_settings(
+        cfg,
+        camera_location="chest",
+        user_height_m=1.78,
+        camera_height_m=1.1,
+        step_length_m=0.6,
+        hfov_deg=PHONE_HFOV_DEG,
+    )
     assert t.camera_height_m == 1.1 and t.step_length_m == 0.6 and t.step_length_user
-    legacy = resolve_settings(cfg)  # no body mode
+    legacy = resolve_settings(cfg, hfov_deg=PHONE_HFOV_DEG)  # no body mode
     assert legacy.step_ratio is None and legacy.step_length_m is None
 
 
@@ -447,3 +391,14 @@ def test_stature_table_has_world_and_the_countries() -> None:
     for code, v in d["countries"].items():
         assert len(code) == 2 and code.isupper() and set(v) == {"name", "heightM"}, code
         assert 1.4 < v["heightM"] < 1.95, code
+
+
+def test_there_is_no_default_field_of_view() -> None:
+    """v26.6.3: the field of view is the device's lens (header hfov / frame K); without it there is none."""
+    from engine.core.settings import NoLensError, resolve_settings
+
+    assert "defaultHfovDeg" not in _real_config()
+    with pytest.raises(NoLensError, match="no lens information"):
+        resolve_settings(_real_config())
+    with pytest.raises(NoLensError):
+        resolve_settings(_real_config(), hfov_deg=None)

@@ -27,6 +27,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 
+def ticks_of(req: dict) -> list[float]:  # type: ignore[type-arg]
+    """The analysed-frame ticks of a run request: the listed times of a frame-list run (v26.6.0, no ``fps`` needed), else ``start + k / fps``."""
+    if req.get("frameTimes"):
+        return [float(t) for t in req["frameTimes"]]
+    start, fps = float(req["start"]), float(req.get("fps") or 6.0)
+    return [start + k / fps for k in range(int(np.ceil((float(req["end"]) - start) * fps - 1e-9)))]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True, help="source run id (grids / motion are linked from it)")
@@ -57,14 +65,14 @@ def main() -> int:
     sens = recordings.sensors_for(rec["id"]) if rec.get("telemetry") else None
     reader = _FrameReader(rec, motion_end=None, frame_times=(sens or {}).get("frame_t"))
     model = DepthModel(torch.device("cuda"), "hkm")
-    fps, start = float(req["fps"]), float(req["start"])
-    n_target = int(np.ceil((float(req["end"]) - start) * fps - 1e-9))
+    ticks = ticks_of(req)
+    n_target = len(ticks)
     maps: list[np.ndarray] = []
     times: list[float] = []
     t0 = time.time()
     try:
         for k in range(n_target):
-            got = reader.read(start + k / fps)
+            got = reader.read(ticks[k])
             if got is None:
                 break
             frame_t, bgr = got
@@ -84,9 +92,9 @@ def main() -> int:
         return 1
     new = Path(a.lab_dir) / "runs" / a.new
     new.mkdir(parents=True, exist_ok=True)
-    for n in ("grids.npz", "motion.npz"):
+    for n in ("grids.npz", "motion.npz", "sensor_cutoff.npz"):  # the last one only exists for frame-list runs (v26.6.0)
         link = new / n
-        if not link.exists():
+        if (src / n).exists() and not link.exists():
             link.symlink_to((src / n).resolve())
     np.savez_compressed(
         new / "depth.npz",

@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 
 import collision as col
-from tests.test_collision import (CONFIG, FPS, HFOV, NAMES, SETTINGS, W, H, _item, _set_clock, approach_frames, base_grid,
+from tests.phone_lens import PHONE_HFOV_DEG
+from tests.test_collision import (CONFIG, FPS, NAMES, SETTINGS, _item, _set_clock, approach_frames, base_grid,
                             hz, motion, place, run, speech)
 
 DH, DW = 68, 120
@@ -129,39 +130,18 @@ def test_beeps_episode_text_and_events_carry_clock_text():
 # Projection
 # --------------------------------------------------------------------------
 
-def test_resolve_projection_auto_by_hfov():
-    assert col.resolve_projection(None, 118) == "fisheye" and col.resolve_projection("auto", 100) == "fisheye"
-    assert col.resolve_projection(None, 99.9) == "rectilinear" and col.resolve_projection("auto", 70) == "rectilinear"
-    assert col.resolve_projection("rectilinear", 118) == "rectilinear" and col.resolve_projection("fisheye", 60) == "fisheye"
+def test_resolve_settings_stores_distance_source():
+    s = col.resolve_settings(CONFIG, hfov_deg=PHONE_HFOV_DEG)
+    assert s.distance_source == "ground"
+    s = col.resolve_settings(CONFIG, "chest", 90, None, None, distance_source="depth")
+    assert s.distance_source == "depth"
+    assert col.resolve_settings(CONFIG, distance_source="fused", hfov_deg=PHONE_HFOV_DEG).distance_source == "ground"   # dropped in v26.1.10
+    assert col.resolve_settings(CONFIG, distance_source="bogus", hfov_deg=PHONE_HFOV_DEG).distance_source == "ground"
 
 
-def test_resolve_settings_stores_projection_and_distance_source():
-    s = col.resolve_settings(CONFIG)
-    assert (s.projection, s.distance_source) == ("fisheye", "ground")
-    s = col.resolve_settings(CONFIG, "chest", 90, None, None, "fisheye", "depth")
-    assert (s.projection, s.distance_source) == ("fisheye", "depth")
-    assert col.resolve_settings(CONFIG, distance_source="fused").distance_source == "ground"   # dropped in v26.1.10
-    assert col.resolve_settings(CONFIG, hfov_deg=90).projection == "rectilinear"
-    assert col.resolve_settings(CONFIG, distance_source="bogus").distance_source == "ground"
-
-
-def test_fisheye_vs_rectilinear_bearing_at_x_075():
-    assert col.bearing_deg(0.75, 118, "fisheye") == pytest.approx(29.5)
-    assert col.bearing_deg(0.75, 118, "rectilinear") == pytest.approx(math.degrees(math.atan(0.5 * math.tan(math.radians(59)))))
-    assert col.bearing_deg(0.75, 118) == col.bearing_deg(0.75, 118, "rectilinear")
-    assert col.bearing_deg(0.25, 118, "fisheye") == pytest.approx(-29.5) and col.bearing_deg(0.5, 118, "fisheye") == 0.0
-    assert col.bearing_deg(0.75, 118, "rectilinear") - col.bearing_deg(0.75, 118, "fisheye") > 9
-
-
-def test_projection_changes_bearing_clock_and_pan_but_not_geometry():
-    frames = approach_frames(lat=2.0, d0=14.0, seconds=4, half_w=3.0)
-    docs = {p: run(frames, settings=dataclasses.replace(SETTINGS, projection=p))[0] for p in ("fisheye", "rectilinear")}
-    assert docs["fisheye"]["projection"] == "fisheye" and docs["rectilinear"]["projection"] == "rectilinear"
-    a, b = hz(docs["fisheye"], "pole"), hz(docs["rectilinear"], "pole")
-    assert a and len(a) == len(b)
-    for (_, x), (_, y) in zip(a, b):
-        assert (x["distanceM"], x["lateralM"], x["stepsTo"], x["role"]) == (y["distanceM"], y["lateralM"], y["stepsTo"], y["role"])
-        assert x["bearingDeg"] < y["bearingDeg"] and x["pan"] < y["pan"]
+def test_bearing_at_x_075_is_the_pinhole_one():
+    assert col.bearing_deg(0.75, 65) == pytest.approx(math.degrees(math.atan(0.5 * math.tan(math.radians(32.5)))))
+    assert col.bearing_deg(0.25, 65) == pytest.approx(-col.bearing_deg(0.75, 65)) and col.bearing_deg(0.5, 65) == 0.0
 
 
 # --------------------------------------------------------------------------
@@ -221,11 +201,11 @@ def test_depth_lateral_follows_the_depth_distance():
     dd, _ = col.run_collision(*args, with_source("depth"), None, depth_doc(10, 20.0))
     a, b = last(gd), last(dd)
     assert b["distanceM"] == 20.0 and b["bearingDeg"] == a["bearingDeg"]
-    # v26.2.7: the lateral is the lens ray of the base pixel at the depth distance (these settings are a fisheye): it grows linearly with the
-    # distance (same ray), and is narrower than the pinhole value the ground mode rescales (a pinhole lateral is ~45 % too wide off axis)
+    # the pinhole lateral keeps its bearing at the new distance: it grows linearly with the distance and is the ground lateral
+    # rescaled (v26.6.3: the fisheye lens-ray lateral, narrower than this, was deleted)
     half, _ = col.run_collision(*args, with_source("depth"), None, depth_doc(10, 10.0))
     assert b["lateralM"] == pytest.approx(2.0 * last(half)["lateralM"], rel=0.01)
-    assert 0.5 * a["lateralM"] * 20.0 / a["distanceM"] < b["lateralM"] < 0.9 * a["lateralM"] * 20.0 / a["distanceM"]
+    assert b["lateralM"] == pytest.approx(a["lateralM"] * 20.0 / a["distanceM"], rel=0.01)
 
 
 def test_ground_mode_with_depth_is_identical_to_without_apart_from_depth_m():

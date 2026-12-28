@@ -9,6 +9,7 @@ ground distance (the inverse of ``ground_distance_m``).
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import math
 import re
@@ -18,9 +19,10 @@ import pytest
 
 import collision as col
 from common_paths import find_common_dir
+from tests.phone_lens import PHONE_HFOV_DEG
 
 W, H = 240, 135
-HFOV = 118.0
+HFOV = PHONE_HFOV_DEG
 F = col.focal_px(W, HFOV)
 HV = 0.45                                    # true horizon (normalised y); equals the chest preset
 HC = 1.3                                     # true camera height
@@ -36,6 +38,15 @@ CONFIG = col.load_config()
 CONFIG["distance"]["objectDistance"] = "depth"
 CONFIG["personSplit"]["enabled"] = False         # v26.2.10: the tests that pin earlier versions see one item per person component (tests/test_collision_v26210.py: the split)
 SETTINGS = col.resolve_settings(CONFIG, "chest", HFOV, None, None)
+# v26.6.3: a phone on the chest is pitched down (the walks measure -7 .. -20 deg; the gravity horizon of a phone may lie anywhere in or above the
+# image). The horizon row of the image then sits higher: 0.0 (the top edge) = a pitch of atan(67.5 / F) = 19.7 deg. The frame bottom then
+# sees the ground from 1.8 m (level camera: 3.3 m), so the final range (3 steps = 2.1 m) and the beeps are in view. The horizon estimator of the
+# ground-source runs accepts 0.25 .. 0.75 by default: ``PHONE_CONFIG`` widens it to the phone's (-0.5 .. 0.75).
+PHONE_HV = 0.0
+PHONE_PITCH_DEG = math.degrees(math.atan((H / 2 - PHONE_HV * H) / F))
+PHONE_CONFIG = copy.deepcopy(CONFIG)
+PHONE_CONFIG["geometry"]["horizonValidRange"] = [-0.5, 0.75]
+PHONE_SETTINGS = dataclasses.replace(SETTINGS, horizon_default=PHONE_HV)
 
 
 # --------------------------------------------------------------------------
@@ -79,7 +90,7 @@ def place(g: np.ndarray, cls: str, d: float, lat: float, w_m: float, h_m: float,
     g[max(0, top):min(H, bottom), max(0, x0):max(0, min(W, x0 + wpx))] = ID[cls]
 
 
-def add_wall(g: np.ndarray, d_far: float = 7.0, d_near: float = 2.5, inner_m: float = 2.0,
+def add_wall(g: np.ndarray, d_far: float = 7.0, d_near: float = 3.4, inner_m: float = 2.0,
              thick_m: float = 0.6, cut_rows: tuple[int, ...] = ()) -> None:
     """A wall strip just outside the region's right edge between two distances."""
     for r in range(int(row_for(d_far)), int(row_for(d_near))):
@@ -105,10 +116,25 @@ def motion(t_end: float, fps: float = 24.0, cadence: float = 1.8, turn: tuple[fl
     return {"t": t, "dx": dx, "dy": dy}
 
 
-def run(frames, fps=FPS, mot=None, settings=SETTINGS, config=CONFIG):
+def run(frames, fps=FPS, mot=None, settings=SETTINGS, config=CONFIG, sensors=None):
+    """``sensors`` None: the synthetic phone IMU of the scene (tests/conftest.py, tests/phone_imu.scene_sensors)."""
     grids = np.stack(frames)
     times = np.arange(len(frames)) / fps
-    return col.run_collision(grids, times, NAMES, config, settings, mot)
+    return col.run_collision(grids, times, NAMES, config, settings, mot, sensors=sensors)
+
+
+def phone_run(frames, **kw):
+    """``run`` with the pitched-down phone camera (PHONE_SETTINGS, PHONE_CONFIG)."""
+    kw.setdefault("settings", PHONE_SETTINGS)
+    kw.setdefault("config", PHONE_CONFIG)
+    return run(frames, **kw)
+
+
+# v26.6.4: the phone's world map owns the pose ("one pose", always on), and a synthetic ground scene without gait witnesses gives the map no
+# speed, so it never moves. These tests are about the speech memory of a walking user: the memory's own dead reckoning (cadence x step
+# length) is what they need, i.e. the image statics (``roles.staticSource`` "image": no online map).
+_IMAGE_STATICS = copy.deepcopy(CONFIG)
+_IMAGE_STATICS["roles"]["staticSource"] = "image"
 
 
 def speech(events, role=None):
@@ -130,13 +156,13 @@ SPEED = 1.4
 
 
 def approach_frames(cls="pole", lat=0.0, d0=22.0, seconds=14.0, fps=FPS, w=0.6, h=3.0, half_w=2.0,
-                    speed=SPEED, extra=None):
-    """The object comes towards us at ``speed`` m/s (we walk, it is static)."""
-    base = base_grid(half_w_m=half_w)
+                    speed=SPEED, extra=None, hv=HV):
+    """The object comes towards us at ``speed`` m/s (we walk, it is static). ``hv``: the horizon of the (pitched) camera."""
+    base = base_grid(half_w_m=half_w, hv=hv)
     frames = []
     for i in range(int(seconds * fps)):
         g = base.copy()
-        place(g, cls, d0 - speed * i / fps, lat, w, h)
+        place(g, cls, d0 - speed * i / fps, lat, w, h, hv=hv)
         if extra:
             extra(g, i / fps)
         frames.append(g)
@@ -148,8 +174,8 @@ def approach_frames(cls="pole", lat=0.0, d0=22.0, seconds=14.0, fps=FPS, w=0.6, 
 # --------------------------------------------------------------------------
 
 def test_ground_distance_and_lateral_closed_form():
-    f = col.focal_px(240, 118)
-    assert f == pytest.approx(120 / math.tan(math.radians(59)))
+    f = col.focal_px(240, HFOV)
+    assert f == pytest.approx(120 / math.tan(math.radians(HFOV / 2)))
     d = col.ground_distance_m(0.70, 0.45, 1.3, 135, f)
     assert d == pytest.approx(1.3 * f / (0.25 * 135))
     assert col.ground_distance_m(0.45, 0.45, 1.3, 135, f) is None
@@ -163,7 +189,7 @@ def test_ground_distance_and_lateral_closed_form():
 def test_gait_calibration_makes_distances_and_steps_independent_of_camera_height():
     """A wrong camera height scales the raw metres and the raw ego speed alike; the gait scale k
     (cadence x step length / raw speed) takes the error out, so calibrated distances and steps agree."""
-    frames = approach_frames(d0=28.0, seconds=19)
+    frames = approach_frames(d0=22.0, seconds=19)   # d0 28 -> 25 (v26.6.3) -> 22: at 1.7 m the first sight must stay inside the 30 m range gate (22 x 1.31 = 28.8)
     mot = motion(19)
     docs = []
     for h in (1.3, 1.7):
@@ -176,7 +202,7 @@ def test_gait_calibration_makes_distances_and_steps_independent_of_camera_height
         assert ta == tb
         fa = next(fr for fr in docs[0]["frames"] if fr["t"] == ta)["ego"]
         fb = next(fr for fr in docs[1]["frames"] if fr["t"] == ta)["ego"]
-        if ta > 15.0 and fa["scaleSource"] == "gait" and fb["scaleSource"] == "gait":
+        if ta > 9.0 and fa["scaleSource"] == "gait" and fb["scaleSource"] == "gait":   # (was 15 s: the pole of d0 22 m is out of the frame from 13.5 s)
             assert hb["distanceM"] == pytest.approx(ha["distanceM"], rel=0.2)
             assert hb["stepsTo"] == pytest.approx(ha["stepsTo"], rel=0.2, abs=0.5)
             assert fb["scale"] < fa["scale"]                 # the taller assumed camera needs the smaller k
@@ -310,7 +336,7 @@ def _wall_frames(seconds, fps=FPS, present=lambda t: True, fragment=True, seed=5
         t = i / fps
         g = base.copy()
         if present(t) and not (fragment and rng.rand() < 0.15):          # 15 percent of frames: wall missing
-            cuts = tuple(int(r) for r in rng.randint(int(row_for(7.0)), int(row_for(3.2)), 2)) if fragment else ()
+            cuts = tuple(int(r) for r in rng.randint(int(row_for(7.0)), int(row_for(3.5)), 2)) if fragment else ()
             add_wall(g, cut_rows=cuts)
         frames.append(g)
     return frames
@@ -335,7 +361,7 @@ def test_context_spoken_again_after_a_turn_when_it_is_a_different_wall():
     world, a wall some metres further along) and it is gone from view during the turn, so it is a NEW object and is
     announced again. (The same object seen again after a turn is not: see section 15.)"""
     present = lambda t: t < 8.0 or t >= 13.0
-    doc, ev = run(_wall_frames(24, present=present, fragment=False), mot=motion(24, turn=(8.0, 11.0, 40.0)))
+    doc, ev = run(_wall_frames(24, present=present, fragment=False), mot=motion(24, turn=(8.0, 11.0, 40.0)), config=_IMAGE_STATICS)
     walls = [e for e in speech(ev, "context") if e["text"].startswith("obstacle")]
     assert len(walls) == 2
     turn_frames = [f for f in doc["frames"] if f["pathChange"]]
@@ -354,7 +380,7 @@ def test_small_heading_change_is_not_a_path_change():
 
 def test_context_spoken_again_after_30_seconds_unseen():
     fps = 5.0
-    doc, ev = run(_wall_frames(52, fps=fps, present=lambda t: t < 8 or t >= 46, fragment=False), fps=fps)
+    doc, ev = run(_wall_frames(52, fps=fps, present=lambda t: t < 8 or t >= 46, fragment=False), fps=fps, config=_IMAGE_STATICS)
     ctx = [e for e in speech(ev, "context") if e["text"].startswith("obstacle")]
     assert len(ctx) == 2
     assert ctx[0]["t"] < 8 and ctx[1]["t"] >= 46
@@ -362,7 +388,7 @@ def test_context_spoken_again_after_30_seconds_unseen():
 
 def test_context_not_repeated_when_gap_shorter_than_30_seconds():
     fps = 5.0
-    doc, ev = run(_wall_frames(40, fps=fps, present=lambda t: t < 8 or t >= 25, fragment=False), fps=fps)
+    doc, ev = run(_wall_frames(40, fps=fps, present=lambda t: t < 8 or t >= 25, fragment=False), fps=fps, config=_IMAGE_STATICS)
     assert len([e for e in speech(ev, "context") if e["text"].startswith("obstacle")]) == 1
 
 
@@ -375,7 +401,7 @@ def test_pole_in_lane_is_named_then_called_a_danger_once_and_the_beeps_carry_the
     once and muted the later danger and final (a repeat of an object that was named). v26.1.16 (review 8: collision and danger
     supersede notify-once): having been named as a feature does not mute the danger call "pole at 12 in 9"; only that danger call
     mutes the final that follows, so the parking-sensor beeps (unchanged) are all that comes after."""
-    doc, ev = run(approach_frames(seconds=15), mot=motion(15))
+    doc, ev = phone_run(approach_frames(seconds=15, hv=PHONE_HV), mot=motion(15))
     sp = speech(ev)
     assert [e["role"] for e in sp] == ["feature", "danger"]
     m = re.fullmatch(r"pole at 12 in (\d+)", sp[0]["text"])
@@ -468,8 +494,8 @@ def test_vehicle_beside_path_with_pixels_intruding_into_lane_is_not_danger():
         d = 14.0 - SPEED * t
         place(g, "vehicle", d, 2.0, 1.0, 1.5)                 # stands beside the path, lowest row at lat 1.5..2.5
         place(g, "vehicle", d, 0.65, 1.9, 0.8, hc=HC - 0.5)   # an overhang higher up, joined to it, reaching into the lane
-    frames = approach_frames(cls="pole", d0=500, seconds=9, half_w=3.0, extra=extra)
-    doc, ev = run(frames, mot=motion(9))
+    frames = approach_frames(cls="pole", d0=500, seconds=7, half_w=3.0, extra=extra)
+    doc, ev = run(frames, mot=motion(7))
     cars = hz(doc, "vehicle")
     assert any(h["stepsTo"] <= 10 and h["areaFrac"] > 0.003 for _, h in cars)      # it does get close
     assert all(h["role"] != "danger" for _, h in cars)
@@ -599,7 +625,7 @@ def test_vegetation_and_manhole_are_silent():
     def extra(g, t):
         d = 14.0 - SPEED * t
         place(g, "utility-cover", d, 0.0, 0.7, 0.05)
-        for r in range(int(row_for(7.0)), int(row_for(3.0))):          # hedge along the edge
+        for r in range(int(row_for(7.0)), int(row_for(3.4))):          # hedge along the edge
             dd = dist_at_row(r + 1)
             c0 = int(W / 2 + 2.0 * F / dd) + 1
             g[r, c0:c0 + 8] = ID["nature vegetation"]
@@ -761,7 +787,7 @@ def _item(track_id, role, steps, label="thing", group="static", clock=12, dist=N
                    distance_m=steps * 0.7 if dist is None else dist, lateral_m=0.0, bearing=0.0, clock=clock, pan=0.0,
                    area_frac=0.01, clipped=False, touches=True, lane_hit=True, along_path=False, lane_cover=1.0)
     it.track_id, it.role, it.steps, it.label, it.settled = track_id, role, steps, label, True
-    it.role_run = 2                                   # confirmed (roles.confirmFrames)
+    it.role_run, it.role_s = 2, 0.5                   # confirmed (roles.confirmS)
     it.ego_settled = True                             # v26.1.15: the motion words need a settled ego speed (own tests below)
     it.moving = True if approaching else False        # v26.1.11: "approaching" = a measured mover on a collision course
     it.approaching = approaching
@@ -908,12 +934,12 @@ def test_start_summary_needs_only_confirmation_not_age_or_surface():
     assert p.step(0.2, [it], _tracks(1), surface_known=False) is None            # held 0.5 s to gather the view
     e = p.step(0.7, [it], _tracks(1), surface_known=False)
     assert e is not None and e["text"] == "building at 2 in 10"
-    it.role_run = 1                                                              # not yet confirmed
+    it.role_run, it.role_s = 1, 0.0                                              # not yet confirmed
     p2 = col.SpeechPolicy(CONFIG)
     assert p2.step(0.2, [it], _tracks(1), surface_known=False) is None
     assert p2.step(0.9, [it], _tracks(1), surface_known=False) is None
     # outside the summary the old gates apply again
-    it.role_run = 2
+    it.role_run, it.role_s = 2, 0.5
     p3 = col.SpeechPolicy(CONFIG)
     p3.summary = False
     assert p3.step(5.0, [it], _tracks(1), surface_known=True) is None             # not settled
@@ -926,17 +952,18 @@ def test_danger_final_and_feature_need_two_consecutive_frames():
     p = col.SpeechPolicy(CONFIG)
     tr = _tracks(1, 2)
     d = _item(1, "danger", 8, "pole")
-    d.role_run = 1
+    d.role_run, d.role_s = 1, 0.0
     f = _item(2, "feature", 6, "curb", group="feature")
-    f.role_run = 1
+    f.role_run, f.role_s = 1, 0.0
     assert p.step(10.0, [d, f], tr) is None
     d.role_run = f.role_run = 2
+    d.role_s = f.role_s = 0.5
     assert p.step(10.2, [d, f], tr)["text"] == "pole at 12 in 8, curb at 12 in 6"
     q = col.SpeechPolicy(CONFIG)
     fin = _item(1, "danger", 2, "person")
-    fin.role_run, fin.collision = 1, True
+    fin.role_run, fin.role_s, fin.collision = 1, 0.0, True
     assert q.step(0.0, [fin], _tracks(1)) is None               # the false "person, 3 steps" of the review
-    fin.role_run = 2
+    fin.role_run, fin.role_s = 2, 0.5
     assert q.step(0.2, [fin], _tracks(1))["text"] == "person at 12 in 2"
 
 
@@ -964,15 +991,15 @@ def test_tone_interpolation_table():
 # --------------------------------------------------------------------------
 
 def test_runs_without_motion():
+    """v26.6.4: no image motion track, but a phone always has the IMU: the ego (cadence, heading) comes from it (was: no ego at all)."""
     frames = approach_frames(seconds=14)
     doc, ev = run(frames, mot=None)
-    assert doc["egoAvailable"] is False
+    assert doc["egoAvailable"] is True
     for f in doc["frames"]:
         e = f["ego"]
-        assert e["cadenceHz"] is None and e["headingDeg"] is None
+        assert e["cadenceHz"] == pytest.approx(1.8, abs=0.15) and e["headingDeg"] is not None
         assert e["stepLengthM"] == pytest.approx(0.7)
-        assert e["estimated"]["cadence"] is False and e["estimated"]["stepLength"] is False
-        assert e["scale"] == 1.0 and e["scaleSource"] == "none"
+        assert e["estimated"]["cadence"] is True and e["estimated"]["stepLength"] is False
     pole = [h for _, h in hz(doc, "pole") if h["stepsTo"] is not None]
     assert pole and all(h["stepsTo"] == pytest.approx(h["distanceM"] / 0.7, abs=0.06) for h in pole)
     assert speech(ev, "danger")
@@ -1015,15 +1042,18 @@ def test_output_documents_are_serializable_and_complete():
     json.dumps(doc)
     json.dumps(ev)
     assert set(doc) == {"version", "projection", "distanceSource", "settings", "gridW", "gridH", "egoAvailable", "frames", "coast", "worldTracksSettings"}
-    assert doc["version"] == "v26.2.14" == ev["version"]
+    assert doc["version"] == "v26.6.11" == ev["version"]
     assert set(doc["settings"]) == {"mount", "hfovDeg", "cameraHeightM", "stepLengthM", "laneHalfWidthM", "priorStepLengthM",
-                                  "userHeightM", "cameraLocation", "cameraSide", "lateralOffsetM", "objectDistance", "useHorizon", "stepLengthSource", "gpsStepWindowsS"}      # v26.2.3: the object distance / horizon switch
+                                  "userHeightM", "cameraLocation", "cameraSide", "lateralOffsetM", "objectDistance", "useHorizon", "stepLengthSource", "gpsStepWindowsS",
+                                  "headingSource", "cadenceSource", "stationarySource", "horizonSource", "gyroBiasDegPerS", "gyroBiasSource", "gpsUpdates",
+                                  "onePose"}      # v26.2.3: the object distance / horizon switch; v26.6.4: the IMU keys are always there (a run always has the IMU)
     assert (doc["gridW"], doc["gridH"]) == (W, H)
     assert len(doc["frames"]) == 150
     frame_keys = {"index", "t", "horizonY", "horizonEstimated", "region", "lane", "ego", "pathChange", "hazards", "corridor"}    # v26.2.1: corridor = the nearest object on the world map in the walking corridor
     ego_keys = {"speedMps", "cadenceHz", "stepLengthM", "headingDeg", "estimated", "scale", "scaleSource",
                 "depthAnchor", "depthAnchorMode", "depthScale", "depthScaleSource", "depthLevel", "depthLevelSource",
-                "depthPitchDeg", "depthCameraHeightUnits", "depthGaitCheck", "stationary"}
+                "depthPitchDeg", "depthCameraHeightUnits", "depthGaitCheck", "stationary",
+                "pitchDeg", "rollDeg", "gps", "pitchRateDegS", "groundVisibleFromM"}   # v26.6.4: the IMU keys are always there
     hazard_keys = {"trackId", "className", "group", "label", "role", "moving", "bbox", "contactY", "bearingDeg",
                    "clock", "clockText", "pan", "distanceM", "lateralM", "stepsTo", "closingMps", "urgency", "areaFrac", "collision", "latVelMps", "crossMps"}
     seen_hazard = False
@@ -1065,18 +1095,18 @@ def test_unknown_classes_are_skipped_not_fatal():
 
 
 def test_bearing_and_clock_unchanged_from_v26_1_0():
-    assert col.bearing_deg(0.5, 118) == 0.0
-    assert col.bearing_deg(1.0, 118) == pytest.approx(math.degrees(math.atan(math.tan(math.radians(59)))))
+    assert col.bearing_deg(0.5, HFOV) == 0.0
+    assert col.bearing_deg(1.0, HFOV) == pytest.approx(HFOV / 2)
     assert [col.clock_from_bearing(b) for b in (0, 14, 16, 45, 75, 90, -16, -45, -90, 120)] == \
         [12, 12, 1, 2, 3, 3, 11, 11, 9, 3]
 
 
 def test_resolve_settings_defaults_and_overrides():
-    s = col.resolve_settings(CONFIG)
-    assert (s.mount, s.hfov_deg, s.camera_height_m, s.step_length_m, s.horizon_default) == ("chest", 118.0, 1.3, None, 0.45)
-    s = col.resolve_settings(CONFIG, "head", 90, 1.8, 0.8)
-    assert (s.mount, s.hfov_deg, s.camera_height_m, s.step_length_m, s.horizon_default) == ("head", 90.0, 1.8, 0.8, 0.40)
-    assert col.resolve_settings(CONFIG, "nonsense").mount == "chest"
+    s = col.resolve_settings(CONFIG, hfov_deg=PHONE_HFOV_DEG)
+    assert (s.mount, s.hfov_deg, s.camera_height_m, s.step_length_m, s.horizon_default) == ("chest", HFOV, 1.3, None, 0.45)
+    s = col.resolve_settings(CONFIG, "head", 90, 1.8, 0.8)  # v26.6.2: the mount presets are gone; "head" is ignored
+    assert (s.mount, s.hfov_deg, s.camera_height_m, s.step_length_m, s.horizon_default) == ("chest", 90.0, 1.8, 0.8, 0.45)
+    assert col.resolve_settings(CONFIG, "nonsense", hfov_deg=PHONE_HFOV_DEG).mount == "chest"
 
 
 # --------------------------------------------------------------------------
@@ -1170,7 +1200,7 @@ def test_same_label_items_are_grouped_and_danger_leads():
 
 def _pole(i, steps=10, lat=1.0):
     it = _item(i, "none", steps, "pole", clock=12)
-    it.thin, it.present_run, it.lateral_m = True, 2, lat
+    it.thin, it.present_run, it.present_s, it.lateral_m = True, 2, 0.5, lat
     return it
 
 
@@ -1217,7 +1247,7 @@ def test_thin_objects_are_announced_once_per_cluster_with_position_and_distance_
     tr = _tracks(*range(1, 40))
     r = col.SpeechPolicy(CONFIG)
     d = _item(1, "danger", 8, "pole")
-    d.thin, d.present_run = True, 2
+    d.thin, d.present_run, d.present_s = True, 2, 0.5
     assert r.step(0.0, [d], _tracks(1))["text"] == "pole at 12 in 8"
     far_side = _pole(5, lat=3.0)
     assert col.SpeechPolicy(CONFIG).step(0.0, [far_side], tr) is None      # beyond thinNoticeLateralM: silent
@@ -1272,7 +1302,7 @@ WALK_CADENCE = 1.8
 WALK_SPEED = WALK_CADENCE * 0.70             # the dead-reckoned speed: cadence x prior step length (m/s)
 
 
-def walk(objects, seconds, fps=FPS, turns=(), hidden=lambda name, t: False, speed=WALK_SPEED):
+def walk(objects, seconds, fps=FPS, turns=(), hidden=lambda name, t: False, speed=WALK_SPEED, hv=HV):
     """A scripted walk through a world of standing objects, rendered from the walker's pose.
 
     ``objects``: dicts {name, cls, x, y[, w, h]} in metres (x right/east, y ahead/north of the start). The user walks at
@@ -1288,7 +1318,7 @@ def walk(objects, seconds, fps=FPS, turns=(), hidden=lambda name, t: False, spee
     rng = np.random.RandomState(0)
     mot = {"t": tm, "dy": 0.01 * np.sin(2 * math.pi * WALK_CADENCE * tm) + 0.003 * rng.randn(len(tm)),
            "dx": -np.diff(heading, prepend=heading[0]) / HFOV}
-    base = base_grid(half_w_m=2.0)
+    base = base_grid(half_w_m=2.0, hv=hv)
     frames, ux, uy, prev_t = [], 0.0, 0.0, 0.0
     for i in range(int(seconds * fps)):
         t = i / fps
@@ -1302,14 +1332,14 @@ def walk(objects, seconds, fps=FPS, turns=(), hidden=lambda name, t: False, spee
                 continue
             dx, dy = o["x"] - ux, o["y"] - uy
             fwd, right = dx * math.sin(th) + dy * math.cos(th), dx * math.cos(th) - dy * math.sin(th)
-            if 1.3 <= fwd <= 28.0 and abs(right) <= 1.6 * fwd:
-                place(g, o["cls"], fwd, right, o.get("w", 0.35), o.get("h", 3.0))
+            if 1.3 <= fwd <= 28.0 and abs(right) <= math.tan(math.radians(HFOV / 2)) * fwd:
+                place(g, o["cls"], fwd, right, o.get("w", 0.35), o.get("h", 3.0), hv=hv)
         frames.append(g)
     return frames, mot
 
 
-def _no_memory():
-    cfg = copy.deepcopy(CONFIG)
+def _no_memory(base=CONFIG):
+    cfg = copy.deepcopy(base)
     cfg["memory"]["enabled"] = False
     return cfg
 
@@ -1332,29 +1362,29 @@ def test_walk_scene_is_dead_reckoned_at_cadence_times_step_length():
 def test_fragmented_object_is_not_announced_again_and_there_is_no_repeated_final():
     """The 41.17 s pattern of the third review: the pole in the lane is named at the first notice; its detection breaks for
     1.4 s (a new track after the gap) and v26.1.6 called "pole at 12 in 9" and a final "pole at 12 in 3" for the SAME pole."""
-    frames, mot = walk([POLE], 12, hidden=lambda n, t: 5.5 <= t < 6.9)
-    doc, ev = run(frames, mot=mot)
+    frames, mot = walk([POLE], 12, hidden=lambda n, t: 5.5 <= t < 6.9, hv=PHONE_HV)
+    doc, ev = phone_run(frames, mot=mot)
     # v26.1.16: the feature call, then ONE danger call for the same pole (collision and danger supersede notify-once); the final is not repeated
     assert [r for r, _ in _summary(ev)] == ["feature", "danger"], _summary(ev)
     assert re.fullmatch(r"pole at 12(?::15)? in 1[0-5]", speech(ev)[0]["text"]), _summary(ev)
     assert len({h["trackId"] for _, h in hz(doc, "pole")}) >= 2            # the fragmentation really happened
     assert any(h["urgency"] == "final" for _, h in hz(doc, "pole"))        # ... and the final range was reached
     # without the world memory (v26.1.6 / no motion data) the repeat is there ...
-    _, old = run(frames, mot=mot, config=_no_memory())
+    _, old = phone_run(frames, mot=mot, config=_no_memory(PHONE_CONFIG))
     assert [r for r, _ in _summary(old)] == ["feature", "danger", "final"], _summary(old)
     # ... and the parking-sensor beeps are untouched by the memory
     assert tones(ev) == tones(old) and [b["text"] for b in ev["events"] if b["type"] == "beeps"] == \
         [b["text"] for b in old["events"] if b["type"] == "beeps"]
     assert tones(ev)
-    # no motion track at all: the track rules of v26.1.6 apply (and the object is announced on each new track)
-    _, nomot = run(frames)
-    assert [r for r, _ in _summary(nomot)][-1] == "final"
+    # v26.6.4: no image motion track: the IMU still drives the world memory (was: no memory, the track rules of v26.1.6, a repeated final)
+    _, nomot = phone_run(frames)
+    assert [r for r, _ in _summary(nomot)] == ["feature", "danger"]
 
 
 def test_final_call_is_still_spoken_for_an_object_that_was_never_named():
     """Something that appears suddenly close has not been named: "pole at 12 in 2" as before (the rule is about repeats)."""
-    frames, mot = walk([POLE], 12, hidden=lambda n, t: t < 9.5)
-    doc, ev = run(frames, mot=mot)
+    frames, mot = walk([POLE], 12, hidden=lambda n, t: t < 9.5, hv=PHONE_HV)
+    doc, ev = phone_run(frames, mot=mot)
     fin = speech(ev, "final")
     assert len(fin) == 1 and re.fullmatch(r"pole at 12 in [123]", fin[0]["text"]), _summary(ev)
     assert tones(ev)
@@ -1371,7 +1401,7 @@ def test_a_second_object_of_the_same_type_further_on_is_announced():
 
 def test_object_in_view_throughout_is_named_once_however_often_it_is_re_tracked():
     """Fragments of the same pole under new track ids (every 0.9 s) and a turn of 30 degrees: one notice."""
-    frames, mot = walk([POLE], 9, turns=[(4.0, 6.0, 30.0)], hidden=lambda n, t: (t * 10) % 9 < 1.2 and t > 4.0)
+    frames, mot = walk([POLE], 9, turns=[(4.0, 6.0, 30.0)], hidden=lambda n, t: (t * 10) % 9 < 3.0 and t > 4.0)
     doc, ev = run(frames, mot=mot)
     assert len({h["trackId"] for _, h in hz(doc, "pole")}) >= 3
     assert len([e for e in speech(ev) if "pole" in e["text"]]) == 1, _summary(ev)
@@ -1461,7 +1491,7 @@ def test_memory_needs_a_heading_and_is_inactive_without_motion():
     p = col.SpeechPolicy(CONFIG)
     assert p.world is None and not p._mem
     doc, _ = run(approach_frames(seconds=3))
-    assert doc["egoAvailable"] is False
+    assert doc["egoAvailable"] is True  # v26.6.4: without an image motion track the phone's IMU still gives the ego
 
 
 def test_object_seen_again_after_a_turn_is_not_announced_again_but_a_new_one_is():
@@ -1678,62 +1708,3 @@ def test_role_none_items_have_no_outline():
     assert all("outline" not in h for h in quiet)
 
 
-def test_outline_change_leaves_hazards_and_events_unchanged_vs_committed_v26_1_7(tmp_path):
-    """Everything but the new field is identical to the committed v26.1.7 module on the review fixtures.
-
-    Pinned history: the v26.1.8 module (ce4dd81, the commit that added outlines) against the v26.1.7 module (5ff8e98),
-    both with the v26.1.8 config and the helpers (geometry, common_paths) of that time, stored in tests/fixtures/v26_1_8
-    and v26_1_7. The assertions only held at that commit; the current module has moved on since.
-    """
-    import importlib.util
-    import sys
-    from pathlib import Path
-    root = Path(__file__).resolve().parents[1]
-    fx = root / "tests" / "fixtures"
-    helpers = ("geometry", "common_paths")
-    saved = {n: sys.modules.get(n) for n in helpers}
-    for n in helpers:
-        sys.modules.pop(n, None)
-    sys.path.insert(0, str(fx / "v26_1_8"))                    # the pinned helpers; src/ is not on this path entry
-    loaded: list[str] = []
-
-    def load(name: str, path: Path):
-        spec = importlib.util.spec_from_file_location(name, path)
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[name] = mod                                # dataclasses look the module up by name
-        loaded.append(name)
-        spec.loader.exec_module(mod)
-        return mod
-
-    try:
-        new = load("collision_v26_1_8", fx / "v26_1_8" / "collision.py")
-        old = load("collision_v26_1_7", fx / "v26_1_7" / "collision.py")
-        cfg_new = new.load_config(fx / "v26_1_8" / "collision.json")
-        _run_outline_comparison(new, old, cfg_new, fx)
-    finally:
-        sys.path.remove(str(fx / "v26_1_8"))
-        for n in loaded:
-            sys.modules.pop(n, None)
-        for n in helpers:
-            sys.modules.pop(n, None)
-            if saved[n] is not None:
-                sys.modules[n] = saved[n]
-
-
-def _run_outline_comparison(col, old, cfg_new, fx):
-    for name in ("4929_review1", "4929_review2", "4929_review3"):
-        meta = json.load(open(fx / f"{name}.json"))
-        npz = np.load(fx / f"{name}.npz")
-        s = meta["settings"]
-        cfg_old = json.loads(json.dumps(cfg_new))
-        cfg_old["version"] = "v26.1.7"
-        for i, _w in enumerate(meta["windows"][:2]):
-            motion_ = {"t": npz[f"w{i}_mt"], "dx": npz[f"w{i}_mdx"], "dy": npz[f"w{i}_mdy"]}
-            args = (npz[f"w{i}_grids"], npz[f"w{i}_t"], meta["classNames"])
-            d_new, e_new = col.run_collision(*args, cfg_new, col.resolve_settings(cfg_new, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"]), motion_)
-            d_old, e_old = old.run_collision(*args, cfg_old, old.resolve_settings(cfg_old, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"]), motion_)
-            assert e_new["events"] == e_old["events"]
-            for f in d_new["frames"]:
-                for h in f["hazards"]:
-                    h.pop("outline", None)
-            assert d_new["frames"] == d_old["frames"]

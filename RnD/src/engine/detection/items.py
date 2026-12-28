@@ -271,7 +271,7 @@ def detect_items(
                         widen = danger_half_m(dist, 1.0, config["geometry"].get("dangerConeFromM")) if dist else 1.0
                         cover = float(np.count_nonzero((rr == row) & in_lane)) * widen / float(lane_row.sum())
                     x = (col + 0.5) / gw
-                    bearing = bearing_deg(x, geo.hfov_deg, geo.projection, geo.cam)
+                    bearing = bearing_deg(x, geo.hfov_deg, geo.cam)
                     is_tree = (
                         tree_cfg.get("enabled", False)
                         and group == "static"
@@ -366,7 +366,7 @@ def lane_part_item(
     if dist is None or dist > config["geometry"]["maxRangeM"]:
         return None
     x = (col + 0.5) / gw
-    bearing = bearing_deg(x, geo.hfov_deg, geo.projection, geo.cam)
+    bearing = bearing_deg(x, geo.hfov_deg, geo.cam)
     return replace(
         main,
         contact_y=contact_y,

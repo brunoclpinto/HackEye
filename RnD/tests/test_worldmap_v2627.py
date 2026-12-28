@@ -5,30 +5,32 @@ import pytest
 import collision
 import groundfuse
 import worldmap
+from tests.phone_lens import PHONE_HFOV_DEG
 
 NAMES = ["flat sidewalk", "building", "pole", "person", "nature sky"]
 SW, BLD, POLE, PERSON, SKY = range(5)
-GH, GW, HFOV, CAM_H, HORIZON = 135, 240, 118.0, 1.28, 0.45
+GH, GW, HFOV, CAM_H, HORIZON = 135, 240, PHONE_HFOV_DEG, 1.28, 0.45
 UNK = worldmap.UNKNOWN
 
 
-def _geo(projection="fisheye", cam_h=CAM_H):
-    return groundfuse.Geometry(GH, GW, HFOV if projection == "fisheye" else 90.0, projection, cam_h)
+def _geo(cam_h=CAM_H):
+    return groundfuse.Geometry(GH, GW, HFOV, cam_h)
 
 
-def _observer(projection="fisheye", **over):
+def _observer(tilt=True, **over):
+    """v26.6.3: the lens ground geometry is the tilted-pinhole phone run's (``groundGeometry`` "tilt"); ``tilt=False`` is the
+    ground-formula observer."""
     cfg = {**worldmap.load_config(), **over}
     kind = worldmap.class_kinds(cfg, NAMES)
-    settings = {"hfovDeg": HFOV if projection == "fisheye" else 90.0, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "projection": projection,
-                "distanceSource": "depth", "objectDistance": "depth"}
+    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "distanceSource": "depth", "objectDistance": "depth",
+                **({"groundGeometry": "tilt"} if tilt else {})}
     return worldmap.Observer(cfg, settings, kind, GH, GW, None, NAMES)
 
 
 # ---------------------------------------------------------------- 1. the lens ground geometry
 
-@pytest.mark.parametrize("projection", ["fisheye", "rectilinear"])
-def test_ground_point_and_ground_pixel_are_exact_inverses(projection):
-    geo = _geo(projection)
+def test_ground_point_and_ground_pixel_are_exact_inverses():
+    geo = _geo()
     rows, cols = np.meshgrid(np.arange(62.0, 135.0, 3.0), np.arange(1.0, 240.0, 7.0), indexing="ij")
     for horizon in (0.45, 0.5, 0.41):
         fwd, right = groundfuse.ground_point(geo, rows + 0.5, cols + 0.5, horizon)
@@ -52,56 +54,22 @@ def test_ground_point_above_the_horizon_is_nan_and_the_camera_height_can_be_pass
     assert groundfuse.ground_point(geo, row, col, 0.45, cam_h=2 * CAM_H)[0][0] == pytest.approx(2 * groundfuse.ground_point(geo, row, col, 0.45)[0][0])
 
 
-def test_the_fisheye_lens_sees_the_ground_further_and_wider_than_the_pinhole_formulas():
-    geo = _geo()
-    f = collision.focal_px(GW, HFOV)
-    row, col = 100.0, 60.5                                                      # a quarter of the width off centre
-    fwd, right = groundfuse.ground_point(geo, row, col, HORIZON)
-    pin = collision.ground_distance_m(row / GH, HORIZON, CAM_H, GH, f)
-    assert fwd > 1.3 * pin                                                      # pinhole: too near
-    lens_lat = groundfuse.lateral_at(geo, row, col, 5.0, HORIZON)
-    assert abs(collision.lateral_m(col / GW, 5.0, GW, f)) > 1.3 * abs(float(lens_lat))      # and too wide off axis at the same distance (~45 %)
-
-
 # ---------------------------------------------------------------- rectilinear runs stay exactly as they were
 
 def test_rectilinear_collision_geometry_is_the_pinhole_one():
-    for projection, lens in (("rectilinear", False), ("fisheye", True)):
-        f = collision.focal_px(GW, HFOV)
-        geo = collision._frame_geometry(GH, GW, HORIZON, CAM_H, f, HFOV, 0.6, None, 0, projection, 0.0)
-        assert (geo.lens is not None) == lens
-        d = collision._ground_dist(geo, 100.0 / GH, 60)
-        pin = collision.ground_distance_m(100.0 / GH, HORIZON, CAM_H, GH, f)
-        if lens:
-            assert d == pytest.approx(float(groundfuse.ground_point(geo.lens, 100.0, 60.5, HORIZON)[0])) and d != pin
-        else:
-            assert d == pin                                                      # bit for bit
-            assert collision._lateral_of(geo, 100.0, 60, d) == collision.lateral_m(60.5 / GW, d, GW, f)
-        assert collision._ground_dist(geo, HORIZON, 60) is None                  # at the horizon: nothing
+    f = collision.focal_px(GW, HFOV)
+    geo = collision._frame_geometry(GH, GW, HORIZON, CAM_H, f, HFOV, 0.6, None, 0, 0.0)
+    assert geo.lens is None
+    d = collision._ground_dist(geo, 100.0 / GH, 60)
+    pin = collision.ground_distance_m(100.0 / GH, HORIZON, CAM_H, GH, f)
+    assert d == pin                                                              # bit for bit
+    assert collision._lateral_of(geo, 100.0, 60, d) == collision.lateral_m(60.5 / GW, d, GW, f)
+    assert collision._ground_dist(geo, HORIZON, 60) is None                      # at the horizon: nothing
 
 
-def test_rectilinear_map_ignores_the_geometry_switch():
-    """lateralModel "geometry" on a rectilinear run is the collision pass's own pinhole map, byte for byte."""
-    rng = np.random.RandomState(1)
-    grid = np.full((GH, GW), SKY, np.uint8)
-    grid[70:, :] = SW
-    grid[20:90, 60:120] = BLD
-    grid[30:100, 150:156] = POLE
-    depth = (6.0 + 8.0 * rng.rand(GH, GW)).astype(np.float32)
-    frame = {"horizon": HORIZON, "scale": 1.0, "depthScale": 1.0, "ego": {}, "dcorr": None}
-    outs = []
-    for model in ("collision", "geometry"):
-        ob = _observer("rectilinear", lateralModel=model)
-        assert ob.geometry is False and ob.face_ground is False
-        outs.append((ob.observe(grid, frame, depth), ob.object_bases(grid, frame, depth)))
-    assert (outs[0][0][0] == outs[1][0][0]).all() and (outs[0][0][1] == outs[1][0][1]).all()
-    for a, b in zip(outs[0][1], outs[1][1]):
-        assert np.array_equal(a, b)
+# ---------------------------------------------------------------- 2. a pinhole scene: the sidewalk and the building meet
 
-
-# ---------------------------------------------------------------- 2. a fisheye scene: the sidewalk and the building meet
-
-def _fisheye_scene(wall_m=8.0):
+def _scene(wall_m=8.0):
     """A flat sidewalk up to a facade ``wall_m`` ahead, rendered through the lens (every ground pixel takes the class of its ground point; the
     facade stands on its base row up to row 20), and the depth map a perfect z-depth would give."""
     geo = _geo()
@@ -131,23 +99,19 @@ def _face_gap(obs, col, ob):
     return r, int(obs[r + k, col]) if r + k < ob.size else None, k - 1
 
 
-def test_building_and_sidewalk_meet_on_a_fisheye_frame_and_the_old_pinhole_map_leaves_a_gap():
-    grid, depth, frame = _fisheye_scene()
-    new = _observer(lateralModel="geometry")
+def test_building_and_sidewalk_meet_on_the_tilted_geometry():
+    grid, depth, frame = _scene()
+    new = _observer()
     assert new.geometry and new.face_ground
     obs, _ = new.observe(grid, frame, depth)
     for col in (80, 100, 120):
         r, nearer, gap = _face_gap(obs, col, new)
         assert gap == 0 and nearer == SW, (col, r, nearer, gap)                  # the sidewalk reaches the building, no unknown cell between
         assert abs((new.orow - r) * new.cell - 8.0) < 0.5                        # and the building is where the scene put it (the face is 0.3 m thick)
-    old = _observer(lateralModel="collision", faceGroundContact=False)
-    obs_old, _ = old.observe(grid, frame, depth)
-    gaps = [_face_gap(obs_old, c, old)[2] for c in (96, 100, 104)]
-    assert max(gaps) >= 3, gaps                                                   # the pinhole sidewalk stops short of the (depth-placed) building
 
 
 def test_the_faces_laterals_come_through_the_lens():
-    grid, depth, frame = _fisheye_scene()
+    grid, depth, frame = _scene()
     ob = _observer()
     rr, cc, dist, lat = ob.object_bases(grid, frame, depth)
     fwd, right = groundfuse.ground_point(_geo(), rr + 1.0, cc + 0.5, HORIZON)
@@ -158,7 +122,7 @@ def test_the_faces_laterals_come_through_the_lens():
 # ---------------------------------------------------------------- 5. occluded faces follow the contact ratio
 
 def _occluded_scene():
-    grid, depth, frame = _fisheye_scene()
+    grid, depth, frame = _scene()
     depth = (depth * 1.25).astype(np.float32)                                    # the depth reads 25 % too far everywhere
     for c in range(150, 170):                                                     # something stands at the facade's base: the run ends on a mover
         b = np.flatnonzero(grid[:, c] == BLD).max()
@@ -208,14 +172,16 @@ def test_wall_samples_extend_the_curve_past_the_walking_region_and_leave_ref_alo
     assert with_walls["curve"][-1][0] > 15.0 and with_walls["wallSamples"] == 40
     assert with_walls["ref"] == plain["ref"]                                      # ref (q) stays the walking region's
     assert with_walls["curve"][-1][1] == pytest.approx(0.8, abs=0.03)             # rho at the wall range = its depth / ground ratio
-    assert with_walls["curve"][:len(plain["curve"])] == plain["curve"]            # nearer bins are untouched
+    n = len(plain["curve"])
+    assert [r for _, r in with_walls["curve"][:n]] == [r for _, r in plain["curve"]]            # nearer bins keep their rho (their centres move by the weighted median: <= 0.07 m)
+    assert np.allclose([d for d, _ in with_walls["curve"][:n]], [d for d, _ in plain["curve"]], atol=0.1)
     few = groundfuse.Corrector(cfg, geo).update(0.0, mask, dmap, 1.0, HORIZON, 0.5, extra=(np.full(4, 16.0), np.full(4, 20.0)))
     assert few["curve"][-1][0] <= 12.5                                            # 4 bases x 5 = 20 < minBinSamples (25): no bin
     assert groundfuse.Corrector(cfg, geo).update(0.0, mask, dmap, 1.0, HORIZON, 0.5, extra=(np.zeros(0), np.zeros(0))) == plain
 
 
 def test_face_contact_samples_are_the_wall_bases_on_a_surface():
-    grid, depth, frame = _fisheye_scene()
+    grid, depth, frame = _scene()
     ob = _observer()
     v, g = worldmap.face_contact_samples(ob, grid, depth * 1.25, 1.0, HORIZON)
     assert v.size > 150 and v.size == g.size
@@ -280,8 +246,8 @@ def test_hidden_cells_cut_stored_surface_votes_only():
 
 
 def test_a_street_seen_through_a_building_fades_while_the_building_stands():
-    """On a synthetic fisheye scene: the surface an older frame put behind a facade is cut by the next frames."""
-    grid, depth, frame = _fisheye_scene(wall_m=6.0)
+    """On a synthetic pinhole scene: the surface an older frame put behind a facade is cut by the next frames."""
+    grid, depth, frame = _scene(wall_m=6.0)
     ob = _observer()
     fu = _fusion(ob)
     one = np.ones((ob.size, ob.size), np.float32)

@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import copy
-import dataclasses
 
 import numpy as np
 import pytest
 
 import collision as col
+from tests.phone_imu import no_cadence_sensors
 from tests.test_collision import CONFIG, FPS, HC, NAMES, motion
 from tests.test_collision_depth import with_source
 from tests.test_collision_depth_scale import relative_doc, scene
+from tests.phone_lens import PHONE_HFOV_DEG
 
 
 def biased(frames, zs, bias=2.2, noise=0.04, seed=5, drop=lambda i: False, bias_of=None, hc=HC):
@@ -29,8 +30,10 @@ def biased(frames, zs, bias=2.2, noise=0.04, seed=5, drop=lambda i: False, bias_
 
 def go(frames, depth, source="depth", mot=None, config=CONFIG, prior="ground"):   # prior: settings override
     """``prior`` "ground" = c is the ground k (1 here: the synthetic camera height is the preset's)."""
-    return col.run_collision(np.stack(frames), np.arange(len(frames)) / FPS, NAMES, config,
-                             with_source(source, depth_level_prior=prior), mot, depth)
+    grids, times, st = np.stack(frames), np.arange(len(frames)) / FPS, with_source(source, depth_level_prior=prior)
+    # v26.6.4: "no motion" = a phone with no step rhythm (no gait information), not a run without sensors
+    sens = None if mot else no_cadence_sensors(grids, times, st)
+    return col.run_collision(grids, times, NAMES, config, st, mot, depth, sensors=sens)
 
 
 def poles(doc):
@@ -104,18 +107,18 @@ def test_recalibration_on_path_change_only_with_the_flag():
 
 
 def test_initial_anchor_unit():
-    a = col._InitialAnchor({"anchorMinCells": 10})
-    for v in (1.0, 2.0):
-        a.update(0, 0, v, 50)
-    a.update(0, 0, 9.0, 5)                      # too few cells: ignored
-    a.update(0, 0, None, 0)
+    a = col._InitialAnchor({"anchorMinCells": 10, "initialAnchorS": 1.5, "initialAnchorMinS": 0.6})  # v26.6.11: seconds
+    for k, v in enumerate((1.0, 2.0)):
+        a.update(0.3 * k, 0.3, v, 50)
+    a.update(0.6, 0.3, 9.0, 5)                  # too few cells: ignored
+    a.update(0.6, 0.3, None, 0)
     assert a.value is None
-    a.update(0, 0, 3.0, 50)
+    a.update(0.6, 0.3, 3.0, 50)
     assert a.value == 2.0
-    for v in (4.0, 5.0, 6.0):
-        a.update(0, 0, v, 50)
+    for k, v in enumerate((4.0, 5.0, 6.0)):
+        a.update(0.9 + 0.3 * k, 0.3, v, 50)
     frozen = a.value
-    a.update(0, 0, 100.0, 50)
+    a.update(1.8, 0.3, 100.0, 50)
     assert a.value == frozen == 3.5
     a.reset()
     assert a.value is None
@@ -178,15 +181,15 @@ def test_level_mode_per_anchor_defaults():
     assert nn["frames"][-1]["ego"]["depthLevel"] is None
 
 
-def test_mount_override_takes_precedence_over_the_config_prior():
+def test_camera_override_takes_precedence_over_the_config_prior():
     cfg = copy.deepcopy(CONFIG)
     assert CONFIG["distance"]["depthLevelPrior"] == "ground"          # no camera-specific default
-    assert all("depthLevelPrior" not in p for p in CONFIG["mountPresets"].values())
+    assert "depthLevelPrior" not in CONFIG["defaultCamera"]
     cfg["distance"]["depthLevelPrior"] = 1.5
-    cfg["mountPresets"]["head"]["depthLevelPrior"] = 2.5
-    head = col.resolve_settings(cfg, "head")
-    chest = col.resolve_settings(cfg, "chest")
-    assert head.depth_level_prior == 2.5 and chest.depth_level_prior is None
+    plain = col.resolve_settings(cfg, hfov_deg=PHONE_HFOV_DEG)
+    cfg["defaultCamera"]["depthLevelPrior"] = 2.5                       # v26.6.2: the one default camera (the presets are gone)
+    head = col.resolve_settings(cfg, hfov_deg=PHONE_HFOV_DEG)
+    assert head.depth_level_prior == 2.5 and plain.depth_level_prior is None
     frames, zs = scene(seconds=2.0)
     d = biased(frames, zs)
     def first_level(settings):

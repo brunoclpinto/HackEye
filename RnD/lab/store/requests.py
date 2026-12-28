@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 import profiles
 from lab.store import constants, models, recordings
-from lab.store.errors import RunError
+from lab.store.errors import NO_IMU_MESSAGE, NO_LENS_MESSAGE, RunError
 
 MAX_FRAME_TIMES = 200_000
 
@@ -36,10 +36,14 @@ def first_frame_host_t(telemetry: str | None) -> float:
     return t if t == t and abs(t) != float("inf") else 0.0  # noqa: PLR0124
 
 
-def read_frame_times_sidecar(rec: dict[str, Any], name: str) -> list[float]:
-    """The analysed-frame times (video-clock seconds) of a sidecar in the recording's folder: ``*.timings.jsonl``
-    (``common/docs/device-parity.md`` section 4.1: the ``frame`` lines' ``frameT`` host times minus
-    ``video.firstFrameHostT``) or a ``*.json`` file holding a list of seconds."""
+def read_frame_timings(rec: dict[str, Any], name: str) -> tuple[list[float], list[float]]:
+    """``(times, cutoffs)`` of a sidecar, row for row (a ``*.json`` list has NaN cutoffs).
+
+    ``cutoffs[i]`` = the per-frame sensor cutoff on the video clock (v26.6.0): ``(t_finish - totalMs / 1000) -
+    firstFrameHostT`` of a ``frame`` line, the moment the phone's workflow read the sensors for that frame (NaN when
+    the line has no ``t`` / ``totalMs``). Same host-to-video mapping as the frame time. See
+    ``read_frame_times_sidecar`` for the file rules."""
+    nan = float("nan")
     if not name or Path(name).name != name:
         raise RunError("frameTimesFrom must be a file name in the recording's folder")
     chapters = rec.get("chapters") or []
@@ -53,15 +57,84 @@ def read_frame_times_sidecar(rec: dict[str, Any], name: str) -> list[float]:
     try:
         if name.endswith(".jsonl"):
             t0 = first_frame_host_t(rec.get("telemetry"))
-            rows = [json.loads(ln) for ln in text.splitlines() if ln.strip()]
-            return [float(r["frameT"]) - t0 for r in rows if r.get("type") == "frame"]
+            rows = [r for r in (json.loads(ln) for ln in text.splitlines() if ln.strip()) if r.get("type") == "frame"]
+            times = [float(r["frameT"]) - t0 for r in rows]
+            cuts = [
+                float(r["t"]) - float(r["totalMs"]) / 1000.0 - t0 if None not in (r.get("t"), r.get("totalMs")) else nan
+                for r in rows
+            ]
+            return times, cuts
         doc = json.loads(text)
-        return [float(v) for v in doc]
+        vals = [float(v) for v in doc]
+        return vals, [nan] * len(vals)
     except (ValueError, TypeError, KeyError):
         raise RunError(f"frameTimesFrom: {name!r} is not a timings.jsonl or a JSON list of seconds") from None
 
 
+def read_frame_times_sidecar(rec: dict[str, Any], name: str) -> list[float]:
+    """The analysed-frame times (video-clock seconds) of a sidecar in the recording's folder: ``*.timings.jsonl``
+    (``common/docs/device-parity.md`` section 4.1: the ``frame`` lines' ``frameT`` host times minus
+    ``video.firstFrameHostT``) or a ``*.json`` file holding a list of seconds."""
+    return read_frame_timings(rec, name)[0]
+
+
+def sensor_cutoffs(rec: dict[str, Any], name: str, times: list[float]) -> list[float] | None:
+    """The per-frame sensor cutoffs (video clock) aligned with ``times`` (the normalised request's ``frameTimes``:
+    sorted, de-duplicated, rounded to 1 us). Two sidecar rows on one rounded time give the later cutoff. None when any
+    frame has no cutoff (a ``*.json`` list, or lines without ``t`` / ``totalMs``): the engine then uses its default."""
+    raw_t, raw_c = read_frame_timings(rec, name)
+    by_t: dict[float, float] = {}
+    for t, c in zip(raw_t, raw_c, strict=True):
+        k = round(t, 6)
+        by_t[k] = max(by_t[k], c) if k in by_t and by_t[k] == by_t[k] else c
+    try:
+        out = [by_t[round(t, 6)] for t in times]
+    except KeyError:
+        return None
+    return out if all(c == c and abs(c) != float("inf") for c in out) else None  # noqa: PLR0124
+
+
+def collapse_cutoffs(seen: list[tuple[float, float]]) -> list[float]:
+    """Per analysed frame cutoffs from ``(source frame time, cutoff)`` of every tick that got a frame, in tick order:
+    ticks that land on the same source frame (the frame time does not advance, the analysis rule) collapse into one
+    analysed frame and keep the larger cutoff."""
+    out: list[float] = []
+    last_t: float | None = None
+    for t, c in seen:
+        if last_t is not None and t <= last_t + 1e-9:
+            out[-1] = max(out[-1], c)
+        else:
+            out.append(c)
+            last_t = t
+    return out
+
+
+def _auto_sidecar(req: dict[str, Any], rec: dict[str, Any]) -> str | None:
+    """v26.6.0: the sidecar a request without its own frame schedule (no ``frameTimes`` / ``frameTimesFrom`` / ``fps``)
+    analyses: the phone's ``<name>.timings.jsonl`` when the recording has one that holds frames, else None (3 fps,
+    v26.6.11)."""
+    if any(req.get(k) is not None for k in ("frameTimes", "frameTimesFrom", "fps")) or not rec.get("timings"):
+        return None
+    name = Path(str(rec["timings"])).name
+    try:
+        return name if read_frame_timings(rec, name)[0] else None
+    except RunError:
+        return None
+
+
 def _frame_times(req: dict[str, Any], rec: dict[str, Any]) -> tuple[list[float], str | None] | None:
+    """See ``_explicit_frame_times``; v26.6.0: a request with no frame schedule of its own takes the phone's sidecar
+    list, and falls back to the fixed rate (3 fps, the phone's typical rate, v26.6.11) when that list is unusable."""
+    auto = _auto_sidecar(req, rec)
+    if auto is None:
+        return _explicit_frame_times(req, rec)
+    try:
+        return _explicit_frame_times({**req, "frameTimesFrom": auto}, rec)
+    except RunError:
+        return None
+
+
+def _explicit_frame_times(req: dict[str, Any], rec: dict[str, Any]) -> tuple[list[float], str | None] | None:
     """v26.5.22: an explicit list of analysed-frame times, from ``frameTimes`` or a ``frameTimesFrom`` sidecar name,
     or None. Sorted, de-duplicated, rounded to 1 us, inside the recording."""
     given, sidecar = req.get("frameTimes"), req.get("frameTimesFrom")
@@ -92,6 +165,10 @@ def _normalise_request(req: dict[str, Any]) -> dict[str, Any]:
     rec = recordings.get_recording(str(req.get("recording", "")))
     if rec is None:
         raise RunError(f"Unknown recording: {req.get('recording')!r}")
+    if not (rec.get("headerDefaults") or {}).get("hfovDeg"):  # v26.6.3: the field of view is the device's lens only
+        raise RunError(NO_LENS_MESSAGE)
+    if not recordings.has_imu(str(req.get("recording", ""))):  # v26.6.4: a phone always has an IMU; no flow-only pass
+        raise RunError(NO_IMU_MESSAGE)
     listed = _frame_times(req, rec)
     if listed is not None:  # the frame list sets the range; ``fps`` is only the observed mean rate
         times = listed[0]
@@ -101,7 +178,8 @@ def _normalise_request(req: dict[str, Any]) -> dict[str, Any]:
         fps = round((len(times) - 1) / span, 3) if span > 0 else 6.0
     else:
         try:
-            start, end, fps = float(req["start"]), float(req["end"]), float(req.get("fps", 6.0))
+            start, end = float(req["start"]), float(req["end"])
+            fps = 3.0 if req.get("fps") is None else float(req["fps"])  # v26.6.11: was 6.0 (gate failed at 5-10 fps)
         except (KeyError, TypeError, ValueError):
             raise RunError("start, end and fps must be numbers") from None
     # An end past the footage is clamped (the UI's default range may overshoot

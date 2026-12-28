@@ -74,15 +74,16 @@ def _run(
 def _rm(**kw: Any) -> Any:
     from engine.motion.approach import RobustMover
 
-    return RobustMover({**CFG, **kw}, mobile=True)
+    return RobustMover({**CFG, **kw})
 
 
-def test_off_unless_enabled_for_a_mobile_rig() -> None:
+def test_off_unless_enabled() -> None:
     from engine.motion.approach import RobustMover
 
-    assert not RobustMover({"enabled": "mobile"}, mobile=False).on
-    assert RobustMover({"enabled": "mobile"}, mobile=True).on
-    assert not RobustMover({}, mobile=True).on
+    assert RobustMover({"enabled": "mobile"}).on  # the string of the frozen device config
+    assert RobustMover({"enabled": True}).on
+    assert not RobustMover({"enabled": False}).on
+    assert not RobustMover({}).on
 
 
 def test_an_approach_survives_distance_jumps_of_4_m() -> None:
@@ -242,7 +243,7 @@ def test_cutting_in_front_is_said_for_an_unwarned_person() -> None:
 def test_cutting_in_front_is_skipped_within_warned_s_of_a_phrase() -> None:
     assert _cut_run(1.0) == []
     assert _cut_run(10.0) == ["person cutting in front"]  # warned long ago: still news
-    assert _cut_run(1.0, gate=False) == ["person cutting in front"]  # a GoPro (no ``away.warnedGate``): as before
+    assert _cut_run(1.0, gate=False) == ["person cutting in front"]  # no ``away.warnedGate``: as before
 
 
 # -- re-link: a person fragment of a person ------------------------------------------------------------------------------------------------

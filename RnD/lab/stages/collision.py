@@ -8,8 +8,9 @@ lazily (it imports `analysis`).
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -17,23 +18,24 @@ from lab import recordings
 from lab.stages import worldmap as stage_worldmap
 from lab.store import constants, runs, util
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 ANCHORS = ("per-frame", "initial", "plane", "plane-lidar", "none")  # v26.5.21: plane-lidar = ``hkm``
 
 
 def ego_sources(sens: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Rule 1 (v26.5.0): which device each ego signal comes from. None for a sensors dict without the ``imu``
-    marker (GoPro GPMF: the camera's own IMU feeds everything, as before, and nothing is added to the output).
-
-    A dict with ``imu.host`` has the phone's IMU: body signals (cadence, stationary, heading / yaw, walking speed)
-    come from the host; pitch / roll / horizon come from the camera IMU when the dict has one that is not the host
-    (``imu.camera`` is a name other than ``"host"``), from the host when the phone is the camera (``imu.camera ==
-    "host"``), else from the image. The sensors dict is one set of arrays (the host's) in v26.5.0: a separate
-    camera IMU stream (an external camera) is a later version, so for it the tilt falls back to the image."""
-    imu = (sens or {}).get("imu")
-    if not isinstance(imu, dict) or not imu.get("host"):
+    """Rule 1 (v26.5.0): which device each ego signal comes from. The phone's IMU gives the body signals (cadence,
+    stationary,
+    heading / yaw, walking speed) and, when the phone is the camera (``imu.camera == "host"``), pitch / roll / horizon;
+    else the tilt is from the image (a separate camera IMU stream of an external camera is a later version). None
+    only for
+    a missing sensors dict (nothing is added to the output); v26.6.4: every phone dict is the host's."""
+    if sens is None:
         return None
-    tilt = "host" if imu.get("camera") == "host" else "image"
-    return {"source": (sens or {}).get("source"), "body": "host", "tilt": tilt}
+    imu = sens.get("imu")
+    tilt = "host" if isinstance(imu, dict) and imu.get("camera") == "host" else "image"
+    return {"source": sens.get("source"), "body": "host", "tilt": tilt}
 
 
 def lidar_provider(rec: dict[str, Any] | None, depth_hw: tuple[int, int], hold_out: int = 0) -> Any:
@@ -75,32 +77,24 @@ def _build_worldmap(run_id: str, cid: str) -> None:
     birdseye.birdseye_phase(run_id, cid)
 
 
+# v26.6.4: no "imu" group (a run needs the IMU). "lidar" has no sensors key: it is the lidar mode "off"
+# (see ``collision_pass``).
+# v26.6.5: "arkit" removes the ARKit lines (pose + planes): the estimates of a phone without ARKit, scored against
+# the ARKit truth (``tools/ab/calib.py --hide-arkit``). Nothing reads them before v26.6.7: the output is the same.
 SIM_GROUPS: dict[str, tuple[str, ...]] = {
     "gps": ("gps", "gps_t", "gps_fix", "gps_dop", "gps_utc"),
-    "imu": (
-        "gyro",
-        "gyro_t",
-        "accl",
-        "accl_t",
-        "grav",
-        "grav_t",
-        "heading",
-        "heading_t",
-        "q",
-        "game_q",
-        "game_q_t",
-        "gyro_bias_corrected",
-    ),
-}  # "lidar" has no sensors key: it is the lidar mode "off" (see ``collision_pass``)
+    "arkit": ("arpose_t", "arpose", "arpose_tracking", "planes"),
+}
 
 
 def simulate_drop_groups(config: dict[str, Any]) -> list[str]:
-    """v26.5.15 (``ego.simulate.drop``): the validated, ordered list of simulated sensor losses (lidar, gps, imu)."""
+    """v26.5.15 (``ego.simulate.drop``): the validated, ordered list of simulated sensor losses (lidar, gps, arkit).
+    v26.6.4: the IMU group is gone. v26.6.5: ``arkit``."""
     drop = ((config.get("ego") or {}).get("simulate") or {}).get("drop") or []
-    bad = [d for d in drop if d not in ("lidar", "gps", "imu")]
+    bad = [d for d in drop if d not in ("lidar", "gps", "arkit")]
     if bad:
-        raise ValueError(f"ego.simulate.drop: unknown sensor {bad!r} (lidar, gps, imu)")
-    return [d for d in ("lidar", "gps", "imu") if d in drop]
+        raise ValueError(f"ego.simulate.drop: unknown sensor {bad!r} (lidar, gps, arkit)")
+    return [d for d in ("lidar", "gps", "arkit") if d in drop]
 
 
 def mask_sensors(sens: dict[str, Any] | None, drop: list[str]) -> dict[str, Any] | None:
@@ -113,6 +107,19 @@ def mask_sensors(sens: dict[str, Any] | None, drop: list[str]) -> dict[str, Any]
         for k in SIM_GROUPS.get(g, ()):
             out.pop(k, None)
     return out
+
+
+def sensor_cutoff_for(run_dir: Path, times: np.ndarray[Any, Any]) -> np.ndarray[Any, Any] | None:
+    """v26.6.0: the run's per-frame sensor cutoffs (``sensor_cutoff.npz``, written by the analysis from the phone's
+    timings sidecar), aligned with the analysed frame times; None when the run has none or they do not line up."""
+    f = run_dir / "sensor_cutoff.npz"
+    if not f.exists():
+        return None
+    with np.load(f) as z:
+        t, c = z["t"], z["cutoff"]
+    if len(t) != len(times) or not np.allclose(t, times):
+        return None
+    return np.asarray(c, dtype=np.float64)
 
 
 def collision_pass(
@@ -153,7 +160,7 @@ def collision_pass(
     collisions.check_overrides(overrides, base_config, base_wcfg)
     config = collisions.apply_overrides(base_config, overrides, "collision")
     wcfg = collisions.apply_overrides(base_wcfg, overrides, "worldmap")
-    stored = recordings.get_settings(doc["request"]["recording"], config["defaultMount"])
+    stored = recordings.get_settings(doc["request"]["recording"], config["defaultCamera"]["mount"])
     # A windowed (portrait) run was cut for the side it was requested with: its collision pass uses that side.
     side = doc["request"].get("side") or stored["cameraSide"]
     settings = collision.resolve_settings(
@@ -162,7 +169,6 @@ def collision_pass(
         stored["hfovDeg"],
         stored["cameraHeightM"],
         stored["stepLengthM"],
-        projection=stored["projection"],
         distance_source=stored["distanceSource"],
         user_height_m=stored["userHeightM"],
         camera_location=stored["cameraLocation"],
@@ -187,15 +193,14 @@ def collision_pass(
                 motion["foe"] = z["foe"]
     sens = recordings.sensors_for(
         doc["request"]["recording"]
-    )  # v26.2.11: GoPro telemetry (None: no gpmd stream = v26.2.10 behaviour)
+    )  # v26.2.11: the recording's telemetry (None: no telemetry: the engine refuses the run, ``NoImuError``)
     sim_drop = simulate_drop_groups(config)
     sens = mask_sensors(sens, sim_drop)  # v26.5.15: a copy; the sensors_for cache is never touched
-    # v26.5.1: the recording's calibrated lens (telemetry K scaled to the run's grid); GoPro / no K: the hfov-only lens
+    # v26.5.1: the recording's calibrated lens (telemetry K scaled to the run's grid); no K: the hfov-only lens
     rec = recordings.get_recording(doc["request"]["recording"]) or {}
     k_lens = collisions.source_lens(
         sens,
         settings.hfov_deg,
-        settings.projection,
         grids.shape[2],
         grids.shape[1],
         header_hfov=(rec.get("headerDefaults") or {}).get("hfovDeg"),
@@ -241,12 +246,15 @@ def collision_pass(
         if "lidar" in sim_drop:  # v26.5.15: simulated loss = the lidar mode "off" (no provider)
             lid_cfg["mode"] = "off"
         if depth is not None and window is None and sens is not None and str(lid_cfg.get("mode", "auto")) != "off":
-            # v26.5.2: the recording's LiDAR (iPhone Pro), optional: the engine uses it on a mobile rig with
+            # v26.5.2: the recording's LiDAR (iPhone Pro), optional: the engine uses it with
             # anchored depth only
             provider = lidar_provider(rec, depth["depth"].shape[-2:], int(lid_cfg.get("holdOut", 0)))
             if provider is not None:
                 extra["lidar"] = provider
-        routes = ego_sources(sens)  # rule 1: host IMU for the body signals; None for GoPro (output unchanged)
+        cutoff = sensor_cutoff_for(out, times)
+        if cutoff is not None and "sensor_cutoff_t" in inspect.signature(collision.run_collision).parameters:
+            extra["sensor_cutoff_t"] = cutoff  # v26.6.0: the engine's optional per-frame sensor cutoff (W1's input)
+        routes = ego_sources(sens)  # rule 1: the host IMU gives the body signals
         if job is not None:  # only a job reports (a synchronous pass calls exactly as before)
             extra["progress"] = lambda i, n: job.report(0.4 * i / max(n, 1))
         from lab import sounds as lab_sounds  # the Lab-wide sound profile (v26.1.16): the tone intervals

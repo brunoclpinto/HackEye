@@ -5,8 +5,8 @@ case's simulated drop plus the row's collision overrides, reduced at once to wha
 ``/debug/lab/sensor_ab/m20/<row>/<case>/<rec>.pkl.gz``: ``slim`` (``sensor_ab.slim`` + the per-frame depth camera height ``hu``), the events,
 the audit tallies, the seconds. Resumable (an existing file is skipped). Jobs run in ``--workers`` spawned processes, largest recording first.
 
-``rows.json`` (``--rows``): {row: {"runs": {rec: run id}, "zerosRuns": {rec: run id}, "overrides": {...}, "perRec": {rec: {...}}}}:
-``runs`` = the stored analysis run of each recording, ``zerosRuns`` the ``depthCond zeros`` run used for the cases that drop the IMU (else ``runs``),
+``rows.json`` (``--rows``): {row: {"runs": {rec: run id}, "overrides": {...}, "perRec": {rec: {...}}}}:
+``runs`` = the stored analysis run of each recording,
 ``overrides`` the collision overrides of the row, ``perRec`` extra overrides of one recording (the leave-one-out fold's fitted values).
 
     docker exec rnd-lab-1 sh -c "cd /rnd && python tools/ab/matrix.py --rows /debug/lab/sensor_ab/m20/rows.json --cases L,LG --workers 4"
@@ -30,7 +30,7 @@ sys.path.insert(0, "tools")
 sys.path.insert(0, str(Path(__file__).parent))
 
 OUT = Path("/debug/lab/sensor_ab/m20")
-ALL_CASES = ["N", "L", "G", "I", "LG", "LI", "GI", "LGI"]
+ALL_CASES = ["N", "L", "G", "LG"]  # v26.6.4: the IMU-loss cases are gone
 SIZE_ORDER = {"0014": 0, "0018": 1, "0021": 2, "0019": 3}
 
 
@@ -39,18 +39,15 @@ def job_path(row: str, case: str, rec: str, out: Path = OUT) -> Path:
 
 
 def run_of(row: dict[str, Any], case: str, rec: str) -> str:
-    """The analysis run of a job: the ``depthCond zeros`` run for a case that drops the IMU, else the plain run."""
-    if "I" in case and row.get("zerosRuns", {}).get(rec):
-        return str(row["zerosRuns"][rec])
+    """The analysis run of a job."""
     return str(row["runs"][rec])
 
 
 def overrides_of(row: dict[str, Any], case: str, rec: str) -> dict[str, Any]:
-    """The collision overrides of a job: the case's drop + the row's + the recording's (+ ``zerosOverrides`` where the zeros run is used)."""
+    """The collision overrides of a job: the case's drop + the row's + the recording's ."""
     import sensor_ab as ab
 
-    zero = row.get("zerosOverrides", {}) if "I" in case and row.get("zerosRuns", {}).get(rec) else {}
-    return ab.case_overrides(case, {**row.get("overrides", {}), **zero, **row.get("perRec", {}).get(rec, {})})
+    return ab.case_overrides(case, {**row.get("overrides", {}), **row.get("perRec", {}).get(rec, {})})
 
 
 def sig_of(row: dict[str, Any], case: str, rec: str) -> str:

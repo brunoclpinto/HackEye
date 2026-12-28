@@ -8,9 +8,10 @@ from fastapi.testclient import TestClient
 import collision as col
 import worldmap
 from lab import analysis, collisions, recordings, reviews, server
+from tests.phone_lens import PHONE_HFOV_DEG
 
 RUN = "0123456789ab"
-REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1"}
+REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}}
 
 
 @pytest.fixture
@@ -103,7 +104,7 @@ def test_run_without_collisions(lab):
 def test_overrides_are_validated(lab):
     c, d = lab
     cases = [({"collision": {"distance.nope": "off"}}, "distance.nope"),
-             ({"collision": {"distance.itemLens": 3}}, "distance.itemLens"),          # string -> number
+             ({"collision": {"distance.anchorHorizon": 3}}, "distance.anchorHorizon"),          # string -> number
              ({"worldmap": {"gapCloseM": "wide"}}, "gapCloseM"),                       # number -> string
              ({"worldmap": {"faceClasses": "building"}}, "faceClasses"),                # list -> string
              ({"worldmap": {"faceGroundContact": 1}}, "faceGroundContact"),            # bool -> number
@@ -122,29 +123,29 @@ def test_overrides_are_applied_stored_and_reach_both_map_builders(lab, monkeypat
     real_run, real_build = col.run_collision, worldmap.build
 
     def spy_run(grids, times, names, config, settings, *a, **k):
-        seen["item_lens"] = config["distance"]["itemLens"]
+        seen["item_lens"] = config["distance"]["anchorHorizon"]
         seen["run_wcfg"] = k.get("worldmap_config")
         return real_run(grids, times, names, config, settings, *a, **k)
 
     def spy_build(grids, times, names, hazards, ccfg, cfg=None, depth=None, hook=None):
         seen["build_gap"] = cfg["gapCloseM"]
-        seen["build_lens"] = ccfg["distance"]["itemLens"]
+        seen["build_lens"] = ccfg["distance"]["anchorHorizon"]
         return real_build(grids, times, names, hazards, ccfg, cfg, depth, hook)
 
     monkeypatch.setattr(col, "run_collision", spy_run)
     monkeypatch.setattr(worldmap, "build", spy_build)
-    base_lens, base_gap = col.load_config()["distance"]["itemLens"], worldmap.load_config()["gapCloseM"]
-    ov = {"collision": {"distance.itemLens": "off"}, "worldmap": {"gapCloseM": 0}}
+    base_lens, base_gap = col.load_config()["distance"]["anchorHorizon"], worldmap.load_config()["gapCloseM"]
+    ov = {"collision": {"distance.anchorHorizon": "estimated"}, "worldmap": {"gapCloseM": 0}}
     doc = post(c, {"overrides": ov, "label": "lens off"})
     assert doc["overrides"] == ov and doc["label"] == "lens off"
-    assert seen["item_lens"] == "off" and seen["run_wcfg"]["gapCloseM"] == 0          # the collision pass's online map
-    assert seen["build_gap"] == 0 and seen["build_lens"] == "off"                      # worldmap_pass
-    assert col.load_config()["distance"]["itemLens"] == base_lens and worldmap.load_config()["gapCloseM"] == base_gap
+    assert seen["item_lens"] == "estimated" and seen["run_wcfg"]["gapCloseM"] == 0          # the collision pass's online map
+    assert seen["build_gap"] == 0 and seen["build_lens"] == "estimated"                      # worldmap_pass
+    assert col.load_config()["distance"]["anchorHorizon"] == base_lens and worldmap.load_config()["gapCloseM"] == base_gap
     assert json.loads((d / "collisions" / "c1" / "collision.json").read_text())["overrides"] == ov
     # a rebuild of the map reuses the stored overrides
     seen.clear()
     assert c.post(f"/api/runs/{RUN}/worldmap?collision=c1").status_code == 200
-    assert seen["build_gap"] == 0 and seen["build_lens"] == "off"
+    assert seen["build_gap"] == 0 and seen["build_lens"] == "estimated"
 
 
 def test_label(lab):
@@ -165,7 +166,7 @@ def write_events(d, cid, events):
 def test_compare(lab):
     c, d = lab
     post(c)
-    post(c, {"overrides": {"collision": {"distance.itemLens": "off"}}})
+    post(c, {"overrides": {"collision": {"distance.anchorHorizon": "estimated"}}})
     sp = lambda t, text: {"t": t, "type": "speech", "text": text}
     bp = lambda t, kind, clock, text: {"t": t, "type": "beeps", "kind": kind, "clock": clock, "text": text}
     write_events(d, "c1", [sp(1.0, "pole 12"), sp(5.0, "car 3"), sp(9.0, "bench"), bp(2.0, "collision-left", 11, "beeps a"),
@@ -177,7 +178,7 @@ def test_compare(lab):
     j = r.json()
     assert (j["a"], j["b"]) == ("c1", "c2")
     keys = {s["key"]: s for s in j["settings"]}
-    assert keys["overrides.collision.distance.itemLens"]["a"] is None and keys["overrides.collision.distance.itemLens"]["b"] == "off"
+    assert keys["overrides.collision.distance.anchorHorizon"]["a"] is None and keys["overrides.collision.distance.anchorHorizon"]["b"] == "estimated"
     ev = j["events"]
     assert ev["same"] == 3                                                  # pole 12, bench, the beeps (same kind + clock)
     assert [(x["a"]["text"], x["b"]["text"]) for x in ev["changed"]] == [("car 3", "car 2")]
@@ -267,7 +268,7 @@ def test_run_with_zero_collisions_answers_cleanly_everywhere(lab):
 def test_reviews_store_collision_id_and_export_it_with_settings(lab):
     c, d = lab
     post(c)
-    post(c, {"overrides": {"collision": {"distance.itemLens": "off"}}})
+    post(c, {"overrides": {"collision": {"distance.anchorHorizon": "estimated"}}})
     ev = {"t": 1.0, "text": "pole 12", "type": "speech"}
     body = {"kind": "verdict", "verdict": "correct", "t": 1.0, "event": ev, "runId": RUN}
     default = c.post("/api/recordings/rec1/reviews", json=body).json()
@@ -278,7 +279,7 @@ def test_reviews_store_collision_id_and_export_it_with_settings(lab):
     assert c.post("/api/recordings/rec1/reviews", json={**body, "collisionId": "c9"}).status_code == 404
     exp = c.get("/api/reviews/export?recording=rec1").json()["recordings"][0]["annotations"]
     by = {a["collisionId"]: a for a in exp}
-    assert by["c2"]["overrides"] == {"collision": {"distance.itemLens": "off"}} and by["c1"]["overrides"] == {}
+    assert by["c2"]["overrides"] == {"collision": {"distance.anchorHorizon": "estimated"}} and by["c1"]["overrides"] == {}
     assert "settings" in by["c2"] and "resolved" in by["c2"]
     assert reviews.count_for_collision("rec1", RUN, "c1") == 1
 

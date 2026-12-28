@@ -174,9 +174,9 @@ def test_recordings_router(lab: tuple[TestClient, Path]) -> None:
     c, _ = lab
     assert c.get("/api/recordings").json() == []
     s = c.get("/api/recordings/rec1/settings")
-    assert s.status_code == 200 and s.json()["mount"] == "chest" and s.json()["resolved"]["projection"] == "fisheye"
+    assert s.status_code == 200 and s.json()["mount"] == "chest" and s.json()["resolved"]["projection"] == "rectilinear"
     p = c.put("/api/recordings/rec1/settings", json={"mount": "head"})
-    assert p.status_code == 200 and p.json()["mount"] == "head" and p.json()["resolved"]["cameraHeightM"] == 1.65
+    assert p.status_code == 200 and p.json()["mount"] == "chest" and p.json()["resolved"]["cameraHeightM"] == 1.30  # v26.6.2: the mount presets are gone
     for r in (c.get("/api/recordings/nope/settings"), c.post("/api/recordings/nope/proxy")):
         assert (r.status_code, r.json()) == (404, {"detail": "Unknown recording: nope"})
     m = c.get("/media/rec1.mp4")
@@ -186,7 +186,7 @@ def test_recordings_router(lab: tuple[TestClient, Path]) -> None:
 def test_config_router(lab: tuple[TestClient, Path]) -> None:
     c, _ = lab
     cfg = c.get("/api/config/collision").json()
-    assert cfg["defaultMount"] == "chest" and cfg["defaultHfovDeg"] == 118
+    assert cfg["defaultCamera"]["mount"] == "chest" and "defaultHfovDeg" not in cfg
     models = c.get("/api/models").json()
     assert models["models"] == []
     assert models["profiles"] == ["544p", "576p", "608p", "640p", "672p", "704p", "736p"]

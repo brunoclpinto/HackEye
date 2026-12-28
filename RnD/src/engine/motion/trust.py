@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import numpy.typing as npt
 
+from engine.core.config import mode_on
+
 if TYPE_CHECKING:
     from engine.core.types import Item
 
@@ -37,13 +39,8 @@ class MoverTrust:
 
     Too little history (a young track, a window without enough points) is no contradiction: the claim stays unless ``strict``."""
 
-    def __init__(self, cfg: dict[str, Any], mobile: bool = False) -> None:
-        mode = cfg.get("enabled", False)
-        self.on = (
-            bool(mobile) and str(mode).lower() in ("mobile", "auto", "on", "true")
-            if isinstance(mode, str)
-            else bool(mode)
-        )
+    def __init__(self, cfg: dict[str, Any]) -> None:
+        self.on = mode_on(cfg.get("enabled", False))
         self.cfg = cfg
         self.min_age = float(cfg.get("minAgeS", 1.0))
         self.win = float(cfg.get("windowS", 1.0))

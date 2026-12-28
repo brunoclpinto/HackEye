@@ -4,6 +4,8 @@ The speech policy of the Lab, moved out of `collision.py` (p3-12, p3-13). `Speec
 `step`, predictive speech, events) lives in `policy.py`; its text, context-memory, known-wall and mover methods are mixins.
 Imports only the stdlib and `engine.core`.
 
+> **v26.6.4:** every run is a phone's, so the `"mobile"` mode strings of the config are plain `true` (the frozen device config keeps the strings; they read as on) and the non-phone branches are gone; the "mobile rigs only" wording below is the history of when each rule shipped.
+
 **Fields written** (`engine.core.types.FIELD_WRITERS`): owns `Item.followed`, `Track.danger_done`, `Track.final_done`, `Track.feature_done`, `Track.thin_done`, `Track.approach_done`, `Track.said`; also writes `Item.distance_m`, `Item.lateral_m`, `Item.bearing`, `Item.clock`, `Item.steps`, `Item.mem_id`, `Item.mem_named`, `Item.mem_approach`, `Item.mem_danger`, `Item.clock_q`, `Item.clock_text`, `Track.mem_id`.
 
 ## API
@@ -34,7 +36,7 @@ Through the policy's own attributes (`cfg` = the `speech` block): `templates` (`
 `thinNotice`, ...), `contextMemory.forgetAfterSeconds`, `speech.knownWall`, `beeps.follow.classes`. The free functions
 and `WallFollow` read the `beeps.follow` / `beeps.passing` dicts passed in. `SpeechPolicy.__init__` also reads `speech.{contextMaxItems,maxEntries,
 thinRearmSeconds,featureLabelGapSeconds,featureNewCrossingSteps,peopleMotionWait*,predictive,minVoiceSteps,zoneOnly,reannounce,colocatedM,away}`,
-`roles.{finalSteps,confirmFrames,thinNotice*,contextAfterDangerSeconds}`, `classes.landmark`, `contextSpeak`, `geometry.laneHalfWidthM`, `motion.{enabled,againSteps,againGapS,cut,ahead}`.
+`roles.{finalSteps,confirmS,thinNotice*,contextAfterDangerSeconds}`, `classes.landmark`, `contextSpeak`, `geometry.laneHalfWidthM`, `motion.{enabled,againSteps,againGapS,cut,ahead}`.
 
 ## Invariants
 
@@ -86,7 +88,7 @@ At most **one phrase per frame**. Priority: final > danger/feature/thin notice (
 2. **Danger + feature + thin notice in one phrase** (at most `maxEntries` entries; danger first, then features — crosswalks before curbs, then by steps — then the thin notice):
    - *Danger entries:* confirmed danger tracks not yet announced, label not announced in the last `LABEL_COOLDOWN_S`, and not waiting for motion (a person with unknown motion, farther than `peopleMotionWaitSteps`, for up to `peopleMotionWaitSeconds` after becoming a danger; **v26.1.15: only once the ego speed is settled**, see below). Grouped by (label, kind) (see the motion words): same-label items of one kind merge into one entry with their clocks and the **nearest** item's steps (`person standing at 1 and 2 in 4`, `person approaching at 12 and 2 in 9`). Danger entries need `speak` (a person under 5 steps is a silent danger).
    - *Feature entries:* confirmed feature tracks not yet announced and allowed by the label gap (`featureLabelGapSeconds`, or `featureNewCrossingSteps` further along the walk; crosswalk: 20 s / 20 steps, curb: 20 s / 24 steps — once per crossing). Position along the walk = steps ahead plus steps walked so far. This keeps fragments of one curb, re-tracked under new ids, quiet.
-   - *Thin notice:* (never while the user is stationary) thin objects (poles, lights, signs) present for ≥ `confirmFrames` frames, within `thinNoticeSteps` and `thinNoticeLateralM`, not already a danger entry: one entry per label, plural if several (`poles at 11 and 1 in 8`, steps of the nearest). Said **once**: afterwards the notice is disarmed while any thin object is noticed; it re-arms after `thinRearmSeconds` with none noticed, or on a path change. The whole thin cluster in view counts as warned about.
+   - *Thin notice:* (never while the user is stationary) thin objects (poles, lights, signs) present for ≥ `confirmS` seconds, within `thinNoticeSteps` and `thinNoticeLateralM`, not already a danger entry: one entry per label, plural if several (`poles at 11 and 1 in 8`, steps of the nearest). Said **once**: afterwards the notice is disarmed while any thin object is noticed; it re-arms after `thinRearmSeconds` with none noticed, or on a path change. The whole thin cluster in view counts as warned about.
    - The phrase's role is `danger` if it contains a danger/approach entry, else `feature` (also for a thin-only phrase). Its clock/trackId/pan come from the leading item.
    - Danger and feature tracks are marked announced only when they enter a phrase; each is announced once.
 3. **Surface** — a pending adopted-surface change (§7.14): `{label}`, e.g. "road".
@@ -130,9 +132,9 @@ State and methods in `policy.py` (`SpeechPolicy.__init__` reads the four blocks;
 - **`noCut`** (review 4, 66.84 s: "don't cut that phrase mid sentence, add it to the notification"): `_event` estimates when the phrase ends (`startLatencyS` + words / (`wordsPerSecond` x rate) + `marginS`, `speaking_until`). A danger-bearing phrase that is neither a collision within `finalSteps`, a near pass nor a fast mover (vehicle, rider: warned as early as possible) is **put off** to that time (at most `maxHoldS` 1.5 s): it is composed at once, its items viewed at the end of the later phrase (`wait_s` in `_compose`), and its event carries the later time (`queued`). What comes due before that time (a feature, another danger) **joins** the queued event's text instead of becoming an event of its own (`merge`, the global gap is not applied to it). Waiting for the end (and then composing) lost the items that flicker between danger and none (the vegetation at 80.17 s); composing at once does not.
 - **`sameWall`** (review 4, 52.67 s): `_register` remembers the world point of every solid item (`beeps.follow.classes`, the wall family) that was said (`wall_spots`); `_same_wall` silences a solid item without collision within `worldM` of one said in the last `holdS` s, under whatever label (a barrier wall part labelled "obstacle").
 - **`sideBeep`** (review 4, 33.67 s): `_side_beep`: a context-role wall-family item (`classes`) within `lateralM` of the walking axis whose phrase would say <= `steps` steps (the predicted steps of the phrase itself) is not spoken; `side_beeps[track]` makes the driver's `sounds_beeps` add it to the soft (proximity) stream for `holdS`. New walls only (the context memory), never in a summary; it comes before `sameWall` (a wall right beside us beeps even when it was said before).
-- **`blockedTake`** (review 4, 24.83 s): the driver computes the blockage before the policy runs (`blocked_pending` = its world point when it could be said: not open, cooldown over, `wideOk`, not at the spot of the last one). `_takes_blockage`: a solid item within `blocked.sameSpotM` of it is consumed silently (like `_covers_blockage`) and `take_t` = now; the driver then says the blockage phrase in the same frame, skipping `confirmFrames` / `freeWaitS` (the item's own confirmation stands for it).
+- **`blockedTake`** (review 4, 24.83 s): the driver computes the blockage before the policy runs (`blocked_pending` = its world point when it could be said: not open, cooldown over, `wideOk`, not at the spot of the last one). `_takes_blockage`: a solid item within `blocked.sameSpotM` of it is consumed silently (like `_covers_blockage`) and `take_t` = now; the driver then says the blockage phrase in the same frame, skipping `confirmS` / `freeWaitS` (the item's own confirmation stands for it).
 
-All four are phone-only in the shipped config (forced on for GoPro they change the 4929 / chest0004 reviews' implicit phrases, see `docs/plans/v26.5.9-W3-results.md`).
+All four are phone-only in the shipped config (see `docs/plans/v26.5.9-W3-results.md`).
 
 ## v26.5.10: blockage number, first-sight wait, one merged phrase (W1; phone only through `blocked.mobile` and `speech.noCut`)
 

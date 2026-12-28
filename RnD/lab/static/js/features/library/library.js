@@ -29,7 +29,7 @@ function renderLibrary() {
     tag.className = `tag ${px.status}`;
     tag.textContent = px.status === "ready" ? "proxy ready" : px.status === "missing" ? "no proxy" : px.status;
     li.firstChild.append(tag);
-    li.lastChild.textContent = `${fmtTime(r.duration)} · ${r.width}×${r.height} · ${(+r.fps).toFixed(2)} fps · ${r.chapters.length} ch`;
+    li.lastChild.textContent = `${fmtTime(r.duration)} · ${r.width}×${r.height} · ${(+r.fps).toFixed(2)} fps`;
     const dev = document.createElement("div");
     dev.className = "sub rec-device";
     dev.textContent = deviceLine(r);

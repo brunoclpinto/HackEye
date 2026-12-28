@@ -3,7 +3,8 @@
 Conventions
 -----------
 * Pixel centres sit on integer coordinates (``cv2.remap`` convention); the optical centre is ``((w-1)/2, (h-1)/2)``
-  in the source and in the rectified image. ``f_eq = (src_w/2)/radians(hfov/2)``; ``f_pin = (out_w/2)/tan(rect/2)``.
+  in the source and in the rectified image. ``f_src = (src_w/2)/tan(hfov/2)``;
+  ``f_pin = (out_w/2)/tan(rect/2)`` (v26.6.3: the source is a pinhole).
 * Planes are ``n . x + d = 0`` with unit ``n``. The sign of the RANSAC normal is arbitrary.
 * Poses are 4x4 camera-to-world, camera frame x right, y down, z forward.
 * Kinds: ``1`` surface, ``2`` object, ``3`` mover, ``255`` unknown. Undefined statistics are ``None``.
@@ -11,8 +12,8 @@ Conventions
 ``rectify_map.py``
     rectify_map(src_w: int, src_h: int, hfov_deg: float, rect_hfov_deg: float, out_w: int, out_h: int)
         -> tuple[NDArray[float32], NDArray[float32]]          # (map_x, map_y), each (out_h, out_w)
-    Rectified pixel (u, v): x=(u-(out_w-1)/2)/f_pin, y=(v-(out_h-1)/2)/f_pin, theta=atan(hypot(x, y));
-    source radius r=f_eq*theta along the direction (x, y) from the source centre.
+    Rectified pixel (u, v): x=(u-(out_w-1)/2)/f_pin, y=(v-(out_h-1)/2)/f_pin;
+    source pixel = the source centre + f_src * (x, y).
 
 ``plane``
     fit_plane_ransac(points: (N,3), iterations: int, inlier_tol: float, seed: int)

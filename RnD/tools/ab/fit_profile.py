@@ -377,10 +377,8 @@ def final_profile(profile: str) -> dict[str, Any]:
 
 def rows_final(zeros_file: str | None) -> None:
     """The matrix rows file of the final comparison: current DA2 (``current`` -> the ``da2cur`` jobs), da2-refit, hkm-depth, hkm-depth-plane;
-    every recording scored with its leave-one-out profile, 0021 with the final one; hkm rows use the ``depthCond zeros`` runs for IMU-dropped
-    cases (one map serves both hkm variants: ``depth.anchor`` is forced)."""
-    zeros = json.loads(Path(zeros_file).read_text()) if zeros_file else {}
-    zr = {ab_rec: zeros[f"Chest-{'left' if ab_rec == '0014' else 'right'}-iphone-{ab_rec}"] for ab_rec in ab.RUNS if f"Chest-{'left' if ab_rec == '0014' else 'right'}-iphone-{ab_rec}" in zeros}
+    every recording scored with its leave-one-out profile, 0021 with the final one (v26.6.4: ``zeros_file``, the zeros runs of the
+    IMU-dropped cases, is ignored: those cases are gone)."""
     rows: dict[str, Any] = {"current": {"runs": PROFILES["da2"]["runs"], "overrides": {"depth.profile": PROFILES["da2"]["name"]}}}
     names = {"da2": "da2-refit", "hkm": "hkm-depth", "hkp": "hkm-depth-plane"}
     for prof, row in names.items():
@@ -389,9 +387,6 @@ def rows_final(zeros_file: str | None) -> None:
         info = PROFILES[prof]
         ov: dict[str, Any] = {"depth.profile": info["name"]}
         r: dict[str, Any] = {"runs": info["runs"], "overrides": ov, "perRec": {f: overrides_of(fits, start) for f, fits in st["accepted"].items()}}
-        if prof != "da2":
-            r["zerosRuns"] = zr  # the IMU-dropped cases read the depthCond zeros map, one map for both hkm variants: the anchor is set here
-            r["zerosOverrides"] = {"depth.anchor": "plane" if info["plane"] else "none"}
         rows[row] = r
     (OUT / "rows_final.json").write_text(json.dumps(rows, indent=1))
     print(json.dumps(rows, indent=1))

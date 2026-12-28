@@ -16,7 +16,7 @@ The rules below used to be sections of the Lab contract. Section references (`§
 
 ### 9 Frontend — library and proxy
 
-**Library and proxy:** each recording shows duration, size, fps, chapter count and a proxy tag; "Build proxy" / "Retry build proxy" starts a build; the list polls every 2 s while a proxy builds. The video is attached once the proxy is ready.
+**Library and proxy:** each recording shows duration, size, fps and a proxy tag; "Build proxy" / "Retry build proxy" starts a build; the list polls every 2 s while a proxy builds. The video is attached once the proxy is ready.
 
 ## v26.5.6
 

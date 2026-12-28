@@ -19,6 +19,7 @@ import pytest
 from engine import reference as ref_cfg
 from lab import analysis, recordings
 from lab.store import errors
+from tests.phone_lens import PHONE_HFOV_DEG
 
 RUN = "0123456789ab"
 # The rectified view follows the production 1280x736 input x reference.outScale (portrait transposed); the work grid is half.
@@ -32,7 +33,9 @@ CAM_H = 1.5
 N_KF = 30  # 15 s at 2 fps -> windows [0, 24) and [6, 30)
 REC = {"id": "rec1", "name": "rec1", "width": SRC_W, "height": SRC_H, "fps": 30.0, "duration": 100.0, "chapters": []}
 M_H, M_W = 290, 504  # the model's own output size (DA3 keeps the 1280x736 aspect: 742x1288 at process_res 1288)
-F_PIN = (M_W / 2) / np.tan(np.radians(50.0))
+HFOV = PHONE_HFOV_DEG  # the run's resolved field of view (a pinhole: v26.6.3; the stage then caps the 100 deg view to the frame)
+_LAND = ref_cfg.rect_geometry(SRC_W, SRC_H, HFOV, None, 1280, 736, float(ref_cfg.load_config()["rectLongFovDeg"]), _S)
+F_PIN = (M_W / 2) / np.tan(np.radians(_LAND.long_fov_deg / 2))
 
 
 def _rot(axis: tuple[float, float, float], angle: float) -> np.ndarray:
@@ -64,8 +67,8 @@ class FakeReader:
 
 
 class FakeModel:
-    # The true pinhole of the rectified view it is handed, (f, cx, cy) at the rectified resolution; None = the centred
-    # 100-degree landscape view. The stage back-projects with the known lens (C3), so the fake must render consistently.
+    # The true pinhole of the rectified view it is handed, (f, cx, cy) at the rectified resolution; None = the landscape
+    # view of the 65 deg pinhole frame. The stage back-projects with the known lens (C3), so the fake must render consistently.
     rect_k: tuple[float, float, float] | None = None
 
     def __init__(self) -> None:
@@ -79,11 +82,9 @@ class FakeModel:
         r_h, r_w = images[0].shape[:2]
         m_w = M_W if r_w >= r_h else round(M_W * r_w / r_h)
         m_h = round(m_w * r_h / r_w)
-        if self.rect_k is None:
-            f_m, cx_m, cy_m = (m_w / 2) / np.tan(np.radians(50.0)), (m_w - 1) / 2, (m_h - 1) / 2
-        else:
-            sc = m_w / r_w
-            f_m, cx_m, cy_m = self.rect_k[0] * sc, (self.rect_k[1] + 0.5) * sc - 0.5, (self.rect_k[2] + 0.5) * sc - 0.5
+        rect_k = self.rect_k if self.rect_k is not None else (_LAND.f, _LAND.cx, _LAND.cy)
+        sc = m_w / r_w
+        f_m, cx_m, cy_m = rect_k[0] * sc, (rect_k[1] + 0.5) * sc - 0.5, (rect_k[2] + 0.5) * sc - 0.5
         v = (np.arange(m_h) - cy_m) / f_m
         yn = np.broadcast_to(v[:, None], (m_h, m_w))
         z_m = np.where(
@@ -143,7 +144,7 @@ def run_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (d / "run.json").write_text(json.dumps(run))
     (d / "collisions" / "c1" / "collision.json").write_text(
         json.dumps(
-            {"id": "c1", "status": "done", "overrides": {}, "resolved": {"hfovDeg": 118.0, "cameraHeightM": CAM_H}}
+            {"id": "c1", "status": "done", "overrides": {}, "resolved": {"hfovDeg": 65.0, "cameraHeightM": CAM_H}}
         )
     )
     n_g = 90
@@ -205,16 +206,16 @@ def test_recovers_metric_path_height_and_ground(run_dir: Path) -> None:
     assert cv2.imread(str(ref / "reference.png")).shape[2] == 3
 
 
-def test_invalid_pixels_outside_the_fisheye_are_masked(run_dir: Path) -> None:
+def test_invalid_pixels_outside_the_frame_are_masked(run_dir: Path) -> None:
     _build()
     with np.load(run_dir / "reference" / "depth.npz") as z:
         rng = z["range"]
         assert rng.dtype == np.float16
         assert rng.shape == (N_KF, WH_L, WW_L)  # 1280x736 input x outScale (rect) x 0.5 (work grid)
-        assert float(z["rectLongFovDeg"]) == pytest.approx(100.0)
+        assert float(z["rectLongFovDeg"]) == pytest.approx(_LAND.long_fov_deg) and _LAND.long_fov_deg < 66.0  # capped to the 65 deg frame
         assert (int(z["outW"]), int(z["outH"])) == (WW_L, WH_L)
         assert float(z["cx"]) == pytest.approx((WW_L - 1) / 2) and float(z["cy"]) == pytest.approx((WH_L - 1) / 2)
-        assert float(z["f"]) == pytest.approx((WW_L / 2) / np.tan(np.radians(50)))
+        assert float(z["f"]) == pytest.approx((WW_L / 2) / np.tan(np.radians(_LAND.long_fov_deg / 2)))
         assert np.isnan(rng[:, 0, WW_L // 2]).all()  # the rectified top / bottom centre looks past the frame's 540 rows
         assert np.isnan(rng[:, -1, WW_L // 2]).all()
         assert np.isfinite(rng[:, round(WH_L * 140 / 184), WW_L // 2]).all()  # ground below the horizon
@@ -231,7 +232,7 @@ def test_portrait_run_recovers_path_and_height(run_dir: Path, monkeypatch: pytes
     grids[:, :, 86:] = 255  # NO_DATA outside the window's columns (304 / 960 of 240 = 76)
     np.savez_compressed(run_dir / "grids.npz", grids=grids, t=np.arange(90) / 6.0, index=np.arange(90, dtype=np.int32))
     cfg = ref_cfg.load_config()
-    g = ref_cfg.rect_geometry(SRC_W, SRC_H, 118.0, win, 736, 1280, float(cfg["rectLongFovDeg"]), _S)
+    g = ref_cfg.rect_geometry(SRC_W, SRC_H, 65.0, win, 736, 1280, float(cfg["rectLongFovDeg"]), _S)
     monkeypatch.setattr(FakeModel, "rect_k", (g.f, g.cx, g.cy))
     doc, model = _build()
     assert doc["status"] == "done" and model.calls == 2
@@ -380,7 +381,7 @@ def test_needs_a_done_run_with_a_collision_run(run_dir: Path) -> None:
 
 def test_gait_from_iphone_sensors() -> None:
     """v26.5.2: the gait check takes the telemetry of ``sensors_for`` as it is: the iPhone host IMU has the same
-    ``accl`` / ``accl_t`` keys as GPMF."""
+    ``accl`` / ``accl_t`` keys as the phone's telemetry."""
     from lab.stages import reference as stage
 
     t = np.arange(0.0, 60.0, 1 / 100.0)

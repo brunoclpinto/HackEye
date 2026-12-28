@@ -1,7 +1,7 @@
 // The app's sidecars (HKA26.2 L2): "App vs Lab (live)" (#secApp: the app's speech / beeps against the loaded collision run, click to seek,
 // verdicts stored with source "app", one-click "Analyse app frames") and "Cost (app timings)" (#secCost: per-stage table, fps sparkline,
 // thermal timeline). Both panels exist only for a recording with a `.live.jsonl` / `.timings.jsonl` (rec.live / rec.timings).
-import { $, fmtTime } from "../../util/index.js";
+import { $, fmtTime, unspokenSpan } from "../../util/index.js";
 import { api } from "../../api.js";
 import { on, emit } from "../../bus.js";
 import { S } from "../../state.js";
@@ -58,7 +58,7 @@ async function renderApp() {
   sum.id = "appSummary";
   out.append(sum);
   if (s.outsideRun) out.append(mk("p", "hint", `${s.outsideRun} app events lie outside the run's range (${fmtTime(c.window[0])}-${fmtTime(c.window[1])}).`));
-  const evText = (e) => `${e.type === "beeps" ? "🔔 " : ""}${e.text}${e.skipped ? " (skipped)" : ""}`;
+  const evText = (e) => [`${e.type === "beeps" ? "🔔 " : ""}${e.text}`, unspokenSpan(e), e.skipped ? " (skipped)" : ""].filter(Boolean);   // v26.6.0: + the greyed unspoken part
   const list = (id, title, rows, line, appOf) => {
     const d = mk("details", "cmp-group");
     d.id = id; d.open = rows.length > 0 && rows.length <= 40;
@@ -68,7 +68,9 @@ async function renderApp() {
       const li = mk("li", "app-row"), btn = mk("button", "app-seek");
       btn.type = "button";
       const t = r.t ?? r.a?.t;
-      btn.append(mk("span", "cmp-t mono", fmtTime(t, 1)), mk("span", "cmp-x", line(r)));
+      const x = mk("span", "cmp-x");
+      x.append(...[line(r)].flat());
+      btn.append(mk("span", "cmp-t mono", fmtTime(t, 1)), x);
       btn.addEventListener("click", () => emit("seek", t));
       li.append(btn);
       const ev = appOf?.(r);
@@ -78,7 +80,7 @@ async function renderApp() {
     d.append(ul); return d;
   };
   out.append(
-    list("appChanged", "Changed", c.events.changed, (r) => `app: ${evText(r.a)}  →  Lab: ${evText(r.b)}`, (r) => r.a),
+    list("appChanged", "Changed", c.events.changed, (r) => ["app: ", ...evText(r.a), "  →  Lab: ", ...evText(r.b)], (r) => r.a),
     list("appOnlyApp", "Only app", c.events.onlyA, evText, (r) => r),
     list("appOnlyLab", "Only Lab", c.events.onlyB, evText, null),
   );

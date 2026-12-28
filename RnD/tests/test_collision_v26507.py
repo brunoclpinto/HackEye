@@ -1,5 +1,5 @@
 """v26.5.7 (W1): the phone's ground geometry: the absolute gravity horizon (above the image too), the tilted pinhole ground maths (round trip),
-the gating (a GoPro run is untouched), the wobble weight of the map, the lane of a tilted camera and the review-1 fixture of
+the gating (a run without a host IMU is untouched), the wobble weight of the map, the lane of a tilted camera and the review-1 fixture of
 Chest-left-iphone-0014 (plan ``docs/plans/v26.5.7.md``)."""
 from __future__ import annotations
 
@@ -22,23 +22,23 @@ K = Lens.from_K(176.96, 176.96, 120.35, 68.87, 240.0, 135.0)       # the iPhone 
 
 def test_absolute_horizon_follows_the_pitch_only():
     hz = HorizonAbsolute({}, K)
-    assert hz.update(0.0, 0.0, 0.9, "absolute") == pytest.approx(68.87 / 135.0)      # level: the principal point's row, whatever the image says
-    h12 = hz.update(1.0, -12.85, 0.5, "absolute")                                     # looking 12.85 deg down: the issue's 0.21
+    assert hz.update(0.0, 0.0) == pytest.approx(68.87 / 135.0)      # level: the principal point's row (v26.6.4: ``update`` takes no image horizon any more)
+    h12 = hz.update(1.0, -12.85)                                     # looking 12.85 deg down: the issue's 0.21
     assert h12 == pytest.approx((68.87 - 176.96 * math.tan(math.radians(12.85))) / 135.0, abs=1e-9)
     assert 0.20 < h12 < 0.22
-    assert hz.update(2.0, 10.0, 0.5, "absolute") > 68.87 / 135.0                      # looking up: the horizon moves down
-    assert hz.update(3.0, -12.85, 0.1, "absolute") == h12                            # no memory: no EMA, no max step, no image level
+    assert hz.update(2.0, 10.0) > 68.87 / 135.0                      # looking up: the horizon moves down
+    assert hz.update(3.0, -12.85) == h12                            # no memory: no EMA, no max step, no image level
 
 
 def test_absolute_horizon_is_not_clamped_and_may_lie_above_or_below_the_image():
     hz = HorizonAbsolute({}, K)
-    assert hz.update(0.0, -25.0, 0.4, "absolute") < 0.0                               # beyond ~21 deg down it is above the top edge
-    assert hz.update(0.0, 40.0, 0.4, "absolute") > 1.0
-    assert HorizonAbsolute({"mobilePitchOffsetDeg": 2.0}, K).update(0.0, -10.0, 0.4, "absolute") == hz.update(0.0, -8.0, 0.4, "absolute")
+    assert hz.update(0.0, -25.0) < 0.0                               # beyond ~21 deg down it is above the top edge
+    assert hz.update(0.0, 40.0) > 1.0
+    assert HorizonAbsolute({"mobilePitchOffsetDeg": 2.0}, K).update(0.0, -10.0) == hz.update(0.0, -8.0)
 
 
 def test_a_horizon_above_the_image_keeps_every_row_ground_eligible():
-    geo = gg.frame_geometry(135, 240, -0.2, 1.4, K.fx, 68.3, 0.6, None, 3, "rectilinear", 0.0, False, K, 0.0, True)
+    geo = gg.frame_geometry(135, 240, -0.2, 1.4, K.fx, 68.3, 0.6, None, 3, 0.0, K, 0.0, True)
     assert geo.below.all()                                                            # every row is below a horizon above the top edge
     assert geo.lens is not None and geo.tilt
     d_top = gg.ground_dist(geo, 1.0 / 135, 120.0)
@@ -81,32 +81,15 @@ def test_tilted_pinhole_matches_the_closed_form_and_the_level_formula_is_off_whe
     assert float(fwd) < level < float(fwd) * 1.12                                    # ...is a few percent too far already; the old fused horizon made it 1.3 - 5 x
 
 
-# -- 3. gating: a GoPro (or a ground-distance run) keeps today's formulas -----------------------------------------------------------------------
+# -- 3. gating: a run without a host IMU (or a ground-distance run) keeps today's formulas -----------------------------------------------------------------------
 
 def test_frame_geometry_builds_the_pinhole_lens_only_when_asked():
-    base = (135, 240, 0.4, 1.3, K.fx, 68.3, 0.6, None, 3, "rectilinear", 0.0, False, K, 0.0)
+    base = (135, 240, 0.4, 1.3, K.fx, 68.3, 0.6, None, 3, 0.0, K, 0.0)
     off, on = gg.frame_geometry(*base), gg.frame_geometry(*base, True)
     assert off.lens is None and not off.tilt                                          # today's pinhole formulas: unchanged
     assert on.lens is not None and on.tilt
     assert gg.ground_dist(off, 0.8, 100.0) == pytest.approx(1.3 * K.fx / ((0.8 - 0.4) * 135.0))
-    fish = gg.frame_geometry(135, 240, 0.4, 1.3, 130.0, 118.0, 0.6, None, 3, "fisheye", 0.0, True, None, 0.0, True)
-    assert fish.lens is not None and not fish.tilt                                    # a fisheye run keeps its own lens geometry (never the pinhole tilt)
     assert np.array_equal(off.lane, gg.frame_geometry(*base, False).lane)
-
-
-def test_gopro_run_is_untouched_by_the_phone_switches():
-    """The GoPro fixture replays the same with the phone switches forced off and on (they never reach a run without ``imu.host``)."""
-    base = {"collision": {}}
-    off = {"collision": {"horizon.mobileSource": "fused", "horizon.mobileTilt": False, "ego.mobileRollCorrect": False}}
-    on = {"collision": {"horizon.mobileSource": "absolute", "horizon.mobileTilt": True, "ego.mobileRollCorrect": True}}
-    _, doc0, ev0 = replay("chest0004_review9", overrides={**base, "collision": {**load_fixture("chest0004_review9")[0]["overrides"]["collision"]}})
-    ov = load_fixture("chest0004_review9")[0]["overrides"]["collision"]
-    _, doc1, ev1 = replay("chest0004_review9", overrides={"collision": {**ov, **off["collision"]}})
-    _, doc2, ev2 = replay("chest0004_review9", overrides={"collision": {**ov, **on["collision"]}})
-    key = lambda e: [(x["t"], x["type"], x.get("text")) for x in e["events"]]       # noqa: E731
-    assert key(ev0) == key(ev1) == key(ev2)
-    assert doc0["frames"][50]["horizonY"] == doc2["frames"][50]["horizonY"]
-    assert "groundGeometry" not in doc2["settings"] and doc2["settings"]["horizonSource"] != "absolute"
 
 
 # -- 4. the map ---------------------------------------------------------------------------------------------------------------------------
@@ -115,7 +98,7 @@ def _observer(tilt):
     names = ["flat road", "flat sidewalk", "building", "pole", "nature sky"]
     cfg = worldmap.load_config()
     kind = worldmap.class_kinds(cfg, names)
-    st = {"hfovDeg": 68.3, "lens": K.to_dict("K"), "cameraHeightM": 1.3, "projection": "rectilinear", "distanceSource": "depth", "objectDistance": "depth",
+    st = {"hfovDeg": 68.3, "lens": K.to_dict("K"), "cameraHeightM": 1.3, "distanceSource": "depth", "objectDistance": "depth",
           "useHorizon": True, **({"groundGeometry": "tilt"} if tilt else {})}
     return worldmap.Observer(cfg, st, kind, 135, 240, None, names), names
 

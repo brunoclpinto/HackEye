@@ -1,13 +1,13 @@
 """The offline reference of a finished run (v26.4.0): metric camera path, reference depth, hindsight map and the scores
 of the Lab's own pose / map / depth against them. GPU work is the injected model only (``engine.infer.reference_da3``).
 
-Pipeline (docs/plans/v26.4.0.md): keyframes at ``reference.fps`` through the Lab frame reader -> undistort (equidistant
-fisheye -> the rectified view of ``engine.reference.rect_geometry``: the run's input size x ``outScale``, focal from
+Pipeline (docs/plans/v26.4.0.md): keyframes at ``reference.fps`` through the Lab frame reader -> rectify (source
+frame -> the rectified view of ``engine.reference.rect_geometry``: the run's input size x ``outScale``, focal from
 ``rectLongFovDeg``, principal point at the analysed window's centre ray) -> per window of ``window`` keyframes the
 model gives poses, depth and confidence -> metric scale from the ground plane (surface-class pixels, camera height
 of the run's c1) -> chain the
 windows -> gravity align -> reference depth (ray range) -> hindsight map -> scores -> ``reference.png``. Everything
-below the model call is pure numpy; pixels whose source ray falls outside the fisheye image are invalid and masked out
+below the model call is pure numpy; pixels whose source ray falls outside the source image are invalid and masked out
 of every step.
 
 Files written to ``runs/<id>/reference/``: ``track.npz``, ``depth.npz``, ``hindsight.npz``, ``reference.png``,
@@ -70,9 +70,9 @@ class ModelLike(Protocol):
 
 def _source_lens(resolved: dict[str, Any], src_w: int, src_h: int) -> Any:
     """The calibrated pinhole ``Lens`` of the run's collision (``resolved.lens``, source K, in grid pixels) scaled to
-    the source frame; None for GoPro / hfov-only runs (the equidistant fisheye of ``hfovDeg``)."""
+    the source frame; None for hfov-only runs (the pinhole of ``hfovDeg``)."""
     lens = collisions.lens_of(resolved)
-    if lens is None or lens.model != "pinhole":
+    if lens is None:
         return None
     return lens.scaled_to(src_w, src_h)
 
@@ -211,7 +211,7 @@ def build_reference(
     if lens is not None:  # a phone: the calibrated pinhole lens; per-frame times from its telemetry
         try:
             sens = recordings.sensors_for(req["recording"])
-        except Exception as exc:  # no telemetry: nominal times, as GoPro
+        except Exception as exc:  # no telemetry: nominal times
             util._log(f"run {run_id}: sensors unavailable for the reference reader ({exc!r})")
 
     with np.load(out / "grids.npz") as z:
@@ -746,7 +746,7 @@ def _depth_scores(
     the Lab's depth grid. Relative-depth runs (no metric units) have no score. ``rngs[i]`` / ``kinds[i]`` belong to
     keyframe ``t_kf[i]``. The stored map is compared to the reference range as it is, whatever its ``kind`` (a z-depth
     map as the build always did, a ``range`` map from the student exactly). ``to_range`` multiplies the map by the
-    secant of each cell's source ray first (z-depth -> ray range, the same equidistant lens
+    secant of each cell's source ray first (z-depth -> ray range, the same pinhole lens
     the reference uses); ``bias`` adds ``biasMedian`` (signed median of ``(est - ref) / ref``) to every band. Both are
     off in the build, whose numbers and document stay as they were."""
     if depth_npz is None or depth_npz["units"] != "metric":
@@ -827,7 +827,7 @@ def _kind_lut(run: dict[str, Any], cdoc: dict[str, Any]) -> tuple[dict[str, Any]
 
 
 def _work_maps(wmx: Arr, wmy: Arr, src_w: int, src_h: int, gw: int, gh: int) -> tuple[Arr, Arr, Arr]:
-    """``(valid, gx, gy)`` of the work grid: its pixels whose source ray falls inside the fisheye frame, and the cell of
+    """``(valid, gx, gy)`` of the work grid: its pixels whose source ray falls inside the source frame, and the cell of
     the run's class grid under each."""
     valid = (wmx >= 0) & (wmx <= src_w - 1) & (wmy >= 0) & (wmy <= src_h - 1)
     gx = np.clip(np.floor((wmx + 0.5) * gw / src_w).astype(np.int64), 0, gw - 1)

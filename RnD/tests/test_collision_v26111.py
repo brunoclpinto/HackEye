@@ -1,21 +1,19 @@
-"""v26.1.11 (review 4): motion state, collision course, vehicles, curbs, surface evidence, ego speed, stationary user.
-
-Synthetic units for every rule (the real-footage checks are the review-4 block of test_collision_regression.py)."""
-
+"""v26.1.11 (review 4): motion state, collision course, vehicles, curbs, surface evidence, ego speed, stationary user. (v26.6.2: the tests on GoPro fixtures were removed.)"""
 from __future__ import annotations
 
-import copy
 import math
-import re
 
 import numpy as np
 import pytest
 
 import collision as col
-from tests.test_collision import (CONFIG, FPS, H, ID, W, _curb_band, _item, _policy, _poles_for_speed, _rated, _surface_frames,
+from tests.test_collision import (CONFIG, _curb_band, _item, _policy, _poles_for_speed, _rated, _surface_frames,
                                   _tracks, approach_frames, base_grid, motion, run, speech, tones)
 
 ROLES = CONFIG["roles"]
+# v26.6.4: the flow stationary keys (``ego.stationary``) left collision.json with the flow-only pass; the estimator stays (the IMU
+# energy runs through it) and these are the values the shipped config had.
+FLOW_STATIONARY = {"medianSeconds": 1.0, "enterPx": 0.8, "leavePx": 1.0, "enterSeconds": 1.5, "leaveSeconds": 1.0}
 
 
 # --------------------------------------------------------------------------
@@ -61,7 +59,7 @@ def test_stationary_is_entered_after_1_5_s_of_stillness_and_left_after_1_s_of_wa
     t, r = _resid()
     rng = np.random.RandomState(1)
     r = r * (1 + 0.25 * rng.randn(len(r)))
-    st = col.estimate_stationary(t, r, CONFIG["ego"]["stationary"])
+    st = col.estimate_stationary(t, r, FLOW_STATIONARY)
     on = t[np.argmax(st)]
     off = t[len(st) - 1 - np.argmax(st[::-1])]
     assert not st[t < 6.0].any()                                    # walking: never
@@ -72,36 +70,32 @@ def test_stationary_is_entered_after_1_5_s_of_stillness_and_left_after_1_s_of_wa
 def test_stationary_ignores_a_spike_and_unknown_texture_never_enters_it():
     t, r = _resid(spans=((0, 12, 0.12),))
     r[int(5 * 24)] = 4.0                                            # one noisy frame
-    st = col.estimate_stationary(t, r, CONFIG["ego"]["stationary"])
+    st = col.estimate_stationary(t, r, FLOW_STATIONARY)
     assert st[t > 3.0].all()
     nan = np.full(len(t), np.nan)
-    assert not col.estimate_stationary(t, nan, CONFIG["ego"]["stationary"]).any()
+    assert not col.estimate_stationary(t, nan, FLOW_STATIONARY).any()
     # unknown texture while standing counts as walking evidence: the state is left, not held on a guess
     r2 = r.copy()
     r2[t >= 8.0] = np.nan
-    st2 = col.estimate_stationary(t, r2, CONFIG["ego"]["stationary"])
+    st2 = col.estimate_stationary(t, r2, FLOW_STATIONARY)
     assert st2[(t > 3.0) & (t < 8.0)].all() and not st2[t > 10.0].any()
 
 
-def test_without_the_residual_flow_the_user_is_never_stationary():
-    doc, _ = run(approach_frames(seconds=8), mot=motion(8))
-    assert not any(f["ego"]["stationary"] for f in doc["frames"])
+def _stand_sensors(frames, fps=10.0):
+    """The synthetic phone of a standing user (v26.6.4: the picture's residual flow no longer says "standing", the IMU does): no bob."""
+    from tests.phone_imu import horizon_pitch_deg, phone_sensors
+    from tests.test_collision import F, HV, H
 
-
-def _stand_motion(seconds, still_from):
-    m = motion(seconds)
-    t = m["t"]
-    m["resid"] = np.where(t < still_from, 2.7, 0.1)
-    return m
+    return phone_sensors(np.arange(len(frames)) / fps, pitch_deg=horizon_pitch_deg(HV, H, F), walking=False)
 
 
 def test_while_stationary_nothing_static_is_said_and_nothing_beeps():
-    """The cadence detector still reads steps (bob), so only the picture says "standing": a pole in the lane ahead is
-    announced and beeped when walking, and silent when the same scene is watched standing still."""
+    """A pole in the lane ahead is announced and beeped when walking, and silent when the same scene is watched standing still
+    (v26.6.4: the IMU says "standing": no bob, no gyro activity)."""
     frames = approach_frames(d0=22.0, seconds=14)
     walk, ev_walk = run(frames, mot=motion(14))
     assert any(e["role"] in ("danger", "final", "feature") for e in speech(ev_walk)) and tones(ev_walk)
-    still, ev_still = run(frames, mot=_stand_motion(14, still_from=0.0))
+    still, ev_still = run(frames, mot=motion(14), sensors=_stand_sensors(frames))
     assert [f for f in still["frames"] if f["t"] > 2.6 and f["ego"]["stationary"] is False] == []
     late = [e for e in speech(ev_still) if e["t"] > 2.6]
     assert late == [] and [x for x in tones(ev_still) if x["t"] > 2.6] == []
@@ -131,7 +125,12 @@ def _motion_with_gap(gap_from, gap_to, seconds=22):
 
 def test_last_cadence_speed_is_held_for_the_cadence_window_then_unknown():
     frames = approach_frames(cls="pole", d0=500, seconds=30, extra=lambda g, t: _poles_for_speed(g, t, spacing=3.0, d0=40.0))
-    doc, _ = run(frames, mot=_motion_with_gap(12.0, 30.0, seconds=30))
+    # v26.6.4: the cadence drops out when the IMU keeps moving without a step rhythm (a jittery phone: active, not stationary)
+    from tests.phone_imu import horizon_pitch_deg, phone_sensors
+    from tests.test_collision import F, HV, H
+
+    sens = phone_sensors(np.arange(len(frames)) / 10.0, pitch_deg=horizon_pitch_deg(HV, H, F), jitter=((12.0, 40.0),))
+    doc, _ = run(frames, mot=_motion_with_gap(12.0, 30.0, seconds=30), sensors=sens)
     by_t = {round(f["t"], 1): f["ego"] for f in doc["frames"]}
     assert by_t[11.0]["cadenceHz"] is not None and by_t[11.0]["scaleSource"] == "gait"
     gone = [t for t in sorted(by_t) if by_t[t]["cadenceHz"] is None and t > 12]

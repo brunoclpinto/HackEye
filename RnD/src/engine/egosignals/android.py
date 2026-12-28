@@ -2,7 +2,7 @@
 sensors dict (v26.5.5 W3).
 
 ``read_telemetry(path)`` parses the file (tolerant of a missing ``end``, unknown line types and a truncated last line)
-and ``extract(path)`` returns the same keys as ``iphone.extract`` / ``gpmf.extract``: ``gyro`` ``gyro_t`` ``accl``
+and ``extract(path)`` returns the same keys as ``iphone.extract``: ``gyro`` ``gyro_t`` ``accl``
 ``accl_t`` ``gps`` (lat, lon, alt, speed2D, speed3D) ``gps_t`` ``gps_fix`` ``gps_dop`` ``gps_utc`` ``shut`` ``shut_t``
 ``isog`` ``isog_t``, all times in VIDEO seconds (host time of the sample minus the host time of video frame 0), plus
 ``source`` ("android"), ``imu`` ({"host": True, "camera": "host"}), ``grav`` / ``grav_t`` (unit-g reaction convention),
@@ -10,7 +10,7 @@ and ``extract(path)`` returns the same keys as ``iphone.extract`` / ``gpmf.extra
 ``clock`` ({"cameraSource", "offsetS", "syncPairs", "synced"}).
 
 Units: accel m/s2 and gyro rad/s, as Android delivers them. ``TYPE_ACCELEROMETER`` (and ``TYPE_GRAVITY``) read +g on the
-axis that points UP at rest, which is the GPMF "reaction" convention the Lab uses, so accel needs only the axis map (the
+axis that points UP at rest, which is the "reaction" convention the Lab uses, so accel needs only the axis map (the
 iPhone reader flips CoreMotion's gravity-down sign instead). Gyro: right-hand rule, positive = counter-clockwise seen
 from the positive axis, same as CoreMotion.
 
@@ -39,7 +39,7 @@ the GPS course would be read as a walking-direction error).
 
 Gyro bias. ``TYPE_GYROSCOPE`` is bias-compensated by the platform: ``gyro_bias_corrected`` True.
 ``TYPE_GYROSCOPE_UNCALIBRATED`` lines carry the platform's drift estimate (``bias``): when every line has it the bias is
-subtracted and the flag is True; without it the flag is False and the Lab estimates the bias like for the GoPro.
+subtracted and the flag is True; without it the flag is False and the Lab estimates the bias itself.
 
 Clock. Sensor and location lines are host time (``SystemClock.elapsedRealtimeNanos`` / 1e9). Frame / depth times are in
 the CAMERA clock (``SENSOR_TIMESTAMP``): with ``camera.timestampSource`` "realtime" that is the host clock, with

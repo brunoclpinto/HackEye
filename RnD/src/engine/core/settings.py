@@ -12,7 +12,6 @@ if TYPE_CHECKING:
     from engine.core.lens import Lens
 
 __all__ = [
-    "AUTO_FISHEYE_HFOV_DEG",
     "DISTANCE_SOURCES",
     "HORIZON_HOLD_S",
     "MIN_TRACK_AGE_S",
@@ -20,11 +19,17 @@ __all__ = [
     "SIDE_SIGN",
     "WARMUP_S",
     "CollisionSettings",
-    "mobile_height_prior",
-    "resolve_projection",
+    "NoLensError",
+    "default_camera",
+    "phone_height_prior",
     "resolve_settings",
     "step_ratio",
 ]
+
+
+class NoLensError(ValueError):
+    """The field of view is the device's lens only (header hfov / per-frame K): a recording without it has none."""
+
 
 HORIZON_HOLD_S = 3.0  # keep the last good horizon this long when the estimate fails (not in the contract)
 # the horizon is the mean of the raw estimates until it has had time to settle (no silence: v26.1.15)
@@ -40,7 +45,6 @@ class CollisionSettings:
     camera_height_m: float
     step_length_m: float | None  # None = estimate, fall back to the default
     horizon_default: float
-    projection: str = "rectilinear"  # resolved lens model: "rectilinear" (pinhole) or "fisheye" (equidistant)
     distance_source: str = "ground"  # "ground" | "depth" (v26.1.10 depth experiment)
     depth_level_prior: float | str | None = None  # mount override of distance.depthLevelPrior (number | "ground")
     user_height_m: float | None = None  # body mode (None = legacy mount mode)
@@ -55,7 +59,7 @@ class CollisionSettings:
     # v26.2.12: the step length was typed by the user (it wins over the GPS step length)
     step_length_user: bool = False
     # v26.5.1: the calibrated lens (a source ``K``, any image size; the engine scales it to its grid). None = the
-    # hfov-only lens of ``hfov_deg`` + ``projection`` (the old behaviour, GoPro)
+    # hfov-only pinhole lens of ``hfov_deg``
     lens: Lens | None = None
     # v26.5.5: the camera height prior of a MOBILE rig (phone harness) without LiDAR: ``heightRatioMobile`` x height of
     # the location, None when the location has none or the height was typed. ``mobile_height_prior`` applies it.
@@ -65,16 +69,8 @@ class CollisionSettings:
     step_ratio: float | None = None
 
 
-AUTO_FISHEYE_HFOV_DEG = 100.0
 DISTANCE_SOURCES = ("ground", "depth")
 OBJECT_DISTANCES = ("depth", "ground-contact", "ground+depth")
-
-
-def resolve_projection(projection: str | None, hfov_deg: float) -> str:
-    """ "rectilinear" / "fisheye" pass through; None or "auto": fisheye from HFOV 100 deg up (wide action cams)."""
-    if projection in ("rectilinear", "fisheye"):
-        return projection
-    return "fisheye" if hfov_deg >= AUTO_FISHEYE_HFOV_DEG else "rectilinear"
 
 
 SIDE_SIGN = {"left": -1.0, "center": 0.0, "right": 1.0}
@@ -85,13 +81,26 @@ def step_ratio(config: dict[str, Any]) -> float:
     return float(config["body"]["stepRatio"])
 
 
+def default_camera(config: dict[str, Any]) -> dict[str, Any]:
+    """``config["defaultCamera"]`` ({mount, horizon, cameraHeightM, depthLevelPrior?}). The frozen device configs up to
+    ``hkm-v26.5.22.json`` (read by the parity corpus and the iOS app until the next export) still carry the v26.6.1 keys
+    ``defaultMount`` + ``mountPresets``: their default preset is read as the default camera (the only legacy reader)."""
+    cam = config.get("defaultCamera")
+    if cam is not None:
+        out: dict[str, Any] = cam
+        return out
+    name = config.get("defaultMount")
+    if name is None:
+        raise KeyError("defaultCamera")
+    return {"mount": name, **config["mountPresets"][name]}
+
+
 def resolve_settings(
     config: dict[str, Any],
     mount: str | None = None,
     hfov_deg: float | None = None,
     camera_height_m: float | None = None,
     step_length_m: float | None = None,
-    projection: str | None = None,
     distance_source: str = "ground",
     user_height_m: float | None = None,
     camera_location: str | None = None,
@@ -99,19 +108,21 @@ def resolve_settings(
     object_distance: str | None = None,
     use_horizon: bool | None = None,
 ) -> CollisionSettings:
-    """Explicit values win over the mount preset / body geometry; None falls back to defaults.
+    """Explicit values win over the default camera / body geometry; None falls back to defaults, except ``hfov_deg``:
+    the field of view is the device's lens (``NoLensError`` without it). ``mount`` is accepted
+    for call-site stability and ignored (v26.6.2: the mount presets are gone; a phone recording carries its mount in the
+    header, which fills ``camera_location`` / ``camera_side`` / ``user_height_m``).
 
     Body mode (``camera_location`` or ``user_height_m`` given, ``config["body"]``): camera height =
     body.cameraLocations[location].heightRatio x height + heightOffsetM, step length = body.stepRatio x
     height, horizon from the location,
-    lateral offset = side sign x sideOffsetM. Otherwise the legacy mount preset (lateral offset 0).
+    lateral offset = side sign x sideOffsetM. Otherwise ``config["defaultCamera"]`` (lateral offset 0).
     ``camera_height_m`` / ``step_length_m`` are hidden expert overrides (fixtures, tests)."""
-    mount = mount or config["defaultMount"]
-    if mount not in config["mountPresets"]:
-        warn_once(f"unknown mount '{mount}', using '{config['defaultMount']}'")
-        mount = config["defaultMount"]
-    preset = config["mountPresets"][mount]
-    hfov = float(config["defaultHfovDeg"] if hfov_deg is None else hfov_deg)
+    preset = default_camera(config)  # v26.6.2: the one phone default (``mount`` is a label; the presets are gone)
+    mount = str(preset["mount"])
+    if hfov_deg is None:  # v26.6.3: no default field of view; it is the device's lens
+        raise NoLensError("the recording carries no lens information (no header field of view / frame K)")
+    hfov = float(hfov_deg)
     if distance_source not in DISTANCE_SOURCES:
         warn_once(f"unknown distance source '{distance_source}', using 'ground'")
         distance_source = "ground"
@@ -160,7 +171,6 @@ def resolve_settings(
         camera_height_m=cam_h,
         step_length_m=step,
         horizon_default=horizon,
-        projection=resolve_projection(projection, hfov),
         distance_source=distance_source,
         depth_level_prior=preset.get("depthLevelPrior"),
         user_height_m=body_h,
@@ -175,14 +185,14 @@ def resolve_settings(
     )
 
 
-def mobile_height_prior(
-    settings: CollisionSettings, mobile: bool, lidar_active: bool, scale: float = 1.0, offset_m: float = 0.0
+def phone_height_prior(
+    settings: CollisionSettings, lidar_active: bool, scale: float = 1.0, offset_m: float = 0.0
 ) -> CollisionSettings:
-    """v26.5.5: a mobile rig WITHOUT LiDAR takes the camera height of its mobile prior (``heightRatioMobile`` x
-    height of the body location). A GoPro run (not mobile), a LiDAR run (it measures its own height) and a typed
+    """v26.5.5 (``mobile_height_prior`` until v26.6.4): a run WITHOUT LiDAR takes the camera height of the phone prior
+    (``heightRatioMobile`` x height of the body location). A LiDAR run (it measures its own height) and a typed
     height are returned unchanged (same object)."""
     h = getattr(settings, "camera_height_mobile_m", None)
-    if not mobile or lidar_active or h is None:
+    if lidar_active or h is None:
         return settings
     # v26.5.16 (A3): ``calibration.noLidar.heightScale`` x prior + ``heightOffsetM`` (1.0 / 0.0 = the prior untouched);
     # still a formula of the user's height (the prior is ratio x height)

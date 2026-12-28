@@ -3,7 +3,7 @@
 One entry per version: what prompted it, the decisions made with the user, the implementation choices and deviations workers made, known limitations, and the measured result. Same approach as the Lab's [`RnD/docs/DECISIONS.md`](../../RnD/docs/DECISIONS.md); this file covers `Apple/`.
 
 **How we work** (user decisions, standing):
-- **Versioning:** `v<YY>.<major>.<minor>`, minor dropped when 0, as in the Lab. `MARKETING_VERSION` of the app target carries the version.
+- **Versioning:** `v<YY>.<major>.<minor>`, minor dropped when 0, as in the Lab. `MARKETING_VERSION` of the app target carries the version. Rule (user, 2026-12-28): it matches the git milestone (`HKA26.3` → `26.3`), set in the milestone's first commit. Missed at HKA26.2: the app stayed 26.1 (fixed in HKA26.3).
 - **Roles:** the main session (Opus) plans, writes contracts, reviews and verifies. Implementation is done by Sonnet and Haiku subagent workers; every plan names them.
 - **Planning first:** features are planned and approved before being built. Plans are kept in [`plans/`](plans/).
 - **Usage limits** (user rule, 2026-11-30): when workers or the session hit the usage limit, wait for the reset and continue as planned; don't change the approach or ask.

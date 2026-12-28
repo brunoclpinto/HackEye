@@ -13,7 +13,10 @@ def _run():
 
 
 def _cid():
-    return api(f"/api/runs/{_run()}/collisions")[0]["id"]
+    """The collision run the Lab loads by default: the last finished one (collisions.js pickCollision); earlier tests / older code
+    may have left others, whose events (e.g. merged phrases) need not match."""
+    done = [c for c in api(f"/api/runs/{_run()}/collisions") if (c.get("status") or "done") == "done"]
+    return done[-1]["id"]
 
 
 def _fake_audit(lidar):

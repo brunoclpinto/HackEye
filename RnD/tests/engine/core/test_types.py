@@ -43,6 +43,7 @@ ITEM_FIELDS: list[str] = [
     "settled",
     "family",
     "role_run",
+    "role_s",
     "closing_raw",
     "landmark",
     "receding",
@@ -56,8 +57,10 @@ ITEM_FIELDS: list[str] = [
     "thin",
     "collision",
     "prox_run",
+    "prox_s",
     "proximity",
     "present_run",
+    "present_s",
     "wx",
     "wy",
     "mem_id",
@@ -131,8 +134,10 @@ TRACK_FIELDS: list[str] = [
     "thin_done",
     "contact_s",
     "present_run",
+    "present_t0",
     "role",
     "role_run",
+    "role_t0",
     "mem_id",
     "linked_t",
     "under_last",
@@ -144,9 +149,12 @@ TRACK_FIELDS: list[str] = [
     "along_s",
     "along_t",
     "feature_frames",
+    "feature_s",
+    "feature_last_t",
     "approach_done",
     "mstate",
     "prox_run",
+    "prox_t0",
     "context_seen",
     "ghost_src",
     "ghost_t0",
@@ -190,6 +198,7 @@ ITEM_DEFAULTS: dict[str, Any] = {
     "settled": False,
     "family": "",
     "role_run": 0,
+    "role_s": -1.0,
     "closing_raw": None,
     "landmark": False,
     "receding": False,
@@ -203,8 +212,10 @@ ITEM_DEFAULTS: dict[str, Any] = {
     "thin": False,
     "collision": False,
     "prox_run": 0,
+    "prox_s": -1.0,
     "proximity": False,
     "present_run": 0,
+    "present_s": -1.0,
     "wx": 0.0,
     "wy": 0.0,
     "mem_id": None,
@@ -277,8 +288,10 @@ TRACK_POSITIONAL: dict[str, Any] = {
     "thin_done": False,
     "contact_s": None,
     "present_run": 0,
+    "present_t0": None,
     "role": "none",
     "role_run": 0,
+    "role_t0": None,
     "mem_id": None,
     "linked_t": 0.0,
     "under_last": None,
@@ -290,9 +303,12 @@ TRACK_POSITIONAL: dict[str, Any] = {
     "along_s": None,
     "along_t": 0.0,
     "feature_frames": 0,
+    "feature_s": 0.0,
+    "feature_last_t": None,
     "approach_done": False,
     "mstate": None,
     "prox_run": 0,
+    "prox_t0": None,
     "context_seen": False,
     "ghost_src": None,
     "ghost_t0": None,
@@ -353,14 +369,14 @@ def test_class_names() -> None:
 def test_item_field_order() -> None:
     types = _types()
     names = [f.name for f in dataclasses.fields(types.Item)]
-    assert len(names) == 96
+    assert len(names) == 99
     assert names == ITEM_FIELDS
 
 
 def test_track_field_order() -> None:
     types = _types()
     names = [f.name for f in dataclasses.fields(types.Track)]
-    assert len(names) == 43
+    assert len(names) == 48
     assert names == TRACK_FIELDS
 
 

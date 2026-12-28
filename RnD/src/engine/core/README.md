@@ -19,11 +19,11 @@ below gives the facade name; a leading `_` is the legacy private alias.
 
 | name | kind | purpose | legacy |
 |---|---|---|---|
-| `Lens` | frozen dataclass | `fx, fy, cx, cy, w, h, model` (`"pinhole"` / `"equidistant"`), optional radial `distortion` table (stored, unused); the one description of the camera lens | new |
-| `Lens.from_hfov` | classmethod | the hfov-only lens of today, bit for bit: equidistant `f = w / hfov_rad`, pinhole `f = (w/2) / tan(hfov/2)`, principal point `(w/2, h/2)` | new |
+| `Lens` | frozen dataclass | `fx, fy, cx, cy, w, h, model` (`"pinhole"` only: v26.6.3 deleted the equidistant fisheye), optional radial `distortion` table (stored, unused); the one description of the camera lens | new |
+| `Lens.from_hfov` | classmethod | the hfov-only pinhole lens (the no-K fallback): `f = (w/2) / tan(hfov/2)`, principal point `(w/2, h/2)`; `from_hfov(hfov_deg, w, h)` (the `projection` argument went in v26.6.3) | new |
 | `Lens.from_K` / `from_dict` / `to_dict` | classmethods / method | a calibrated lens; `to_dict("K")` is `resolved.lens` | new |
 | `Lens.scaled_to(grid_w, grid_h, window, pad)` | method | K through the window, resize (per axis) and letterbox pad | new |
-| `Lens.ray(col, row, roll)` / `project(xn, yn, roll)` | methods | pixel position (centres at +0.5) <-> camera ray `(xn, yn, 1)`; exact inverses; nan for equidistant rays past 89 deg | new |
+| `Lens.ray(col, row, roll)` / `project(xn, yn, roll)` | methods | pixel position (centres at +0.5) <-> camera ray `(xn, yn, 1)`; exact inverses | new |
 | `Lens.bearing_deg(x)` / `bearing_range_deg()` | methods | horizontal bearing of a column on the principal row (an off-centre principal point shifts it) / the image edges | new |
 | `Lens.hfov_deg` / `vfov_deg` | properties | field of view through the principal row / column | new |
 | `Lens.range_to_z(range_map)` | method | planar z of a ray-range map spanning the image | new |
@@ -31,13 +31,13 @@ below gives the facade name; a leading `_` is the legacy private alias.
 
 `Lens.from_hfov` keeps its `hfov_hint` (not part of the identity) so `bearing_deg` / `hfov_deg` return the old closed forms and
 the 0-drift gate holds; a lens from K has none. `engine.reference.rectify` and `engine.student.labels` still run on
-hfov + equidistant (TODO v26.5.2: the references are rebuilt on iPhone lenses).
+hfov-only pinhole.
 
 | `Lens.pan_fraction(from_deg, to_deg)` | method | (v26.5.3) the image shift (fraction of the width) of a bearing change: `delta / hfov` for an hfov-only lens (bit for bit), `fx (tan b1 - tan b0) / w` for a pinhole K | new |
 
 ## cells.py  (v26.5.3)
 
-Grid-cell thresholds as angles. `collision.json` keeps every image-space constant as "cells of the GoPro lens" (`GOPRO_CELL_DEG` = 118 deg / 240 cells = 0.4917 deg at the principal point); `scale_for(lens, cells.mode, mobile)` gives the run's `CellScale` (`lin` = `GOPRO_CELL_DEG / cell_deg(lens)`, `area` = `lin^2`; identity when not on) and `converted_config(config, scale)` returns the config itself (identity) or a deep copy with the keys of `LENGTH_KEYS` (x `lin`) and `AREA_KEYS` (x `lin^2`) converted (integers stay integers). GoPro: never converted, 0 drift. Table of keys: `lab/CONTRACTS.md` 7.3g.
+Grid-cell thresholds as angles. `collision.json` keeps every image-space constant as "cells of the reference lens" (`REFERENCE_CELL_DEG`, the 118 deg rig of the first version, `GOPRO_CELL_DEG` until v26.6.3; = 118 deg / 240 cells = 0.4917 deg at the principal point; the hazards key `cells.goproCellDeg` keeps its name for the parity corpus); `scale_for(lens, cells.mode)` gives the run's `CellScale` (`lin` = `REFERENCE_CELL_DEG / cell_deg(lens)`, `area` = `lin^2`; identity when not on) and `converted_config(config, scale)` returns the config itself (identity) or a deep copy with the keys of `LENGTH_KEYS` (x `lin`) and `AREA_KEYS` (x `lin^2`) converted (integers stay integers). A lens of the reference cell size is the identity (config untouched); every run converts since v26.6.4 (`cells.mode` `true`; `"mobile"` / `"all"` of the frozen config read the same; `false` / `"off"` = off). Table of keys: `lab/CONTRACTS.md` 7.3g.
 
 ## foe.py  (v26.5.3)
 
@@ -47,7 +47,7 @@ Grid-cell thresholds as angles. `collision.json` keeps every image-space constan
 
 | name | kind | purpose | legacy |
 |---|---|---|---|
-| `bearing_deg` | function | pixel column -> bearing deg (+ right); rectilinear or fisheye; `lens=` (v26.5.1) = `Lens.bearing_deg` | `collision.bearing_deg` |
+| `bearing_deg` | function | pixel column -> bearing deg (+ right); pinhole; `lens=` (v26.5.1) = `Lens.bearing_deg` | `collision.bearing_deg` |
 | `clock_from_bearing` | function | bearing -> whole clock hour (9..12..3), clamped to +-90 deg | `collision.clock_from_bearing` |
 | `clock_quarter` | function | bearing -> quarter-hour index (-12..12) | `collision.clock_quarter` |
 | `clock_text` | function | quarter index -> spoken clock ("12", "12:15", "11:45") | `collision.clock_text` |
@@ -89,12 +89,10 @@ Grid-cell thresholds as angles. `collision.json` keeps every image-space constan
 | `HORIZON_HOLD_S` | constant (3.0) | keep the last good horizon this long when the estimate fails (not in the contract) | `collision.HORIZON_HOLD_S` |
 | `WARMUP_S` | constant (1.5) | horizon is the mean of raw estimates until settled | `collision.WARMUP_S` |
 | `MIN_TRACK_AGE_S` | constant (0.5) | a track must live this long before it may speak or beep | `collision.MIN_TRACK_AGE_S` |
-| `AUTO_FISHEYE_HFOV_DEG` | constant (100.0) | `projection: auto` picks fisheye from this HFOV up | `collision.AUTO_FISHEYE_HFOV_DEG` |
 | `DISTANCE_SOURCES` | constant | `("ground", "depth")` | `collision.DISTANCE_SOURCES` |
 | `OBJECT_DISTANCES` | constant | `("depth", "ground-contact", "ground+depth")` | `collision.OBJECT_DISTANCES` |
 | `SIDE_SIGN` | constant | `left -> -1`, `center -> 0`, `right -> +1` | `collision.SIDE_SIGN` |
 | `CollisionSettings` | dataclass | resolved camera, body and distance settings (field order pinned); `lens` (v26.5.1) = a calibrated `Lens` or None (= the hfov-only lens) | `collision.CollisionSettings` |
-| `resolve_projection` | function | `rectilinear` / `fisheye` pass through; None or auto -> fisheye from HFOV 100 deg | `collision.resolve_projection` |
 | `resolve_settings` | function | config + explicit values -> `CollisionSettings` (mount preset, or body mode when `camera_location` / `user_height_m` is given) | `collision.resolve_settings` |
 
 ## config.py
@@ -140,14 +138,14 @@ the p2 memory / Phase 3 worldmap work.
 |---|---|---|---|
 | `Geometry` | class | lens and camera: grid size, `lens` (`Lens`; the old `(gh, gw, hfov, projection, cam_h)` signature builds the hfov-only one, `Geometry.from_lens` takes one), camera height, roll | `groundfuse.Geometry` |
 | `pitch` | function | camera pitch (rad) implied by the horizon row | `groundfuse._pitch` |
-| `ray_dir` | function | normalised camera ray (x right, y down, z forward) of a grid position; nan for fisheye rays behind | `groundfuse.ray_dir` |
+| `ray_dir` | function | normalised camera ray (x right, y down, z forward) of a grid position | `groundfuse.ray_dir` |
 | `ground_z` | function | z-depth of the floor point seen at a grid position for a flat floor | `groundfuse.ground_z` |
 | `ground_point` | function | floor point (forward, right) m in the camera's level frame | `groundfuse.ground_point` |
 | `ground_pixel` | function | exact inverse of `ground_point`: floor point -> grid position | `groundfuse.ground_pixel` |
 | `lateral_at` | function | right offset (m) of a pixel's ray at a forward distance | `groundfuse.lateral_at` |
 | `ground_m` | function | ground ray in depth metres (`ref * ground_z`), optional 1-sigma | `groundfuse.ground_m` |
 | `FrameGeo` | dataclass | everything derived from the horizon, shared by one frame's items (field order pinned; `cam` = the grid's `Lens`, v26.5.1) | `collision._FrameGeo` |
-| `frame_geometry` | function | build `FrameGeo`: danger lane, dilated walking region, floor mask, lens geometry for fisheye | `collision._frame_geometry` |
+| `frame_geometry` | function | build `FrameGeo`: danger lane, dilated walking region, floor mask, tilted-pinhole lens geometry for a phone | `collision._frame_geometry` |
 | `walking_axis_offset_m` | function | lateral offset (m) of the walking axis from settings; the one place the lane direction is decided | `collision._walking_axis_offset_m` |
 | `ground_dist` | function | forward distance (m) of a bottom-edge pixel; None at or above the horizon | `collision._ground_dist` |
 | `lateral_of` | function | camera-axis lateral (m) of a pixel at a forward distance | `collision._lateral_of` |
@@ -173,8 +171,8 @@ Only the functions below read config. Paths are relative to the config dict pass
 
 - `classes.py` (`resolve_class_ids`): `surfaces.groups.<g>.classes`, `surfaces.inside` (required);
   `classes.<static|moving|feature>`, `classes.people|fast|thin|landmark` (optional).
-- `settings.py` (`resolve_settings`): `defaultMount`, `mountPresets.<m>.{cameraHeightM, horizon, depthLevelPrior?}`,
-  `defaultHfovDeg`, `body.{defaultCameraLocation?, defaultUserHeightM,
+- `settings.py` (`resolve_settings`; v26.6.3: `hfov_deg` is required, `NoLensError` without it: no `defaultHfovDeg`): `defaultCamera.{mount, cameraHeightM, horizon, depthLevelPrior?}` (v26.6.2: replaces `defaultMount` / `mountPresets`; `mount` is a label),
+  `body.{defaultCameraLocation?, defaultUserHeightM,
   stepRatio,
   cameraLocations.<loc>.{heightRatio, heightRatioMobile? (v26.5.5), heightOffsetM?, horizon, sideOffsetM?}}` (v26.5.14, gender dropped: camera height = `cameraLocations[loc].heightRatio` x height + offset,
   step prior = `stepRatio` x height, `step_ratio(config)`; gender and step size dropped; sources in `docs/research/body-ratios.md`), `distance.objectDistance`,
@@ -208,4 +206,4 @@ Only the functions below read config. Paths are relative to the config dict pass
   `log`, `clock` (`lens` under TYPE_CHECKING), `geom` (same), `lens`, `paths`, `pose`, `distfuse` import no core module at run time.
 
 
-**v26.5.5:** `CollisionSettings.camera_height_mobile_m` (last field) = `heightRatioMobile x userHeight + heightOffsetM` of the body location (None without the key, without body mode, or when `cameraHeightM` was typed). `mobile_height_prior(settings, mobile, lidar_active)` (called once in `engine.pipeline.stages.setup`) returns the settings with `camera_height_m` replaced by it for a mobile rig WITHOUT LiDAR; GoPro, LiDAR runs (the LiDAR measures the height) and typed heights get the same object back. Only `chest` has the key (0.79 = the LiDAR height 1.41 m / 1.78 m on Chest-left-iphone-0014).
+**v26.5.5:** `CollisionSettings.camera_height_mobile_m` (last field) = `heightRatioMobile x userHeight + heightOffsetM` of the body location (None without the key, without body mode, or when `cameraHeightM` was typed). `mobile_height_prior(settings, mobile, lidar_active)` (called once in `engine.pipeline.stages.setup`) returns the settings with `camera_height_m` replaced by it for a mobile rig WITHOUT LiDAR; LiDAR runs (the LiDAR measures the height) and typed heights get the same object back. Only `chest` has the key (0.79 = the LiDAR height 1.41 m / 1.78 m on Chest-left-iphone-0014).

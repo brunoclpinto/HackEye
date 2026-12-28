@@ -31,10 +31,11 @@ FAM_INDEX = {f: k for k, f in enumerate(FAMILIES)}
 MAX_STRIPS = 15  # the per-cell strip index (4 bits in the stored layer; 15 = none)
 
 
-def enabled(tcfg: dict[str, Any] | None, phone: bool) -> bool:
-    """``traffic.mode``: "off" | "mobile" (a phone rig only, the default) | "all"."""
-    mode = str((tcfg or {}).get("mode", "off"))
-    return mode == "all" or (mode == "mobile" and phone)
+def enabled(tcfg: dict[str, Any] | None) -> bool:
+    """``traffic.mode``: "off" | "on" ("mobile" and "all" are the strings of the frozen device config: the same as
+    "on" since v26.6.4,
+    every run is a phone's)."""
+    return str((tcfg or {}).get("mode", "off")) in ("on", "all", "mobile")
 
 
 def classify(counts: dict[str, int], tcfg: dict[str, Any]) -> str | None:

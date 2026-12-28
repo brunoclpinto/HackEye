@@ -46,17 +46,10 @@ class OwnMotion:
         self.theta: float | None = None
         self.known = False
         self.cache: dict[int, tuple[float, float, float] | None] = {}
-        self.trust = MoverTrust(
-            cfg.get("trust") or {}, mobile=False
-        )  # v26.5.9: closing speed you can trust (see ``vet``)
+        self.trust = MoverTrust(cfg.get("trust") or {})  # v26.5.9: closing speed you can trust (see ``vet``)
         self.robust = RobustMover(
-            cfg.get("robust") or {}, mobile=False
+            cfg.get("robust") or {}
         )  # v26.5.11: approach / receding that survives track churn (see ``robust_apply``)
-
-    def set_rig(self, mobile: bool) -> None:
-        """v26.5.9: the trust rules are on for a mobile rig only when ``motion.trust.enabled`` is "mobile"."""
-        self.trust = MoverTrust(self.cfg.get("trust") or {}, mobile=mobile)
-        self.robust = RobustMover(self.cfg.get("robust") or {}, mobile=mobile)  # v26.5.11: ``motion.robust`` ("mobile")
 
     def advance(self, t: float, dt: float, speed: float | None, heading: float | None) -> None:
         """Our pose of this frame; ``known`` False when the speed or the heading is not known (nothing is observed

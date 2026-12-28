@@ -41,15 +41,16 @@ def _feed(tr: Any, tid: int, cls: str, samples: list[tuple[float, float, float]]
 def _trust(**kw: Any) -> Any:
     from engine.motion.trust import MoverTrust
 
-    return MoverTrust({**CFG, **kw}, mobile=True)
+    return MoverTrust({**CFG, **kw})
 
 
-def test_off_unless_enabled_for_a_mobile_rig() -> None:
+def test_off_unless_enabled() -> None:
     from engine.motion.trust import MoverTrust
 
-    assert not MoverTrust({"enabled": "mobile"}, mobile=False).on
-    assert MoverTrust({"enabled": "mobile"}, mobile=True).on
-    assert not MoverTrust({}, mobile=True).on
+    assert MoverTrust({"enabled": "mobile"}).on  # the string of the frozen device config
+    assert MoverTrust({"enabled": True}).on
+    assert not MoverTrust({"enabled": False}).on
+    assert not MoverTrust({}).on
 
 
 def test_too_little_history_is_no_contradiction_unless_strict() -> None:
@@ -135,7 +136,6 @@ def test_vet_withdraws_every_motion_claim_and_the_closing() -> None:
     from engine.motion.own import OwnMotion
 
     om = OwnMotion({"enabled": True, "trust": CFG})
-    om.set_rig(True)
     it = _mover(1, "person", 5.0, 0.2)
     it.moving, it.approaching, it.closing, it.near_pass, it.from_side = True, True, 3.0, True, "left"
     om.observe(it, 10.0)
@@ -156,7 +156,6 @@ def test_quiet_holds_a_new_unmeasured_rider_but_not_a_near_one() -> None:
     from engine.motion.own import OwnMotion
 
     om = OwnMotion({"enabled": True, "trust": CFG})
-    om.set_rig(True)
     r = _mover(1, "rider", 5.0, 0.3)
     r.steps = 6.0
     assert om.quiet(r, 10.5, first_t=10.0) == "young" and r.speak is False
@@ -172,7 +171,6 @@ def test_quiet_silences_a_rider_that_has_passed() -> None:
     from engine.motion.own import OwnMotion
 
     om = OwnMotion({"enabled": True, "trust": CFG})
-    om.set_rig(True)
     it = None
     for k in range(9):
         it = _mover(1, "rider", 4.0 + 4.0 * 0.17 * k, 0.3)
@@ -187,7 +185,6 @@ def test_quiet_only_for_riders_and_vehicles_that_are_fast(cls: str) -> None:
     from engine.motion.own import OwnMotion
 
     om = OwnMotion({"enabled": True, "trust": CFG})
-    om.set_rig(True)
     it = _mover(1, cls, 5.0, 0.3)
     it.steps = 6.0
     r = om.quiet(it, 10.5, first_t=10.0)

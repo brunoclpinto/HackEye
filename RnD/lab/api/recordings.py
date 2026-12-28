@@ -48,7 +48,7 @@ def _opt_number(body: dict[str, Any], key: str, lo: float, hi: float, hi_inclusi
     return v
 
 
-PROJECTIONS = ("auto", "rectilinear", "fisheye")
+PROJECTIONS = ("auto", "rectilinear")  # v26.6.3: "fisheye" was deleted (422); the lens is always a pinhole
 DISTANCE_SOURCES = ("ground", "depth")
 OBJECT_DISTANCES = ("depth", "ground-contact", "ground+depth")
 CAMERA_SIDES = ("left", "center", "right")
@@ -56,7 +56,7 @@ ORIENTATIONS = ("landscape", "portrait")
 
 
 def _location(body: dict[str, Any], config: dict[str, Any]) -> Any:
-    """cameraLocation: null (legacy mount) or a key of collision.json body.cameraLocations."""
+    """cameraLocation: null (the default camera) or a key of collision.json body.cameraLocations."""
     v = body.get("cameraLocation")
     if v is None:
         return None
@@ -84,14 +84,22 @@ def _bool(body: dict[str, Any], key: str, default: bool) -> bool:
     return v
 
 
+def _ignored_hfov(body: dict[str, Any]) -> float | None:
+    """v26.6.3: the field of view comes only from the device's lens (header hfov / K). A sent ``hfovDeg`` is checked
+    like before and then ignored (like ``mount``): there is no manual override."""
+    _opt_number(body, "hfovDeg", 10, 180, hi_inclusive=False)
+    return None
+
+
 def _validated_settings(body: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
-    """Validate a settings body (§4). A legacy `corridor` key is ignored."""
-    mount = body.get("mount") or config["defaultMount"]
-    if mount not in config["mountPresets"]:
-        raise HTTPException(422, f"Unknown mount {mount!r}; expected one of {list(config['mountPresets'])}")
+    """Validate a settings body (§4). A legacy `corridor` key is ignored. v26.6.3: the lens is always a pinhole;
+    `projection` stays a stored label (`auto` | `rectilinear`, answers and the parity corpus carry it), ``"fisheye"``
+    is a 422."""
     return {
-        "mount": mount,
-        "hfovDeg": _opt_number(body, "hfovDeg", 10, 180, hi_inclusive=False),
+        "mount": config["defaultCamera"][
+            "mount"
+        ],  # v26.6.2: a label only (the presets are gone); a sent value is ignored
+        "hfovDeg": _ignored_hfov(body),
         "cameraHeightM": _opt_number(body, "cameraHeightM", 0.5, 2.5),
         "stepLengthM": _opt_number(body, "stepLengthM", 0.3, 2.0),
         "projection": _choice(body, "projection", PROJECTIONS, "auto"),
@@ -110,14 +118,14 @@ def _validated_settings(body: dict[str, Any], config: dict[str, Any]) -> dict[st
 def _settings_response(rec_id: str) -> dict[str, Any]:
     collision = _collision()
     config = collision.load_config()
-    stored = recordings.get_settings(rec_id, config["defaultMount"])
+    stored = recordings.get_settings(rec_id, config["defaultCamera"]["mount"])
+    hfov = stored["hfovDeg"]  # the device's lens; None = a recording without lens info (it cannot be analysed)
     rs = collision.resolve_settings(
         config,
         stored["mount"],
-        stored["hfovDeg"],
+        hfov if hfov is not None else 90.0,  # display only: the other resolved values do not depend on it
         stored["cameraHeightM"],
         stored["stepLengthM"],
-        projection=stored["projection"],
         distance_source=stored["distanceSource"],
         user_height_m=stored["userHeightM"],
         camera_location=stored["cameraLocation"],
@@ -126,8 +134,8 @@ def _settings_response(rec_id: str) -> dict[str, Any]:
         use_horizon=stored["useHorizon"],
     )
     resolved = {
-        "hfovDeg": rs.hfov_deg,
-        "projection": rs.projection,
+        "hfovDeg": hfov,
+        "projection": "rectilinear",  # a fixed label since v26.6.3
         "cameraHeightM": rs.camera_height_m,
         "stepLengthM": rs.step_length_m,  # null = auto
         "horizon": rs.horizon_default,
@@ -140,8 +148,12 @@ def _settings_response(rec_id: str) -> dict[str, Any]:
         "useHorizon": rs.use_horizon,
         "objectDistanceEffective": groundfuse.resolved_mode(rs.object_distance, rs.use_horizon),  # v26.2.11
     }
+    if hfov is None:
+        resolved["lensMissing"] = True  # v26.6.3: no header hfov / K: analysis and collision requests answer 422
+    if not recordings.has_imu(rec_id):
+        resolved["imuMissing"] = True  # v26.6.4: no gyroscope / accelerometer: the same 422
     # v26.5.0: the keys whose value is the one the recording's header gives (the form labels them "from recording")
-    # (only when there are any: a recording without a header, e.g. GoPro, answers exactly as before)
+    # (only when there are any: a recording without a header answers exactly as before)
     from_rec = recordings.settings_from_recording(rec_id, stored)
     return {**stored, "resolved": resolved, **({"fromRecording": from_rec} if from_rec else {})}
 

@@ -258,9 +258,9 @@ def test_rerun_form_overrides_are_sent_and_the_row_shows_tags_and_the_effective_
         # v26.2.12: the defaults follow the config, so pick, per control, the first value that is NOT the default
         cfg = api("/api/config/collision")
         defaults = {"#ovSource": cfg["source"]["mode"], "#ovPredictive": "on" if cfg["speech"]["predictive"]["enabled"] else "off",
-                    "#ovHeading": cfg["ego"]["headingSource"], "#ovHorizon": cfg["horizon"]["source"], "#ovCadence": cfg["ego"]["cadenceSource"]}
+                    "#ovHeading": cfg["ego"]["headingSource"], "#ovHorizon": cfg["horizon"]["mobileSource"]}
         keys = {"#ovSource": ("source.mode", "source"), "#ovPredictive": ("speech.predictive.enabled", "predictive"),
-                "#ovHeading": ("ego.headingSource", "heading"), "#ovHorizon": ("horizon.source", "horizon"), "#ovCadence": ("ego.cadenceSource", "cadence")}
+                "#ovHeading": ("ego.headingSource", "heading"), "#ovHorizon": ("horizon.mobileSource", "horizon")}
         want, tags_want = {}, []
         for sel, (key, short) in keys.items():
             opts = page.eval_on_selector_all(f"{sel} option", "(os) => os.map((o) => o.value)")

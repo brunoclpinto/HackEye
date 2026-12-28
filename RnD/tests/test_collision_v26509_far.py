@@ -95,7 +95,7 @@ def _split_items(ratio_dmap, **over):
     config["personSplit"] = {**config["personSplit"], "enabled": True, "splitDepthJumpM": 0.0, "depthRatio": 1.5, **over}
     ids = col.resolve_class_ids(config, NAMES)
     region = col.walking_region(g, ids, config)
-    geo = col._frame_geometry(H, W, HV, HC, F, 118.0, 0.6, region, config["roles"]["boundaryMarginPx"])
+    geo = col._frame_geometry(H, W, HV, HC, F, 65.0, 0.6, region, config["roles"]["boundaryMarginPx"])
     return [i for i in col.detect_items(g, ids, geo, config, None, ratio_dmap) if i.class_name == "person"]
 
 

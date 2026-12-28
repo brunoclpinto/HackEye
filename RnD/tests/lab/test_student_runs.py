@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 import types
 from pathlib import Path
@@ -15,6 +16,7 @@ import torch
 
 from engine.student import labels, model
 from lab import analysis, recordings
+from tests.phone_lens import PHONE_HFOV_DEG
 
 RUN = "0123456789ab"
 W, H, N = 128, 96, 4
@@ -44,7 +46,7 @@ def tiny(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         vw.write(img)
     vw.release()
     rec = {
-        "id": "rec1", "name": "rec1", "duration": 1.0, "width": W, "height": H, "fps": 4.0,
+        "id": "rec1", "name": "rec1", "duration": 1.0, "width": W, "height": H, "fps": 4.0, "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG},
         "chapters": [{"file": str(video), "start": 0.0, "duration": 1.0, "frames": N}],
     }
     monkeypatch.setattr(recordings, "get_recording", lambda i: rec if i == "rec1" else None)
@@ -172,12 +174,13 @@ def test_collision_load_converts_range_to_z(tiny: dict[str, Any], monkeypatch: p
     monkeypatch.setattr(collision, "run_collision", run)
     analysis.collision_pass(RUN, {}, "")
     d = seen[0]["depth"]
-    hfov = collision.load_config()["defaultHfovDeg"]  # the recording has no stored field of view
+    hfov = PHONE_HFOV_DEG  # the recording header (stub) field of view
     expected = labels.range_to_z(rng, 1920, 1080, float(hfov))
     assert d.shape == (2, 68, 120) and d.dtype == np.float16
     assert np.array_equal(d, expected.astype(np.float16))
     assert float(d[0, 34, 60]) == pytest.approx(5.0, rel=0.01)  # centre keeps its value
-    assert float(d[0, 34, 0]) < 4.0  # an off-axis cell is divided by its secant
+    xn = (7.5 + 0.5 - 960.0) * math.tan(math.radians(float(hfov) / 2)) / 960.0  # the edge cell's pinhole ray (cell centre sx = 7.5)
+    assert float(d[0, 34, 0]) == pytest.approx(5.0 / math.sqrt(1.0 + xn * xn), rel=2e-3)  # an off-axis cell is divided by its secant
     assert seen[0]["anchor"] == "none" and seen[0]["units"] == "metric"
 
 
@@ -202,7 +205,6 @@ def test_collision_load_leaves_z_depth_alone(tiny: dict[str, Any], monkeypatch: 
 
 def test_worldmap_load_converts_range_to_z(tiny: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     """Opus review: the worldmap stage reads depth.npz too, so a range-kind run reaches the map as z like the pass."""
-    import collision
     import worldmap
 
     from lab.stages import collision as stage_collision
@@ -223,5 +225,5 @@ def test_worldmap_load_converts_range_to_z(tiny: dict[str, Any], monkeypatch: py
     real = worldmap.build
     monkeypatch.setattr(worldmap, "build", lambda *a, **k: (seen.append(a[6]), real(*a, **k))[1])
     stage_collision._build_worldmap(RUN, cdoc["id"])
-    hfov = float(collision.load_config()["defaultHfovDeg"])
+    hfov = PHONE_HFOV_DEG
     assert seen and np.array_equal(seen[0]["depth"], labels.range_to_z(rng, 1920, 1080, hfov).astype(np.float16))

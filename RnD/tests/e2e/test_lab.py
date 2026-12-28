@@ -6,7 +6,7 @@ import urllib.request
 
 import pytest
 
-from conftest import BASE, GOPRO_CROSSWALK_REC, HOOKS, LONG_REC, SHORT_REC, annotations, api, audio_log, clock, collision_job, open_lab, seek, scaled
+from conftest import BASE, HOOKS, LONG_REC, SHORT_REC, annotations, api, audio_log, clock, collision_job, open_lab, seek, scaled
 
 
 import os
@@ -46,7 +46,7 @@ def long_run_events():
 
 
 def late_speech():
-    """Speech events after 10 s: the danger / final ones when the footage has them (the GoPro walk did), else any role (the iPhone
+    """Speech events after 10 s: the danger / final ones when the footage has them, else any role (the iPhone
     walk's first 2 min have a single danger phrase, at 3.5 s)."""
     ev = [e for e in long_run_events() if e["t"] > 10]
     return [e for e in ev if e["role"] in ("danger", "final")] or ev
@@ -568,10 +568,6 @@ def test_the_run_has_crosswalk_tones_that_alternate_in_and_out():
     assert all(e["frequencyHz"] == 330 for e in tones)
     eps = [e for e in ev if e["type"] == "beeps" and str(e.get("kind", "")).startswith("crosswalk-")]
     assert len(eps) == len(tones)
-    if LONG_REC == GOPRO_CROSSWALK_REC:                       # the known GoPro footage (removed 2026-12-05; kept for a restored library): crossings at ~41-50 s and ~62-65 s
-        ins = [e["t"] for e in tones if e["kind"] == "crosswalk-in"]
-        outs = [e["t"] for e in tones if e["kind"] == "crosswalk-out"]
-        assert any(40 <= t <= 43 for t in ins) and any(49 <= t <= 52 for t in outs), (ins, outs)
 
 
 def test_a_real_crosswalk_tone_plays_while_the_video_runs(page):
@@ -1067,6 +1063,8 @@ def test_body_settings_controls_persist_and_hint(page):
         page.select_option("#locSel", "chest")
         page.select_option("#sideSel", "center")
         page.wait_for_function("() => document.querySelector('#bodyHint').textContent.startsWith('Camera 1.28')")
+        # the hint already read "Camera 1.28" from the saved header values: wait for the saves the three changes started
+        page.wait_for_function("() => window.__labSettings.idle()")
         for gone in ("#mountSel", "#hfovInput", "#projSel"):  # v26.5.15: read-only now, not form inputs
             assert page.locator(gone).count() == 0
         saved = api(f"/api/recordings/{SHORT_REC}/settings")

@@ -1,16 +1,11 @@
 """Characterisation tests for engine.egosignals.cadence (v26.3.0 p2-01).
 
-Every expected literal was produced by running the legacy code (collision.py) in the hackeye-rnd image on the
-pre-move code, not computed by hand. The collision config is read straight from common/config/collision.json
-(not through collision.load_config, which the test conftest patches). The real-data case replays the vertical
-acceleration of the device sensors in tests/fixtures/chest0004_review9.npz the way collision._sensor_series does.
-"""
+(v26.6.2: the tests on GoPro fixtures were removed.)"""
 
 from __future__ import annotations
 
 import json
 import math
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -18,10 +13,8 @@ import numpy.typing as npt
 import pytest
 
 import collision
-import sensors as sensor_lib
 from common_paths import find_common_dir
 
-FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "chest0004_review9.npz"
 APPROX: dict[str, Any] = {"rel": 1e-12, "abs": 1e-12, "nan_ok": True}
 FLOATS = npt.NDArray[np.float64]
 BAND = (0.8, 3.5)
@@ -97,16 +90,6 @@ def _stride_signal() -> tuple[FLOATS, FLOATS, FLOATS]:
     sig = np.sin(2 * math.pi * 1.05 * t) + 0.4 * np.sin(2 * math.pi * 2.1 * t) + 0.15 * rng.standard_normal(len(t))
     dx = np.sin(2 * math.pi * 1.05 * t + 1.0) + 0.1 * rng.standard_normal(len(t))
     return np.asarray(t, dtype=np.float64), sig, dx
-
-
-def _fixture_vertical() -> tuple[FLOATS, FLOATS, FLOATS]:
-    """(t, vertical, side) acceleration at 60 Hz over the first 60 s of the fixture, as _sensor_series builds them."""
-    z = np.load(FIXTURE)
-    sens = {k[len("sensors_") :]: z[k] for k in z.files if k.startswith("sensors_")}
-    mt = np.asarray(z["w0_mt"], dtype=float)
-    s = sensor_lib.crop(sens, float(mt[0]) - 6.0, float(mt[0]) + 60.0)
-    vt, vert, side = sensor_lib.vertical_signals(s, float(_ego()["imu"]["cadenceRateHz"]))
-    return vt, vert, side
 
 
 def _cad(m: Any, t: FLOATS, dy: FLOATS, dx: FLOATS | None = None) -> FLOATS:
@@ -299,16 +282,6 @@ def case_estimate_cadence(m: Any) -> dict[str, float]:
     return out
 
 
-def case_estimate_cadence_fixture(m: Any) -> dict[str, float]:
-    vt, vert, side = _fixture_vertical()
-    out: dict[str, float] = {"nvt": len(vt)}
-    out.update(_arr("vert", vert))
-    out.update(_arr("side", side))
-    out.update(_arr("cad", _cad(m, vt, vert, side)))
-    out.update(_arr("cad_nodx", _cad(m, vt, vert)))
-    return out
-
-
 def case_hold_last(m: Any) -> dict[str, float]:
     nan = math.nan
     t = np.arange(10, dtype=float)
@@ -337,11 +310,16 @@ def case_hold_last(m: Any) -> dict[str, float]:
     return out
 
 
+# v26.6.4: the flow stationary keys (``ego.stationary``) left collision.json with the flow-only pass; the estimator
+# itself stays (the IMU
+# energy is run through it) and these are the values the shipped config had.
+_FLOW_STATIONARY = {"medianSeconds": 1.0, "enterPx": 0.8, "leavePx": 1.0, "enterSeconds": 1.5, "leaveSeconds": 1.0}
+
+
 def case_estimate_stationary(m: Any) -> dict[str, float]:
-    e = _ego()
     t, _, _, resid = _walk_stand_walk()
     out: dict[str, float] = {}
-    out.update(_edges("cfg", m.estimate_stationary(t, resid, e["stationary"])))
+    out.update(_edges("cfg", m.estimate_stationary(t, resid, _FLOW_STATIONARY)))
     out.update(
         _edges(
             "imu",
@@ -353,37 +331,21 @@ def case_estimate_stationary(m: Any) -> dict[str, float]:
         )
     )
     out.update(_edges("empty_cfg", m.estimate_stationary(t, resid, {})))
-    out.update(_edges("list_in", m.estimate_stationary(list(t), list(resid), e["stationary"])))
+    out.update(_edges("list_in", m.estimate_stationary(list(t), list(resid), _FLOW_STATIONARY)))
     out.update(_edges("slow", m.estimate_stationary(t, resid, {"enterSeconds": 6.0, "leaveSeconds": 4.0})))
     out.update(_edges("high_enter", m.estimate_stationary(t, resid, {"enterPx": 5.0, "leavePx": 6.0})))
     rn = resid.copy()
     # texture-less frames: never enter, count as walking when leaving
     rn[(t > 25) & (t < 31)] = math.nan
-    out.update(_edges("nan_standing", m.estimate_stationary(t, rn, e["stationary"])))
+    out.update(_edges("nan_standing", m.estimate_stationary(t, rn, _FLOW_STATIONARY)))
     rn2 = resid.copy()
     rn2[(t > 8) & (t < 12)] = math.nan
-    out.update(_edges("nan_walking", m.estimate_stationary(t, rn2, e["stationary"])))
-    out.update(_edges("all_nan", m.estimate_stationary(t, np.full(len(t), math.nan), e["stationary"])))
-    out.update(_edges("short", m.estimate_stationary(t[:1], resid[:1], e["stationary"])))
-    out.update(_edges("empty", m.estimate_stationary(t[:0], resid[:0], e["stationary"])))
-    out.update(_edges("flat_t", m.estimate_stationary(np.zeros(30), resid[:30], e["stationary"])))
-    out.update(_edges("quiet", m.estimate_stationary(t, np.full(len(t), 0.1), e["stationary"])))
-    return out
-
-
-def case_stationary_fixture(m: Any) -> dict[str, float]:
-    """Stationary flag from the fixture's accelerometer + gyro activity on a 10 Hz grid over 60-150 s
-    (a standing stretch included), as _sensor_series does."""
-    z = np.load(FIXTURE)
-    sens = {k[len("sensors_") :]: z[k] for k in z.files if k.startswith("sensors_")}
-    mt = np.asarray(z["w0_mt"], dtype=float)
-    s = sensor_lib.crop(sens, float(mt[0]) + 54.0, float(mt[0]) + 156.0)
-    icfg = _ego()["imu"]
-    et, en = sensor_lib.motion_energy(s, float(icfg["activityWindowS"]))
-    tu = np.arange(mt[0] + 60.0, mt[0] + 150.0, 0.1)
-    out: dict[str, float] = {}
-    out.update(_arr("energy", np.interp(tu, et, en)))
-    out.update(_edges("stat", m.estimate_stationary(tu, np.interp(tu, et, en), icfg["stationary"])))
+    out.update(_edges("nan_walking", m.estimate_stationary(t, rn2, _FLOW_STATIONARY)))
+    out.update(_edges("all_nan", m.estimate_stationary(t, np.full(len(t), math.nan), _FLOW_STATIONARY)))
+    out.update(_edges("short", m.estimate_stationary(t[:1], resid[:1], _FLOW_STATIONARY)))
+    out.update(_edges("empty", m.estimate_stationary(t[:0], resid[:0], _FLOW_STATIONARY)))
+    out.update(_edges("flat_t", m.estimate_stationary(np.zeros(30), resid[:30], _FLOW_STATIONARY)))
+    out.update(_edges("quiet", m.estimate_stationary(t, np.full(len(t), 0.1), _FLOW_STATIONARY)))
     return out
 
 
@@ -773,57 +735,6 @@ def test_estimate_cadence_walk_stand_walk() -> None:
     )
 
 
-def test_estimate_cadence_on_fixture_vertical_acceleration() -> None:
-    from engine.egosignals import cadence
-
-    assert case_estimate_cadence_fixture(cadence) == pytest.approx(
-        {
-            "nvt": 3600,
-            "vert_n": 3600,
-            "vert_nan": 0,
-            "vert_sum": 35586.245472809045,
-            "vert_min": 4.179583414203523,
-            "vert_max": 18.884179694086935,
-            "vert_first": 11.805948087509334,
-            "vert_last": 5.913647581472133,
-            "vert_q1": 12.246409062816625,
-            "vert_q2": 10.631895059313427,
-            "vert_q3": 7.4444604806976775,
-            "side_n": 3600,
-            "side_nan": 0,
-            "side_sum": 4.36621894623037,
-            "side_min": -5.240027003370628,
-            "side_max": 6.447514037533731,
-            "side_first": -1.7361770789811564,
-            "side_last": -0.21446125956539797,
-            "side_q1": 0.8963693196874275,
-            "side_q2": 0.04442450065412333,
-            "side_q3": -1.2777593129512184,
-            "cad_n": 3600,
-            "cad_nan": 143,
-            "cad_sum": 5970.90699907777,
-            "cad_min": 1.4860446388749995,
-            "cad_max": 1.9154814316736215,
-            "cad_first": 1.7730307085347718,
-            "cad_last": 1.9142790526766769,
-            "cad_q1": 1.7910533667449209,
-            "cad_q2": 1.8073714811893622,
-            "cad_q3": 1.8104368871182082,
-            "cad_nodx_n": 3600,
-            "cad_nodx_nan": 143,
-            "cad_nodx_sum": 5970.90699907777,
-            "cad_nodx_min": 1.4860446388749995,
-            "cad_nodx_max": 1.9154814316736215,
-            "cad_nodx_first": 1.7730307085347718,
-            "cad_nodx_last": 1.9142790526766769,
-            "cad_nodx_q1": 1.7910533667449209,
-            "cad_nodx_q2": 1.8073714811893622,
-            "cad_nodx_q3": 1.8104368871182082,
-        },
-        **APPROX,
-    )
-
-
 def test_hold_last_edge_cases() -> None:
     from engine.egosignals import cadence
 
@@ -965,31 +876,6 @@ def test_estimate_stationary_walk_stand_walk() -> None:
             "quiet_true": 1393,
             "quiet_edges": 1,
             "quiet_e0": 46,
-        },
-        **APPROX,
-    )
-
-
-def test_estimate_stationary_on_fixture_sensor_energy() -> None:
-    from engine.egosignals import cadence
-
-    assert case_stationary_fixture(cadence) == pytest.approx(
-        {
-            "energy_n": 900,
-            "energy_nan": 0,
-            "energy_sum": 2261.9384505258886,
-            "energy_min": 0.0642979440932091,
-            "energy_max": 4.8289057222932685,
-            "energy_first": 3.913289046382444,
-            "energy_last": 2.843748864242748,
-            "energy_q1": 3.3597730029693196,
-            "energy_q2": 2.8200318428022015,
-            "energy_q3": 0.09625284342802345,
-            "stat_n": 900,
-            "stat_true": 195,
-            "stat_edges": 2,
-            "stat_e0": 571,
-            "stat_e1": 766,
         },
         **APPROX,
     )

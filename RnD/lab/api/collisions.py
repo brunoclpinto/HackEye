@@ -7,10 +7,11 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
-from lab import collisions, reviews
+from lab import collisions, recordings, reviews
 from lab.api import rundata, worldmap
 from lab.api.deps import _cid, _coll_call, _collision, _run
 from lab.stages import audit as audit_stage
+from lab.store import errors
 
 router = APIRouter()
 
@@ -24,6 +25,10 @@ def rerun_collision(run_id: str, body: dict[str, Any] | None = Body(default=None
     if run["status"] != "done":
         raise HTTPException(409, f"Run is {run['status']}, not done")
     _collision()
+    if recordings.lens_hfov(run["request"]["recording"]) is None:  # v26.6.3: the field of view is the lens only
+        raise HTTPException(422, errors.NO_LENS_MESSAGE)
+    if not recordings.has_imu(run["request"]["recording"]):  # v26.6.4: a phone always has an IMU
+        raise HTTPException(422, errors.NO_IMU_MESSAGE)
     body = body or {}
     label = body.get("label", "")
     if not isinstance(label, str) or len(label) > collisions.MAX_LABEL:

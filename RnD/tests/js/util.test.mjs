@@ -2,7 +2,7 @@
 // Expected literals were printed by running the current Lab modules in the js-check image (p6-02); do not edit by hand.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseTime, fmtTime, clamp, lastAtOrBefore, firstAtOrAfter, eventRole, eventColor, beepRepeats, ROLES, URGENCY_RANK } from "../../lab/static/js/util/index.js";
+import { parseTime, fmtTime, clamp, lastAtOrBefore, frameAt, firstAtOrAfter, eventRole, eventColor, beepRepeats, ROLES, URGENCY_RANK } from "../../lab/static/js/util/index.js";
 
 test("parseTime: ss, mm:ss, hh:mm:ss, fractions", () => {
   assert.deepEqual(parseTime("90"), 90);
@@ -147,4 +147,13 @@ test("beepRepeats: n and median interval", () => {
   assert.deepEqual(beepRepeats({ kind: "k", t: 1, tEnd: 4 }, undefined), { n: 0, intervalS: null });
   assert.deepEqual(beepRepeats({ kind: "k", t: 1, tEnd: 4 }, null), { n: 0, intervalS: null });
   assert.deepEqual(beepRepeats({ kind: "k", t: 0, tEnd: 1 }, [{ kind: "k", t: 0 }, { kind: "k", t: 0.1 }, { kind: "k", t: 0.5 }, { kind: "k", t: 1 }]), { n: 4, intervalS: 0.4 });
+});
+
+test("frameAt: a frame shown at mediaTime 3.33333 is the analysed frame stamped 3.3335 (v26.6.0)", () => {
+  const fr = [{ t: 3.1669 }, { t: 3.3335 }, { t: 3.5002 }];
+  assert.equal(lastAtOrBefore(fr, 3.33333), 0);
+  assert.equal(frameAt(fr, 3.33333), 1);
+  assert.equal(frameAt(fr, 3.3), 0);
+  assert.equal(frameAt(fr, 3.4), 1);
+  assert.equal(frameAt(fr, 1), -1);
 });

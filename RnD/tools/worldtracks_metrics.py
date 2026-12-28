@@ -1,20 +1,17 @@
 """World-track metrics (v26.2.9, shadow mode): does the tracking in the world hold up? Reads the ``worldTracks`` of hazards.json.
 
-    python tools/worldtracks_metrics.py --fixtures [--mode depth|ground+depth] [--json out.json]
     python tools/worldtracks_metrics.py <runId> [--collision cid] [--json out.json]
     python tools/worldtracks_metrics.py --dir <collision dir holding hazards.json>
 
 Five groups: (1) pose-drift proxy: static-like tracks seen >= 2 s, their world speed (median per track after the first second; ~0 is good) and
 the spread of their (filtered) world positions; (2) continuity: image tracks per world track, re-identifications (gap, prediction error at the
 re-acquisition = ``innovM``); (3) agreement of the pass's role ``danger`` with the track's ``onCourse`` (movers and statics apart);
-(4) ``missing`` states and the tracks dropped for it; (5) cost: ms per frame of the world-track step (``--fixtures`` only: the run is not
-stored with it). Fixtures mode runs every window of the golden fixtures (default config, depth and ground+depth modes) and pools them.
+(4) ``missing`` states and the tracks dropped for it; (5) cost: ms per frame of the world-track step (not stored with a run: empty here).
 """
 from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 from collections import Counter
 from pathlib import Path
@@ -27,10 +24,6 @@ sys.path.insert(0, str(ROOT))
 
 
 POINT_LIKE = ("pole", "sign", "traffic-light", "traffic-light pedestrians", "traffic-sign", "sidewalk-obstacle", "vehicle")   # vehicle: only static-like (parked)
-
-
-LEGACY = {"extendedClasses": [], "headingSigmaDegPerS": 0.0, "staticVelocityDamping": 1.0, "moverPromoteMps": 0.0, "missDropS": 0.0,
-          "reviveS": 0.0, "reidOneToOne": False}          # v26.2.10 behaviour (also the dotted overrides of a Lab re-run)
 
 
 def _q(v, p):
@@ -156,52 +149,28 @@ def main() -> None:
     ap.add_argument("run_id", nargs="?")
     ap.add_argument("--collision", default=None)
     ap.add_argument("--dir", default=None, help="a collision directory holding hazards.json")
-    ap.add_argument("--fixtures", action="store_true")
-    ap.add_argument("--mode", default=None, choices=["depth", "ground+depth"])
     ap.add_argument("--json", default=None)
-    ap.add_argument("--wt", action="append", default=[], metavar="KEY=JSON",
-                    help="fixtures: override a worldTracks key, e.g. --wt staticVelocityDamping=1.0 (repeatable)")
-    ap.add_argument("--legacy", action="store_true", help="fixtures: the v26.2.10 world tracks (all v26.2.11 switches off)")
     a = ap.parse_args()
     acc = Acc()
-    if a.fixtures:
-        import collision as col
-        from tests import worldtracks_fixtures as wf
-        cfg = None
-        if a.wt or a.legacy:
-            import copy
-            cfg = copy.deepcopy(col.load_config())
-            if a.legacy:
-                cfg["worldTracks"].update(LEGACY)
-            for kv in a.wt:
-                k, v = kv.split("=", 1)
-                cfg["worldTracks"][k] = json.loads(v)
-        for label, meta, doc, ev in wf.all_runs(cfg):
-            if a.mode and not label.endswith("/" + a.mode):
-                continue
-            acc.add_doc(doc)
-            acc.ms.extend(col.LAST_WORLD_TRACKS_MS)
-            print(f"  {label}: {len(doc['frames'])} frames", file=sys.stderr)
-    else:
-        if a.dir:
-            d = Path(a.dir)
-        elif a.run_id:
-            from lab import analysis
-            base = analysis.run_dir(a.run_id) / "collisions"
-            if a.collision:
-                d = base / a.collision
-            else:
-                subs = sorted((p for p in base.iterdir() if (p / "hazards.json").exists()), key=lambda p: p.stat().st_mtime)
-                if not subs:
-                    sys.exit(f"no collision run in {base}")
-                d = subs[-1]
+    if a.dir:
+        d = Path(a.dir)
+    elif a.run_id:
+        from lab import analysis
+        base = analysis.run_dir(a.run_id) / "collisions"
+        if a.collision:
+            d = base / a.collision
         else:
-            ap.error("give a run id, --dir or --fixtures")
-        doc = json.loads((d / "hazards.json").read_text())
-        if "worldTracksSettings" not in doc:
-            sys.exit(f"{d}: no worldTracks in this hazards.json (made before v26.2.9)")
-        acc.add_doc(doc)
-        print(f"source: {d}", file=sys.stderr)
+            subs = sorted((p for p in base.iterdir() if (p / "hazards.json").exists()), key=lambda p: p.stat().st_mtime)
+            if not subs:
+                sys.exit(f"no collision run in {base}")
+            d = subs[-1]
+    else:
+        ap.error("give a run id or --dir")
+    doc = json.loads((d / "hazards.json").read_text())
+    if "worldTracksSettings" not in doc:
+        sys.exit(f"{d}: no worldTracks in this hazards.json (made before v26.2.9)")
+    acc.add_doc(doc)
+    print(f"source: {d}", file=sys.stderr)
     out = acc.summary()
     print(json.dumps(out, indent=2))
     if a.json:

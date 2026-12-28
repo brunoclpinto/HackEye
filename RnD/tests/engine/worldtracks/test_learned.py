@@ -4,7 +4,6 @@ fallback."""
 # ruff: noqa: E501
 from __future__ import annotations
 
-import copy
 import logging
 import math
 from typing import TYPE_CHECKING, Any
@@ -152,7 +151,7 @@ def test_path_metrics_matches_constant_velocity_when_the_residual_is_zero() -> N
 
 
 def test_rule_is_default_and_has_no_learned_keys() -> None:
-    a, b = WorldTracks(None, 0.6, 118.0), WorldTracks({"model": "rule"}, 0.6, 118.0)
+    a, b = WorldTracks(None, 0.6, 65.0), WorldTracks({"model": "rule"}, 0.6, 65.0)
     ra, rb = _walk(a, 4, _scene), _walk(b, 4, _scene)
     assert ra == rb and a.head is None and a.model_active == "rule"
     assert all("predPath" not in row for frame in ra for row in frame)
@@ -160,15 +159,15 @@ def test_rule_is_default_and_has_no_learned_keys() -> None:
 
 def test_rule_ignores_an_existing_weights_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HACKEYE_TRACKS_WEIGHTS", str(_weights(tmp_path / "w.pt", seed=1)))
-    base = _walk(WorldTracks(None, 0.6, 118.0), 4, _scene)
-    again = _walk(WorldTracks({"model": "rule", "learnedWeights": str(tmp_path / "w.pt")}, 0.6, 118.0), 4, _scene)
+    base = _walk(WorldTracks(None, 0.6, 65.0), 4, _scene)
+    again = _walk(WorldTracks({"model": "rule", "learnedWeights": str(tmp_path / "w.pt")}, 0.6, 65.0), 4, _scene)
     assert base == again
 
 
 def test_learned_writes_predpath_and_keeps_everything_else(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HACKEYE_TRACKS_WEIGHTS", str(_weights(tmp_path / "w.pt")))  # zero predictor = constant velocity
-    rule = _walk(WorldTracks(None, 0.6, 118.0), 5, _scene)
-    wt = WorldTracks({"model": "learned"}, 0.6, 118.0)
+    rule = _walk(WorldTracks(None, 0.6, 65.0), 5, _scene)
+    wt = WorldTracks({"model": "learned"}, 0.6, 65.0)
     assert wt.head is not None and wt.model_active == "learned" and wt.fallback is None
     out = _walk(wt, 5, _scene, kinds=np.zeros((80, 80), np.uint8))
     for fr_r, fr_l in zip(rule, out, strict=True):
@@ -190,8 +189,8 @@ def test_learned_writes_predpath_and_keeps_everything_else(tmp_path: Path, monke
 def test_learned_is_deterministic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HACKEYE_TRACKS_WEIGHTS", str(_weights(tmp_path / "w.pt", seed=5)))
     grid = np.random.default_rng(2).integers(0, 3, (80, 80)).astype(np.uint8)
-    a = _walk(WorldTracks({"model": "learned"}, 0.6, 118.0), 4, _scene, kinds=grid)
-    b = _walk(WorldTracks({"model": "learned"}, 0.6, 118.0), 4, _scene, kinds=grid)
+    a = _walk(WorldTracks({"model": "learned"}, 0.6, 65.0), 4, _scene, kinds=grid)
+    b = _walk(WorldTracks({"model": "learned"}, 0.6, 65.0), 4, _scene, kinds=grid)
     assert a == b
 
 
@@ -200,15 +199,15 @@ def test_fallback_without_weights(
 ) -> None:
     monkeypatch.setenv("HACKEYE_TRACKS_WEIGHTS", str(tmp_path / "missing.pt"))
     with caplog.at_level(logging.WARNING, logger="hackeye.worldtracks"):
-        wt = WorldTracks({"model": "learned", "learnedWeights": str(tmp_path / "missing.pt")}, 0.6, 118.0)
+        wt = WorldTracks({"model": "learned", "learnedWeights": str(tmp_path / "missing.pt")}, 0.6, 65.0)
     assert wt.head is None and wt.model_active == "rule" and wt.fallback and "missing.pt" in wt.fallback
     assert any("using 'rule'" in r.message for r in caplog.records)
-    assert _walk(wt, 3, _scene) == _walk(WorldTracks(None, 0.6, 118.0), 3, _scene)
+    assert _walk(wt, 3, _scene) == _walk(WorldTracks(None, 0.6, 65.0), 3, _scene)
 
 
 def test_unknown_model_is_an_error() -> None:
     with pytest.raises(ValueError, match="model"):
-        WorldTracks({"model": "nope"}, 0.6, 118.0)
+        WorldTracks({"model": "nope"}, 0.6, 65.0)
 
 
 def test_learned_association_reidentifies_after_a_gap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -219,15 +218,15 @@ def test_learned_association_reidentifies_after_a_gap(tmp_path: Path, monkeypatc
     def items(t: float) -> list[tuple[int, float, float, dict[str, Any]]]:
         return [(1 if t < 2.0 else 2, 1.0, 14.0, POLE)] if not 2.0 <= t < 3.0 else []
 
-    out = _walk(WorldTracks({"model": "learned"}, 0.6, 118.0), 5, items)
+    out = _walk(WorldTracks({"model": "learned"}, 0.6, 65.0), 5, items)
     assert {o[0]["id"] for o in out if o} == {"W1"}
     # a threshold above the stored probability: the new image track starts a new world track
-    out2 = _walk(WorldTracks({"model": "learned", "assocMinP": 0.999}, 0.6, 118.0), 5, items)
+    out2 = _walk(WorldTracks({"model": "learned", "assocMinP": 0.999}, 0.6, 65.0), 5, items)
     assert len({o[0]["id"] for o in out2 if o}) >= 2
 
 
 def test_collect_hook_sees_candidate_pairs() -> None:
-    wt = WorldTracks(None, 0.6, 118.0)
+    wt = WorldTracks(None, 0.6, 65.0)
     seen: list[Any] = []
     wt.collect = lambda t, rows: seen.extend(rows)
 
@@ -236,23 +235,3 @@ def test_collect_hook_sees_candidate_pairs() -> None:
 
     _walk(wt, 5, items)
     assert seen and all(len(r[3]) == learned.ASSOC_DIM for r in seen)
-
-
-def test_tiny_collision_rerun_writes_predpath(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import importlib
-
-    import collision as col
-
-    wf = importlib.import_module("tests.worldtracks_fixtures")  # legacy helper: not type-checked
-
-    monkeypatch.setenv("HACKEYE_TRACKS_WEIGHTS", str(_weights(tmp_path / "w.pt", seed=7)))
-    cfg_rule = copy.deepcopy(col.load_config())
-    _m, doc_r, ev_r = wf.run_window("chest0004_review7", 0, "depth", cfg_rule)
-    cfg = copy.deepcopy(cfg_rule)
-    cfg["worldTracks"]["model"] = "learned"
-    _m, doc, ev = wf.run_window("chest0004_review7", 0, "depth", cfg)
-    assert doc["worldTracksSettings"]["modelActive"] == "learned" and "modelActive" not in doc_r["worldTracksSettings"]
-    rows = [w for fr in doc["frames"] for w in fr.get("worldTracks", [])]
-    assert rows and any(w["predPath"] for w in rows)
-    assert all("predPath" not in w for fr in doc_r["frames"] for w in fr.get("worldTracks", []))
-    assert ev["events"] == ev_r["events"]  # shadow mode: speech and beeps never read the world tracks' paths

@@ -38,7 +38,9 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         self.cfg = config["speech"]
         self.forget_s = config["contextMemory"]["forgetAfterSeconds"]
         self.final_steps = config["roles"]["finalSteps"]
-        self.confirm = int(config["roles"].get("confirmFrames", 1))
+        self.confirm_s = float(
+            config["roles"].get("confirmS", 0.0)
+        )  # v26.6.11: seconds a role must hold (was ``confirmFrames`` 2)
         self.max_items = int(self.cfg.get("contextMaxItems", 1))
         self.max_entries = int(self.cfg.get("maxEntries", 3))
         self.thin_rearm_s = float(self.cfg.get("thinRearmSeconds", 8.0))
@@ -68,7 +70,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         self.surface_pending: tuple[str, str] | None = None  # (group, label) waiting to be spoken
         self.context_speak = set(config.get("contextSpeak", []))
         # start summary: the first context phrase of a run (and after a path change) needs only
-        # ``confirmFrames`` frames, no track age and no adopted surface, so it comes within ~1 s
+        # ``confirmS`` seconds, no track age and no adopted surface, so it comes within ~1 s
         self.summary = True
         self.first_summary = True  # the run's first summary: not limited to near-lateral items
         self.summary_since: float | None = None
@@ -151,6 +153,8 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         nc = self.cfg.get("noCut") or {}
         self.nocut_on = False  # ``speech.noCut.enabled``: a danger phrase waits for the end of the phrase being spoken
         self.nocut_margin = float(nc.get("marginS", 0.3))
+        # v26.6.0 ``speech.noCut.unspoken``: a merged continuation is marked unspoken (the phone speaks the phrase as it was emitted)
+        self.unspoken_on = bool(nc.get("unspoken", False))
         self.nocut_max_s = float(nc.get("maxHoldS", 1.5))  # the longest a danger phrase is put off
         self.nocut_merge_s = float(
             nc.get("mergeS", 0.0)
@@ -577,6 +581,17 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             return self.last_prio_t is None or t - self.last_prio_t >= gap - 1e-9
         return self.last_t is None or t - self.last_t >= gap - 1e-9
 
+    def _mark_unspoken(self, ev: dict[str, Any], appended: str) -> None:
+        """v26.6.0 (``speech.noCut.unspoken``): ``ev`` is about to get ``appended`` merged into its text (in place, so the timing state stays
+        exact). The phone hands a phrase to its speech queue the frame it is emitted (a snapshot), so the part merged later is never spoken,
+        for a feature phrase being spoken AND for a queued danger phrase that has not started: record the text as emitted (``spokenText``,
+        set once) and the appended part (``unspoken``, joined with ", "); ``finish`` writes ``text`` = ``spokenText``."""
+        if not self.unspoken_on:
+            return
+        ev.setdefault("spokenText", ev["text"])
+        ev["unspoken"] = f"{ev['unspoken']}, {appended}" if "unspoken" in ev else appended
+        ev["merged"] = True
+
     def _event(self, t: float, role: str, text: str, it: Item | None, urgency: str = "none") -> dict[str, Any]:
         self.last_t = t
         if text:
@@ -619,7 +634,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         elif not self.thin_armed and t - self.last_thin_seen >= self.thin_rearm_s:
             self.thin_armed = True
         items = [i for i in items if i.settled]
-        ok: Callable[[Item], bool] = lambda i: i.role_run >= self.confirm  # noqa: E731  (confirmed over consecutive frames)
+        ok: Callable[[Item], bool] = lambda i: i.role_s >= self.confirm_s - 1e-9  # noqa: E731  (confirmed over ``confirmS`` seconds)
         danger = sorted((i for i in items if i.role == "danger" and ok(i)), key=lambda i: i.steps)
         for i in danger:
             self.danger_first.setdefault(i.track_id, t)
@@ -745,7 +760,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
             i
             for i in items
             if i.thin
-            and i.present_run >= self.confirm
+            and i.present_s >= self.confirm_s - 1e-9
             and not tracks[i.track_id].thin_done
             and i.steps <= self.thin_range[0]
             and abs(i.lateral_m) <= self.thin_range[1]
@@ -896,6 +911,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                 return None
             if retro is not None:
                 ev0 = retro["ev"]
+                self._mark_unspoken(ev0, text)
                 ev0["text"] = f"{ev0['text']}, {text}"
                 rate = max(self.pred_wps * self.speech_rate, 1e-6)
                 self.speaking_until = (
@@ -908,6 +924,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
                 ev0["merged"] = True
                 return None
             if merge and q is not None:
+                self._mark_unspoken(q, text)
                 q["text"] = f"{q['text']}, {text}"
                 words = self._words(q["text"])
                 self.speaking_until = (
@@ -943,7 +960,7 @@ class SpeechPolicy(TextMixin, ContextMixin, WallsMixin, MoversMixin):
         # 5. context (after the first surface: the user hears where they walk before what is around;
         #    the start summary does not wait for it and needs no track age, only the confirmation)
         if self.summary:
-            pool = [i for i in everything if i.role_run >= self.confirm]
+            pool = [i for i in everything if i.role_s >= self.confirm_s - 1e-9]
             if self.first_summary:
                 pool = [i for i in pool if i.role == "context" or i.summary_ok]
         elif surface_known:

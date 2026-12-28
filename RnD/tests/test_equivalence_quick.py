@@ -1,4 +1,4 @@
-"""v26.3.0 equivalence oracle, quick tier: 3 windows x 3 modes + the Lab API session against the corpus
+"""v26.3.0 equivalence oracle, quick tier: 4 windows x 3 modes + the two Lab API sessions against the corpus
 ``tests/fixtures/equivalence`` (tools/equivalence.py).
 
 A failure prints the drift report. After an intended behaviour change, re-capture the corpus in the same commit."""

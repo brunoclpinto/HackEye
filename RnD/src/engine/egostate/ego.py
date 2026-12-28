@@ -8,6 +8,8 @@ from typing import Any
 
 import numpy as np
 
+from engine.core.clock import ema_weight
+
 __all__ = ["Ego"]
 
 
@@ -20,10 +22,13 @@ class Ego:
     ref_heading: float | None = None
     exceed_since: float | None = None
 
-    def update_speed(self, closings: list[float], t: float, cfg: dict[str, Any]) -> None:
+    def update_speed(
+        self, closings: list[float], t: float, cfg: dict[str, Any], dt: float = 0.0, ref_s: float = 0.0
+    ) -> None:
         if len(closings) >= cfg["speedMinTracks"]:
             v = float(np.median(closings))
-            self.speed = v if self.speed is None else (1 - cfg["speedEma"]) * self.speed + cfg["speedEma"] * v
+            a = ema_weight(cfg["speedEma"], dt, ref_s)  # v26.6.11: ``speedEma`` is the weight per reference interval
+            self.speed = v if self.speed is None else (1 - a) * self.speed + a * v
             self.speed_t = t
         elif self.speed is not None and t - self.speed_t > 5.0:
             self.speed = None  # stale: do not judge parked-vs-moving on it

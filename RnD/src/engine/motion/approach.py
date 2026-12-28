@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from engine.core.config import mode_on
 from engine.motion.trust import theil_sen
 
 if TYPE_CHECKING:
@@ -33,22 +34,20 @@ class RobustMover:
     * **recede**: the gap grows by more than max(``recedeMps``, the slope's sigma, capped at ``sigmaCapMps``), over a span >= ``confirmMovingS`` (the
       rule of ``speech.away``), by the same share of pairs and the same looming check.
 
-    A verdict must hold on ``confirmFrames`` keyframes in a row to be established; an established one is kept ``holdS`` s through frames without
+    A verdict must hold for ``confirmS`` seconds (on consecutive keyframes) to be established; an established one is kept ``holdS`` s through frames without
     a verdict (a gap, a lost sample) and ends at once when the opposite verdict is reached or the measured closing no longer supports it (a
     receding mover that turns back or stops in the path: the closing is positive again). ``verdict`` is "approach" | "recede" | "" with the
     robust closing speed."""
 
-    def __init__(self, cfg: dict[str, Any], mobile: bool = False) -> None:
-        mode = cfg.get("enabled", False)
-        self.on = (
-            bool(mobile) and str(mode).lower() in ("mobile", "auto", "on", "true")
-            if isinstance(mode, str)
-            else bool(mode)
-        )
+    def __init__(self, cfg: dict[str, Any]) -> None:
+        self.on = mode_on(cfg.get("enabled", False))
         self.cfg = cfg
         self.win = float(cfg.get("windowS", 1.5))
         self.min_pts = int(cfg.get("minPoints", 5))
         self.min_span = float(cfg.get("minSpanS", 1.0))
+        self.fit_span = float(
+            cfg.get("fitSpanS", 0.0)
+        )  # v26.6.11: the window must span this much before it is fitted (5 points at the reference rate)
         self.recede_span = float(cfg.get("confirmMovingS", 0.8))
         self.keep = float(cfg.get("keepS", 3.0))
         self.min_along = float(cfg.get("minAlongMps", 0.5))
@@ -59,7 +58,12 @@ class RobustMover:
             str(k): float(v) for k, v in (cfg.get("maxMps") or {"person": 10.0, "rider": 16.0, "vehicle": 30.0}).items()
         }
         self.loom_tol = float(cfg.get("loomTol", 0.12))
-        self.confirm = int(cfg.get("confirmFrames", 2))
+        self.confirm_s = float(
+            cfg.get("confirmS", 0.3)
+        )  # v26.6.11: seconds a verdict must hold (was ``confirmFrames``)
+        self.miss_s = float(
+            cfg.get("missResetS", 0.3)
+        )  # v26.6.11: no verdict for this long restarts the confirmation (was 2 frames)
         self.hold = float(cfg.get("holdS", 0.8))
         self.hist: dict[int, list[tuple[float, float, float | None, float]]] = {}
         self.last: dict[int, float] = {}
@@ -96,7 +100,10 @@ class RobustMover:
         if not h or abs(h[-1][0] - t) > 1e-6:
             return None
         pts = [p for p in h if p[0] >= t - self.win - 1e-9]
-        if len(pts) < self.min_pts or pts[-1][0] - pts[0][0] < min(self.min_span, self.recede_span) - 1e-9:
+        if (
+            len(pts) < self.min_pts
+            or pts[-1][0] - pts[0][0] < max(min(self.min_span, self.recede_span), self.fit_span) - 1e-9
+        ):
             return None
         ts = np.array([p[0] for p in pts])
         ds = np.array([p[1] for p in pts])
@@ -135,7 +142,10 @@ class RobustMover:
     ) -> tuple[str, float | None, float | None, float | None]:
         """("approach" | "recede" | "", robust closing m/s, fitted distance now, median lateral of the window) of this track now (``u``: our forward speed, None = unknown: no
         verdict; a closing speed beyond ``maxMps`` of the class is a depth glitch, no verdict)."""
-        st = self.state.setdefault(tid, {"kind": "", "run": 0, "kind_run": "", "t_ok": -math.inf, "closing": None})
+        st = self.state.setdefault(
+            tid,
+            {"kind": "", "run": 0, "run_t0": None, "miss_t0": None, "kind_run": "", "t_ok": -math.inf, "closing": None},
+        )
         h = self.hist.get(tid)
         if (
             u is None or not h or abs(h[-1][0] - t) > 1e-6
@@ -174,15 +184,20 @@ class RobustMover:
         if cur and st["kind"] and cur != st["kind"]:
             st["kind"] = ""  # the opposite verdict ends the established one at once
         if cur:
+            if st["kind_run"] != cur:
+                st["run_t0"] = t
             st["run"] = st["run"] + 1 if st["kind_run"] == cur else 1
             st["kind_run"] = cur
-            if st["run"] >= self.confirm:
+            if t - st["run_t0"] >= self.confirm_s - 1e-9:
                 st["kind"], st["t_ok"] = cur, t
-            st["miss"] = 0
+            st["miss"], st["miss_t0"] = 0, None
         else:
             st["miss"] = st.get("miss", 0) + 1
-            if st["miss"] >= 2:  # one frame without a verdict (a wild sample) does not restart the confirmation
-                st["run"], st["kind_run"] = 0, ""
+            st["miss_t0"] = t if st.get("miss_t0") is None else st["miss_t0"]
+            if (
+                t - st["miss_t0"] >= self.miss_s - 1e-9
+            ):  # a gap in the verdict (a wild sample) does not restart the confirmation
+                st["run"], st["kind_run"], st["run_t0"] = 0, "", None
         if st["kind"] and t - st["t_ok"] > self.hold + 1e-9 and cur != st["kind"]:
             st["kind"] = ""
         return (

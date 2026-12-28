@@ -25,4 +25,4 @@ The rules below used to be sections of the Lab contract. Section references (`§
 
 ## Phone HUD lines (v26.5.6; `util/ego.js`)
 
-For a phone run the HUD gets lines for the ego keys the frame carries (a GoPro frame has none of them, so its HUD is unchanged): `walking  ψw <deg> (<walkYawSource>)` (the walking axis right of the camera axis) and, with the FOE estimator, `FOE shifts  <s>, ...` (`hazards settings.walkingFrame.shiftsS`); `ground visible from  <m> m` (`groundVisibleFromM`); `camera height  <m> m (<cameraHeightSource>)`; `depth scale  <depthScaleSource>` (only next to another phone key: every frame carries `depthScaleSource`).
+For a phone run the HUD gets lines for the ego keys the frame carries (a frame without them gets no extra line): `walking  ψw <deg> (<walkYawSource>)` (the walking axis right of the camera axis) and, with the FOE estimator, `FOE shifts  <s>, ...` (`hazards settings.walkingFrame.shiftsS`); `ground visible from  <m> m` (`groundVisibleFromM`); `camera height  <m> m (<cameraHeightSource>)`; `depth scale  <depthScaleSource>` (only next to another phone key: every frame carries `depthScaleSource`).

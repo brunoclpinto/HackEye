@@ -1,9 +1,9 @@
-// Pure helpers of the video HUD (v26.5.6): the extra ego lines of a phone run. Only the keys the frame carries are shown, so a GoPro
-// run's HUD is unchanged (`depthScaleSource` is in every frame, but is only shown next to a phone key).
+// Pure helpers of the video HUD (v26.5.6): the extra ego lines of a phone run. Only the keys the frame carries are shown, so a frame
+// without them gets no extra line (`depthScaleSource` is in every frame, but is only shown next to a phone key).
 
 const n = (v, d) => (v == null || !Number.isFinite(v) ? null : v.toFixed(d));
 
-/** HUD lines for the mobile ego keys of `e` (frame.ego); `walking` = hazards settings.walkingFrame (shiftsS) or null. [] for a GoPro frame. */
+/** HUD lines for the mobile ego keys of `e` (frame.ego); `walking` = hazards settings.walkingFrame (shiftsS) or null. [] for a frame without them. */
 export function egoExtraLines(e, walking = null) {
   if (!e) return [];
   const out = [];

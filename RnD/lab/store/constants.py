@@ -57,7 +57,7 @@ HKM_DEPTH = ("hkm",)
 # Depth variants served by the perception student (engine.infer.student): metric ray range, one forward with its seg.
 STUDENT_DEPTH = ("student", "student-plane")
 DEPTH_W, DEPTH_H = 120, 68  # stored depth map size (CONTRACTS depth.npz)
-MOBILE_RESAMPLE = "area"  # v26.5.8: phone 4K -> input downscale ("area" / "linear"); GoPro always "linear"
+MOBILE_RESAMPLE = "area"  # v26.5.8: phone 4K -> input downscale ("area" / "linear")
 DEPTH_MIN_REL = 1e-3  # floor for relative depth (non-finite / <= 0 become nan)
 DEPTH_MIN_M, DEPTH_MAX_M = 0.1, 200.0  # clip range for metric depth (metres)
 DEFAULT_MODEL = os.environ.get("HACKEYE_LAB_DEFAULT_MODEL", "Yolo26m-sem-HackEye26.1-48-1280.pt")

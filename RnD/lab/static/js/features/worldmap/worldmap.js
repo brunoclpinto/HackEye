@@ -4,7 +4,7 @@
 // Cells are coloured through the same class LUT as the mask (js/features/classes/classes.js MaskStyle), so colours, hidden classes and
 // level edits follow the Classes panel. On top: the user marker, the +-0.6 m corridor to 10 steps, range rings every
 // 5 steps, and the current frame's hazards as dots (movers highlighted, the role danger outlined).
-import { $, ROLE_COLOR, lastAtOrBefore } from "../../util/index.js";
+import { $, ROLE_COLOR, frameAt } from "../../util/index.js";
 import { api } from "../../api.js";
 import { itemTooltip, showTip } from "../../util/selection.js";
 import { clockQuarter, clockText } from "../../util/clock.js";
@@ -54,13 +54,13 @@ export function itemsNear(frame, ahead, right) {
 }
 
 /** v26.2.10: the item's footprint on the map, canvas px: a segment across its width at its distance. The bbox edges go through the lens
- *  (rectilinear: tan(bearing) = (x - 0.5) * 2 tan(hfov / 2); fisheye: bearing = (x - 0.5) * hfov), so the lateral spread of each edge is
+ *  (rectilinear: tan(bearing) = (x - 0.5) * 2 tan(hfov / 2)), so the lateral spread of each edge is
  *  distance x (tan(edge) - tan(centre)) around the item's own lateral position. Without a lens the segment is the marker's point. */
 export function footprintOf(h, W, lens) {
   const m = markerOf(h, W), s = W / SIZE;
   const hf = lens?.hfovDeg;
   if (!(hf > 0) || !h.bbox || !(h.distanceM > 0)) return { x1: m.x, y1: m.y, x2: m.x, y2: m.y, x: m.x, y: m.y };
-  const tanOf = (xn) => (lens.projection === "fisheye" ? Math.tan((xn - 0.5) * hf * Math.PI / 180) : (xn - 0.5) * 2 * Math.tan(hf * Math.PI / 360));
+  const tanOf = (xn) => (xn - 0.5) * 2 * Math.tan(hf * Math.PI / 360);
   const xc = (h.bbox[0] + h.bbox[2]) / 2, lim = 6;
   const dev = (xn) => Math.max(-lim, Math.min(lim, h.distanceM * (tanOf(xn) - tanOf(xc))));
   const left = dev(h.bbox[0]), right = dev(h.bbox[2]);
@@ -519,7 +519,7 @@ export class WorldMapPanel {
   update(t) {
     if (Number.isFinite(t)) this.lastT = t;
     if (!this.run || !this.meta?.exists || !this.poseT.length) { this.k = -1; this.refreshCell(); this.paintIfNeeded(); return; }
-    const k = lastAtOrBefore(this.poseT, this.lastT, (x) => x);
+    const k = frameAt(this.poseT, this.lastT, (x) => x);
     const inRange = k >= 0 && this.lastT - this.poseT[k] <= STALE_S + (this.poseT[k + 1] - this.poseT[k] || 0);
     this.k = inRange ? k : -1;
     if (this.k >= 0 && !this.cache.has(this.k)) this.request(this.k);
@@ -571,7 +571,7 @@ export class WorldMapPanel {
   currentHazardFrame() {
     const frames = this.getFrames();
     if (!frames?.length) return null;
-    const i = lastAtOrBefore(frames, this.lastT);
+    const i = frameAt(frames, this.lastT);
     return i >= 0 && this.lastT - frames[i].t <= STALE_S ? frames[i] : null;
   }
 

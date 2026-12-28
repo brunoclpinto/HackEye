@@ -139,6 +139,14 @@ def tone_events(
         next_due = -math.inf
         last_beep = -math.inf
         held: tuple[Item, float] | None = None
+        # v26.6.11 (``tones.kindHoldS``): the sector (pitch / kind) of the same driving track changes only after the
+        # new sector held for this long: a frame that crosses a sector line is a chance per frame, so a faster rate
+        # split the episodes more often
+        kind_hold = float(tones_cfg.get("kindHoldS", 0.0))
+        kind_cur: str | None = None
+        kind_trk: int | None = None
+        cand: str | None = None
+        cand_t0 = 0.0
         for i, (top, present) in enumerate(frames):
             t0 = float(times[i])
             t1 = float(times[i + 1]) if i + 1 < len(times) else t0 + last_dt
@@ -148,9 +156,23 @@ def tone_events(
                 top = held[0]
             else:
                 held = None
+                kind_cur = None
                 continue
             active.append((t0, t1))
-            kind = "proximity" if soft else collision_kind(top.clock_q, center_q)
+            kind = "proximity"
+            if not soft:
+                raw_kind = collision_kind(top.clock_q, center_q)
+                if kind_cur is None or top.track_id != kind_trk:
+                    kind_cur, cand = raw_kind, None
+                elif raw_kind == kind_cur:
+                    cand = None
+                else:
+                    if cand != raw_kind:
+                        cand, cand_t0 = raw_kind, t0
+                    if t0 - cand_t0 >= kind_hold - 1e-9:
+                        kind_cur, cand = raw_kind, None
+                kind_trk = top.track_id
+                kind = kind_cur or raw_kind
             snd = kinds[kind]
             freq, dur = float(snd["pitchHz"]), float(snd["durationMs"]) / 1000.0
             if soft:

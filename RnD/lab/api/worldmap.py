@@ -21,7 +21,7 @@ from lab.api.deps import _cid, _collision, _run
 # v26.2.10: alignDeg / alignM / agree / agreePrior (N,).
 # v26.5.13 (a phone run only): traffic (N,200,200) uint8 = dominant traffic family (bits 0-1: 1 person, 2 cyclist,
 # 3 vehicle) | strip index << 2 (15 = no strip) | surface replaced by the inferred one << 6; trafficTable (N,15,5) =
-# per strip: people, bikes, vehicles (distinct tracks), inferred class id, seconds (uint8). Absent on a GoPro run and
+# per strip: people, bikes, vehicles (distinct tracks), inferred class id, seconds (uint8). Absent
 # on a map built before v26.5.13.
 # Built from stored files only (pure numpy, synchronous like the collision pass; never the GPU queue).
 
@@ -160,7 +160,7 @@ def get_worldmap_cell(
         "object": cls(wm["object"]) if layers else None,
         **(
             {"traffic": _traffic_cell(wm, i, row, col)} if "traffic" in wm else {}
-        ),  # a phone map only: GoPro payloads unchanged
+        ),  # a phone map only: other payloads unchanged
     }
 
 

@@ -13,7 +13,7 @@ GH, GW, HFOV, CAM_H = 135, 240, 68.3, 1.3
 def _observer(**over):
     cfg = {**worldmap.load_config(), **over}
     kind = worldmap.class_kinds(cfg, NAMES)
-    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "projection": "rectilinear",
+    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0,
                 "distanceSource": "depth", "objectDistance": "depth"}
     return worldmap.Observer(cfg, settings, kind, GH, GW, None, NAMES)
 
@@ -53,12 +53,12 @@ def test_band_off_is_the_old_behaviour():
 
 def _wm(settings_extra):
     grids = np.zeros((1, 20, 30), np.uint8)
-    s = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "projection": "rectilinear", **settings_extra}
+    s = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, **settings_extra}
     return worldmap.WorldMap(grids, [0.0], NAMES, [{"horizon": 0.4, "ego": {}}], s, {})
 
 
 def test_only_a_phone_reads_the_tilt_block():
     assert _wm({"groundGeometry": "tilt"}).cfg["hiddenBandM"] == 20.0
     assert _wm({"groundGeometry": "tilt"}).cfg["occluderClasses"] == ["building", "barrier wall"]
-    gopro = _wm({}).cfg
-    assert gopro["hiddenBandM"] == 0.0 and gopro["occluderClasses"] == ["building"] and gopro["surfaceHiddenFactor"] == 0.3
+    plain = _wm({}).cfg
+    assert plain["hiddenBandM"] == 0.0 and plain["occluderClasses"] == ["building"] and plain["surfaceHiddenFactor"] == 0.3

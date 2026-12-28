@@ -53,9 +53,9 @@ Removed in the 26.1 rebuild, not good enough to spend valuable mobile resources.
 Milestone status and next steps: [RnD/docs/plans/v26.5.md](RnD/docs/plans/v26.5.md).
 
 ### iPhone footage (v26.5)
-Moved from a GoPro to an iPhone on a chest harness, recording video plus its own sensors (IMU, GPS, lens, LiDAR) with the app's capture feed.
+The footage comes from an iPhone on a chest harness, recording video plus its own sensors (IMU, GPS, lens, LiDAR) with the app's capture feed. Production always runs a camera feed through the phone; GoPro recordings are no longer supported (v26.6.2).
 Footage is noticeably wobbly, so the ground geometry follows the phone's own tilt frame by frame.
-Semantic detection on iPhone footage is worse than on the GoPro, being looked into.
+Semantic detection on iPhone footage is being looked into.
 
 ### The app: live on the phone (HKA26.2)
 The Lab's default workflow (segmentation, depth, ~26 rule stages, speech and beeps) is ported to Swift and runs live on an iPhone 12 Pro Max, giving the same events as the Lab on the test cases.

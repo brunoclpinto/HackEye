@@ -50,11 +50,11 @@ def run_pass(run_id: str, cfg: dict[str, Any], lidar: str) -> tuple[dict[str, An
     if lidar == "off":
         config["depth"]["lidar"]["mode"] = "off"
     wcfg = worldmap.load_config()
-    stored = recordings.get_settings(doc["request"]["recording"], config["defaultMount"])
+    stored = recordings.get_settings(doc["request"]["recording"], config["defaultCamera"]["mount"])
     side = doc["request"].get("side") or stored["cameraSide"]
     settings = collision.resolve_settings(
         config, stored["mount"], stored["hfovDeg"], stored["cameraHeightM"], stored["stepLengthM"],
-        projection=stored["projection"], distance_source=stored["distanceSource"], user_height_m=stored["userHeightM"],
+        distance_source=stored["distanceSource"], user_height_m=stored["userHeightM"],
         camera_location=stored["cameraLocation"], camera_side=side, object_distance=stored["objectDistance"],
         use_horizon=stored["useHorizon"],
     )
@@ -70,7 +70,7 @@ def run_pass(run_id: str, cfg: dict[str, Any], lidar: str) -> tuple[dict[str, An
                     motion[key] = z[key]
     sens = recordings.sensors_for(doc["request"]["recording"])
     rec = recordings.get_recording(doc["request"]["recording"]) or {}
-    k_lens = collisions.source_lens(sens, settings.hfov_deg, settings.projection, grids.shape[2], grids.shape[1],
+    k_lens = collisions.source_lens(sens, settings.hfov_deg, grids.shape[2], grids.shape[1],
                                     header_hfov=(rec.get("headerDefaults") or {}).get("hfovDeg"))
     if k_lens is not None:
         settings = dataclasses.replace(settings, lens=k_lens)

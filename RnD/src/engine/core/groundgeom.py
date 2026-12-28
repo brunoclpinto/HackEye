@@ -51,43 +51,35 @@ class _HasMask(Protocol):
 
 
 class Geometry:
-    """Lens + camera: grid size, HFOV, projection ("fisheye" equidistant or "rectilinear"), camera height (m, without
-    any gait scale)."""
+    """Pinhole lens + camera: grid size, HFOV, camera height (m, without any gait scale)."""
 
-    def __init__(self, gh: int, gw: int, hfov_deg: float, projection: str, cam_h: float, lens: Lens | None = None):
-        """The old signature builds the hfov-only ``Lens``; ``lens`` (v26.5.1, a ``Lens`` of the ``gw`` x ``gh`` grid)
+    def __init__(self, gh: int, gw: int, hfov_deg: float, cam_h: float, lens: Lens | None = None):
+        """No ``lens`` builds the hfov-only pinhole ``Lens``; ``lens`` (v26.5.1, a ``Lens`` of the ``gw`` x ``gh`` grid)
         replaces it. Every ray and projection goes through ``self.lens``."""
         self.gh, self.gw = gh, gw
-        self.lens = (
-            lens
-            if lens is not None
-            else Lens.from_hfov(hfov_deg, "fisheye" if projection == "fisheye" else "rectilinear", gw, gh)
-        )
+        self.lens = lens if lens is not None else Lens.from_hfov(hfov_deg, gw, gh)
         self.hfov = float(hfov_deg) if lens is None else self.lens.hfov_deg
-        self.fisheye, self.cam_h = self.lens.model == "equidistant", float(cam_h)
-        self.f_eq = self.lens.fx if self.fisheye else gw / math.radians(self.hfov)
-        self.f_pin = self.lens.fx if not self.fisheye else (gw / 2.0) / math.tan(math.radians(self.hfov) / 2.0)
+        self.cam_h = float(cam_h)
+        self.f_pin = self.lens.fx
         # v26.2.11 (``ego.rollCorrect``): the camera roll (rad, + = right side down) the geometry undoes; set per frame
         self.roll = 0.0
 
     @classmethod
     def from_lens(cls, lens: Lens, cam_h: float) -> Geometry:
         """A geometry of the grid ``lens`` describes (``lens.w`` x ``lens.h`` cells)."""
-        projection = "fisheye" if lens.model == "equidistant" else "rectilinear"
-        return cls(int(lens.h), int(lens.w), lens.hfov_deg, projection, cam_h, lens)
+        return cls(int(lens.h), int(lens.w), lens.hfov_deg, cam_h, lens)
 
 
 def pitch(geo: Geometry, horizon: float) -> float:
     """The camera pitch (rad, + = looking down) the horizon row implies: the ray of the horizon row on the centre
     column is level."""
     off = geo.lens.cy - horizon * geo.gh
-    return off / geo.lens.fy if geo.fisheye else math.atan(off / geo.lens.fy)
+    return math.atan(off / geo.lens.fy)
 
 
 def ray_dir(geo: Geometry, row_b: _F, col_c: _F) -> _FF:
     """(xn, yn): the normalised camera ray (x right, y down, z = 1 along the optical axis) of grid position
-    (``row_b`` row coordinate, ``col_c`` column coordinate, floats, pixel centres at +0.5): the equidistant
-    fisheye's or the pinhole's. nan where a fisheye ray points (almost) sideways or backwards."""
+    (``row_b`` row coordinate, ``col_c`` column coordinate, floats, pixel centres at +0.5): the pinhole's."""
     return geo.lens.ray(col_c, row_b, geo.roll)
 
 
@@ -108,7 +100,7 @@ def ground_point(geo: Geometry, row_b: _F, col_c: _F, horizon: float, cam_h: flo
     """v26.2.7: the floor point seen at grid position (``row_b``, ``col_c``): (forward m, right m) in the level frame of
     the camera (the horizon's pitch removed; camera axis, no body offset). forward = z (cos phi - yn sin phi), right =
     xn z. nan above the horizon. This is the ONE lens ground geometry of the map's surfaces, the object bases and the
-    items (the collision pass's old pinhole formulas are 1.2 - 1.8 times off on the 118 deg fisheye)."""
+    items."""
     xn, yn = ray_dir(geo, row_b, col_c)
     z = ground_z(geo, row_b, col_c, horizon, cam_h)
     phi = pitch(geo, horizon)
@@ -168,7 +160,6 @@ class FrameGeo:
     horizon: float
     camera_height_m: float
     hfov_deg: float
-    projection: str
     below: npt.NDArray[np.bool_]  # (H,) rows whose bottom edge is below the horizon
     lane: npt.NDArray[np.bool_]  # (H, W) danger lane
     lane_region: npt.NDArray[np.bool_]  # lane within the dilated walking region
@@ -176,7 +167,7 @@ class FrameGeo:
     floor_below: npt.NDArray[np.bool_]  # (H, W) True where the pixel below is walking region
     # walking axis relative to the camera axis (+ = right), see walking_axis_offset_m
     lateral_offset_m: float = 0.0
-    # v26.2.7: the lens ground geometry of a fisheye run (None = the pinhole formulas, exact there)
+    # the tilted pinhole ground geometry of a phone (None = the level pinhole formulas)
     lens: Geometry | None = None
     # v26.5.1: the camera lens of the grid (None = the hfov-only maths, principal point at the centre)
     cam: Lens | None = None
@@ -199,7 +190,7 @@ def walking_axis(settings: CollisionSettings, walk_yaw_deg: float | None = None)
 
     The lane centre line passes the body centre line, ``lateral_offset_m`` (+ = right) from the camera, and runs along
     the walking direction, ``walk_yaw_deg`` right of the camera axis (v26.5.1, ``ego.walkingFrame``: the smoothed GPS
-    course minus the camera heading; 0 or None = along the camera axis, the GoPro behaviour and the fallback)."""
+    course minus the camera heading; 0 or None = along the camera axis, the fallback)."""
     return walking_axis_offset_m(settings), float(walk_yaw_deg or 0.0)
 
 
@@ -248,9 +239,7 @@ def frame_geometry(
     lane_half_m: float,
     region: _HasMask | None,
     margin_px: int,
-    projection: str = "rectilinear",
     lateral_offset_m: float = 0.0,
-    lens_ground: bool = True,
     cam: Lens | None = None,
     walk_yaw_deg: float = 0.0,
     tilt: bool = False,
@@ -307,14 +296,7 @@ def frame_geometry(
     floor = np.zeros((gh, gw), dtype=bool)
     if region is not None:
         floor[:-1] = region.mask[1:]
-    # v26.2.7: the lens ground geometry of a fisheye run with depth distances. (Ground-distance runs keep the pinhole
-    # formulas: their gait scale k, fitted on pinhole closings, already absorbs the lens factor; correcting the distance
-    # as well would apply it twice.)
-    lens = (
-        Geometry(gh, gw, hfov_deg, projection, camera_height_m, cam)
-        if ((projection == "fisheye" and lens_ground) or (tilt and cam is not None and projection != "fisheye"))
-        else None
-    )
+    lens = Geometry(gh, gw, hfov_deg, camera_height_m, cam) if (tilt and cam is not None) else None
     return FrameGeo(
         gh,
         gw,
@@ -322,7 +304,6 @@ def frame_geometry(
         horizon,
         camera_height_m,
         hfov_deg,
-        projection,
         below,
         lane,
         lane & dil,
@@ -332,15 +313,14 @@ def frame_geometry(
         lens,
         cam,
         float(walk_yaw_deg or 0.0),
-        bool(tilt and cam is not None and projection != "fisheye"),
+        bool(tilt and cam is not None),
     )
 
 
 def ground_dist(geo: FrameGeo, y_norm: float, col: float) -> float | None:
     """Forward distance (m) of the floor point seen at the bottom edge ``y_norm`` (fraction of the grid height) of image
-    column ``col``; None at or above the horizon. v26.2.7: on a fisheye run through the lens (``ground_point``, 1.2 -
-    1.8 times the old pinhole value on the 118 deg lens); on a rectilinear run the pinhole formula (exact there,
-    unchanged)."""
+    column ``col``; None at or above the horizon. v26.2.7: on a tilted phone run through the lens (``ground_point``),
+    else the level pinhole formula."""
     if geo.lens is None:
         return ground_distance_m(y_norm, geo.horizon, geo.camera_height_m, geo.gh, geo.f)
     fwd = float(ground_point(geo.lens, y_norm * geo.gh, col + 0.5, geo.horizon)[0])
@@ -349,7 +329,7 @@ def ground_dist(geo: FrameGeo, y_norm: float, col: float) -> float | None:
 
 def lateral_of(geo: FrameGeo, row: float, col: float, dist: float) -> float:
     """Camera-axis lateral (m, + right) of the pixel ``col`` at forward distance ``dist``; ``row`` = its bottom edge
-    (row coordinate). v26.2.7: through the lens on a fisheye run, the pinhole formula on a rectilinear one."""
+    (row coordinate). Through the lens on a tilted phone run, else the level pinhole formula."""
     if geo.lens is None:
         return lateral_m(
             (col + 0.5) / geo.gw, dist, geo.gw, geo.f, 0.0 if geo.cam is None else geo.cam.cx - geo.gw / 2.0

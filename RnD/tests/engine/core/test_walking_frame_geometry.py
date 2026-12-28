@@ -19,7 +19,7 @@ F = (GW / 2.0) / math.tan(math.radians(HFOV) / 2.0)
 
 
 def _geo(yaw: float = 0.0, offset: float = 0.0, cam: Lens | None = None) -> groundgeom.FrameGeo:
-    return groundgeom.frame_geometry(GH, GW, 0.4, 1.28, F, HFOV, 0.6, None, 0, "rectilinear", offset, True, cam, yaw)
+    return groundgeom.frame_geometry(GH, GW, 0.4, 1.28, F, HFOV, 0.6, None, 0, offset, cam, yaw)
 
 
 def _lane_centre(geo: groundgeom.FrameGeo, row: int) -> float:
@@ -28,7 +28,7 @@ def _lane_centre(geo: groundgeom.FrameGeo, row: int) -> float:
 
 
 def test_yaw_zero_is_the_old_lane_bit_for_bit() -> None:
-    old = groundgeom.frame_geometry(GH, GW, 0.4, 1.28, F, HFOV, 0.6, None, 0, "rectilinear", -0.15, True, None)
+    old = groundgeom.frame_geometry(GH, GW, 0.4, 1.28, F, HFOV, 0.6, None, 0, -0.15, None)
     new = _geo(0.0, -0.15)
     assert np.array_equal(old.lane, new.lane)
     assert new.walk_yaw_deg == 0.0
@@ -89,7 +89,7 @@ def test_lane_polygon_follows_the_yaw() -> None:
 
 
 def test_ground_visible_chest_landscape_is_about_2_4_m() -> None:
-    lens = Lens.from_hfov(68.28, "rectilinear", GW, GH)
+    lens = Lens.from_hfov(68.28, GW, GH)
     d = groundgeom.ground_visible_from_m(lens, -7.0, 1.28)
     alpha = math.degrees(math.atan((GH / 2.0) / lens.fy))
     assert d is not None
@@ -98,7 +98,7 @@ def test_ground_visible_chest_landscape_is_about_2_4_m() -> None:
 
 
 def test_ground_visible_follows_the_tilt_and_the_height() -> None:
-    lens = Lens.from_hfov(68.28, "rectilinear", GW, GH)
+    lens = Lens.from_hfov(68.28, GW, GH)
     level = groundgeom.ground_visible_from_m(lens, 0.0, 1.28)
     down = groundgeom.ground_visible_from_m(lens, -15.0, 1.28)
     assert level is not None
@@ -106,14 +106,14 @@ def test_ground_visible_follows_the_tilt_and_the_height() -> None:
     assert down < level  # looking down shows nearer ground
     assert groundgeom.ground_visible_from_m(lens, 0.0, 1.8) == pytest.approx(level * 1.8 / 1.28)
     # portrait: the long side is vertical, the near ground comes much closer (the plan: about 1.4 m)
-    portrait = Lens.from_hfov(42.0, "rectilinear", GH, GW)
+    portrait = Lens.from_hfov(42.0, GH, GW)
     p = groundgeom.ground_visible_from_m(portrait, -7.0, 1.28)
     assert p is not None
     assert p < 1.6
 
 
 def test_ground_visible_is_along_the_walking_axis() -> None:
-    lens = Lens.from_hfov(68.28, "rectilinear", GW, GH)
+    lens = Lens.from_hfov(68.28, GW, GH)
     a = groundgeom.ground_visible_from_m(lens, -7.0, 1.28)
     b = groundgeom.ground_visible_from_m(lens, -7.0, 1.28, 20.0)
     assert a is not None
@@ -121,7 +121,7 @@ def test_ground_visible_is_along_the_walking_axis() -> None:
 
 
 def test_ground_visible_is_none_when_the_bottom_row_misses_the_ground() -> None:
-    lens = Lens.from_hfov(68.28, "rectilinear", GW, GH)
+    lens = Lens.from_hfov(68.28, GW, GH)
     assert groundgeom.ground_visible_from_m(lens, 40.0, 1.28) is None  # looking up
     assert groundgeom.ground_visible_from_m(lens, None, 1.28) is None
     assert groundgeom.ground_visible_from_m(lens, float("nan"), 1.28) is None

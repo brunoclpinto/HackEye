@@ -16,7 +16,7 @@ rates of static witnesses, and the detector for a sustained heading change (a tu
 ## Inputs / outputs
 
 - `Ego()` starts with all fields None, `speed_t = -inf`.
-- `update_speed(closings, t, cfg)` -> None. With at least `speedMinTracks` closings, `speed` is the EMA (`speedEma`) of
+- `update_speed(closings, t, cfg)` -> None. With at least `speedMinTracks` closings, `speed` is the EMA (`speedEma`, a weight per `perception.refFrameS`, scaled by the frame interval) of
   their median and `speed_t = t`; otherwise a speed older than 5.0 s is dropped to None.
 - `update_heading(heading, t, cfg, dt)` -> bool. Stores `heading`; the slow reference `ref_heading` follows it with time
   constant `referenceTauSeconds`; True (and the reference is reset to the heading) once the heading stayed more than

@@ -30,7 +30,7 @@ def _stub_map(mode="snap"):
 
 def test_config():
     r = CONFIG["roles"]
-    assert CONFIG["version"] == "v26.2.14"
+    assert CONFIG["version"] == "v26.6.11"
     assert r["staticSource"] == "map" and r["faceEdge"]["enabled"] and r["faceEdge"]["minFaceCells"] == 3
     assert "building" in r["mapJudgedClasses"] and "mapMinCells" not in r and "mapMinClosingMps" not in r
     assert r["insideSolid"]["mode"] == "snap" and CONFIG["coast"]["enabled"]
@@ -95,7 +95,7 @@ def test_a_mover_that_leaves_the_image_coasts_and_is_never_spoken():
         it.track_id = 1
         it.moving = True
         coast.observe(it, t, world)
-        tracks[1] = types.SimpleNamespace(last_t=t, last_distance=6.0, last_lateral=it.lateral_m, present_run=k)
+        tracks[1] = types.SimpleNamespace(last_t=t, last_distance=6.0, last_lateral=it.lateral_m, present_run=k, present_t0=None)
     out = coast.items(1.4, {}, world, tracks, 0.7)                             # 0.4 s after the last sighting, not seen now
     assert len(out) == 1
     g = out[0]

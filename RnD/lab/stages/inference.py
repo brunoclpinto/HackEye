@@ -66,10 +66,10 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
     win = store_requests.run_window(rec, req)
     windowed = not profiles.is_full_window(win, src_w, src_h)
     spec = resolve_input_spec(win["w"], win["h"], profile, None, None)
-    # v26.5.8 (W3): a phone recording (telemetry) is a 4K frame at 18.7 px/deg: the bilinear 3x downscale aliases the
-    # fine texture the GoPro-trained model reads as 'void'. INTER_AREA (antialiased) is the mobile-only input setting;
-    # GoPro recordings keep the bilinear letterbox, bit for bit.
-    mobile_resample = constants.MOBILE_RESAMPLE if rec.get("telemetry") else "linear"
+    # v26.5.8 (W3): a phone recording is a 4K frame at 18.7 px/deg: the bilinear 3x downscale aliases the fine
+    # texture the model reads as 'void'. INTER_AREA (antialiased) is the input setting
+    # (v26.6.2: always; the bilinear one is gone).
+    mobile_resample = constants.MOBILE_RESAMPLE
     interp = cv2.INTER_AREA if mobile_resample == "area" else cv2.INTER_LINEAR
     grid_h = round(constants.GRID_W * src_h / src_w)
     g0, gcols = profiles.grid_columns(win, src_w, constants.GRID_W) if windowed else (0, constants.GRID_W)
@@ -94,6 +94,11 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         else [start + k / fps for k in range(int(np.ceil((end - start) * fps - 1e-9)))]
     )
     n_target = len(ticks)
+    # v26.6.0: per-tick sensor cutoff from the phone's timings sidecar (None: no sidecar list, or no cutoff on a line)
+    tick_cutoffs: list[float] | None = None
+    if req.get("frameTimesFrom"):
+        tick_cutoffs = store_requests.sensor_cutoffs(rec, str(req["frameTimesFrom"]), ticks)
+    seen: list[tuple[float, float]] = []  # (source frame time, cutoff) of every tick that got a frame
     out = runs.run_dir(run_id)
     masks_dir = out / "masks"
     if masks_dir.exists():
@@ -148,7 +153,7 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         return rel
 
     # v26.5.1: a phone recording times every frame by the telemetry (``frame_t``: drops and a variable frame rate keep
-    # their real times); no sensors / no per-frame times (GoPro): index / fps as before
+    # their real times); no sensors / no per-frame times: index / fps
     sens = recordings.sensors_for(rec["id"]) if rec.get("telemetry") else None
     reader = _FrameReader(rec, motion_end=end, frame_times=(sens or {}).get("frame_t"))
     grids: list[NDArray[Any]] = []
@@ -162,6 +167,8 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
                 break
             frame_t, bgr = got
             if (reader.frame_t is not None or req.get("frameTimes")) and times and frame_t <= times[-1] + 1e-9:
+                if tick_cutoffs is not None:
+                    seen.append((frame_t, tick_cutoffs[k]))  # collapsed onto the frame the last tick took
                 continue  # a gap in the video (or two listed times on one frame): the frame the last tick already took
             if k % kf_every:  # not a keyframe: the keyframe's grid and depth stand in (the collision pass ignores them)
                 i = len(grids)
@@ -170,6 +177,8 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
                     depth_maps.append(depth_maps[-1])
                 shutil.copyfile(masks_dir / f"{i - 1}.png", masks_dir / f"{i}.png")
                 times.append(frame_t)
+                if tick_cutoffs is not None:
+                    seen.append((frame_t, tick_cutoffs[k]))
                 runs._update_run(run_id, persist=False, progress=(k + 1) / n_target)
                 continue
             if windowed:
@@ -212,6 +221,8 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             cv2.imwrite(str(masks_dir / f"{i}.png"), cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA))
             grids.append(small)
             times.append(frame_t)
+            if tick_cutoffs is not None:
+                seen.append((frame_t, tick_cutoffs[k]))
             if i == 0:
                 util._log(f"run {run_id}: first frame ready, seek {reader.seek_seconds:.2f}s")
             runs._update_run(run_id, persist=False, progress=(k + 1) / n_target)
@@ -229,6 +240,12 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
         t=np.array(times, np.float64),
         index=np.arange(len(grids), dtype=np.int32),
     )
+    if tick_cutoffs is not None:  # v26.6.0: read by the collision pass, aligned with the de-duplicated frames
+        cutoffs = store_requests.collapse_cutoffs(seen)
+        if len(cutoffs) == len(times):
+            np.savez_compressed(
+                out / "sensor_cutoff.npz", t=np.array(times, np.float64), cutoff=np.array(cutoffs, np.float64)
+            )
     if depth_model is not None:
         depth_fields: dict[str, Any] = {
             "depth": np.stack(depth_maps),

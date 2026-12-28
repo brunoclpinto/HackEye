@@ -73,7 +73,7 @@
           <option value="landscape" selected>Landscape</option><option value="portrait">Portrait</option></select></label>
         <div class="two">
           <label>Resolution <select id="profileSel"></select></label>
-          <label>FPS <input id="fpsInput" type="number" min="0.5" max="30" step="0.5" value="6"></label>
+          <label>FPS <input id="fpsInput" type="number" min="0.5" max="30" step="0.5" placeholder="auto (phone frames / 3)"></label>
         </div>
         <label id="depthLbl" hidden>Depth <select id="depthSel"></select></label>
         <label>Device <select id="deviceSel" title="CPU is much slower; use it when the GPU is busy (e.g. training)"><option value="gpu" selected>GPU</option><option value="cpu">CPU</option></select></label>
@@ -110,18 +110,16 @@
             <option value="on">On</option><option value="off">Off</option></select></label>
         </div>
         <div class="two">
-          <label>Heading <select id="ovHeading" data-key="ego.headingSource" title="Where the heading comes from: auto, the gyro (IMU), the phone's own fused attitude (device) or the image flow">
-            <option value="auto">Auto</option><option value="imu">IMU</option><option value="device">Device</option><option value="flow">Flow</option></select></label>
-          <label>Horizon <select id="ovHorizon" data-key="horizon.source" title="Where the horizon row comes from: the image, gravity (IMU) or both fused">
-            <option value="image">Image</option><option value="gravity">Gravity</option><option value="fused">Fused</option></select></label>
+          <label>Heading <select id="ovHeading" data-key="ego.headingSource" title="Where the heading comes from: auto, the gyro (IMU) or the phone's own fused attitude (device)">
+            <option value="auto">Auto</option><option value="imu">IMU</option><option value="device">Device</option></select></label>
+          <label>Horizon <select id="ovHorizon" data-key="horizon.mobileSource" title="Where the horizon row comes from: the phone's absolute gravity tilt, or the image">
+            <option value="absolute">Absolute</option><option value="image">Image</option></select></label>
         </div>
-        <label>Walking frame <select id="ovWalking" data-key="ego.walkingFrame" title="What the lane, &quot;ahead&quot; and the spoken clock follow: auto, the camera axis, the focus of expansion (foe) or the GPS course (phones only; a GoPro always follows the camera)">
+        <label>Walking frame <select id="ovWalking" data-key="ego.walkingFrame" title="What the lane, &quot;ahead&quot; and the spoken clock follow: auto, the camera axis, the focus of expansion (foe) or the GPS course (phones only)">
           <option value="auto">Auto</option><option value="camera">Camera</option><option value="foe">FOE</option><option value="gps">GPS</option></select></label>
-        <label>Cadence <select id="ovCadence" data-key="ego.cadenceSource" title="Where the step cadence comes from: auto, the IMU or the image">
-          <option value="auto">Auto</option><option value="imu">IMU</option><option value="image">Image</option></select></label>
         <label>Config overrides (this re-run only)
-          <input id="collOverrides" class="mono" spellcheck="false" autocomplete="off" placeholder='{"collision": {"distance.itemLens": "off"}}'
-            title="Dotted keys of collision.json / worldmap.json, e.g. {&quot;collision&quot;: {&quot;distance.itemLens&quot;: &quot;off&quot;}, &quot;worldmap&quot;: {&quot;gapCloseM&quot;: 0}}. Empty = none."></label>
+          <input id="collOverrides" class="mono" spellcheck="false" autocomplete="off" placeholder='{"collision": {"distance.anchorHorizon": "estimated"}}'
+            title="Dotted keys of collision.json / worldmap.json, e.g. {&quot;collision&quot;: {&quot;distance.anchorHorizon&quot;: &quot;estimated&quot;}, &quot;worldmap&quot;: {&quot;gapCloseM&quot;: 0}}. Empty = none."></label>
         <p id="collOvErr" class="hint err" role="alert" hidden></p>
         <button type="button" id="rerunBtn" disabled>Re-run collision</button>
         <p id="rerunInfo" class="hint"></p>

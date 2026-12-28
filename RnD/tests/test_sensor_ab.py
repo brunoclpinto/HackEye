@@ -28,10 +28,10 @@ def _hz(objs: dict[int, dict[int, tuple[float, int, float]]], cls: dict[int, str
 
 def test_case_drop_and_overrides() -> None:
     assert ab.case_drop("LG") == ["lidar", "gps"]
-    assert ab.case_drop("IL") == ["lidar", "imu"]
-    assert ab.case_overrides("GI", {"a.b": 1}) == {"ego.simulate.drop": ["gps", "imu"], "a.b": 1}
-    with pytest.raises(ValueError):
-        ab.case_drop("X")
+    assert ab.case_overrides("GL", {"a.b": 1}) == {"ego.simulate.drop": ["lidar", "gps"], "a.b": 1}
+    for bad in ("X", "I", "LI"):  # v26.6.4: no IMU-loss case any more
+        with pytest.raises(ValueError):
+            ab.case_drop(bad)
 
 
 def test_bin_of() -> None:

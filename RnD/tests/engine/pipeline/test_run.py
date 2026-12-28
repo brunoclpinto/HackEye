@@ -10,19 +10,15 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 
 import collision
-import worldmap
 from lab import collisions
 
-if TYPE_CHECKING:
-    import pytest
-
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
-FIXTURE = "chest0004_review9"
+FIXTURE = "iphone0024_walls"  # v26.6.2: the phone window (was chest0004_review9, a GoPro fixture)
 N_FRAMES = 10  # a ~1.7 s window keeps the call fast
 
 SIGNATURE_PARAMS: list[tuple[str, str]] = [
@@ -39,9 +35,9 @@ SIGNATURE_PARAMS: list[tuple[str, str]] = [
     ("progress", "None"),
     ("sensors", "None"),
     ("lidar", "None"),
+    ("sensor_cutoff_t", "None"),  # v26.6.0
 ]
-DIGEST: dict[str, Any] = {"nFrames": 10, "hazardCounts": [20, 25, 25, 24, 29, 28, 32, 29, 28, 23], "nEvents": 5}
-LEGACY_MODULES = ("collision", "worldmap", "groundfuse", "sensors", "worldtracks", "faceedge")
+LEGACY_MODULES = ("collision", "worldmap", "groundfuse", "worldtracks", "faceedge")
 
 
 def _call_args(worldmap_config: dict[str, Any] | None) -> tuple[Any, ...]:
@@ -51,7 +47,7 @@ def _call_args(worldmap_config: dict[str, Any] | None) -> tuple[Any, ...]:
         grids, times = z["w0_grids"][:N_FRAMES], z["w0_t"][:N_FRAMES]
         motion = {"t": z["w0_mt"], "dx": z["w0_mdx"], "dy": z["w0_mdy"], "resid": z["w0_mresid"]}
         d = meta["depth"]
-        depth = {"t": times, "depth": z["w0_depth"][:N_FRAMES], "units": d["units"], "anchor": d["anchor"]}
+        depth = {"t": times, "depth": z["w0_depth"][:N_FRAMES], "units": d["units"], "anchor": "plane"}
         sensors = {k[len("sensors_") :]: z[k] for k in z.files if k.startswith("sensors_")}
     ov = meta.get("overrides", {})
     config = collisions.apply_overrides(collision.load_config(), ov, "collision")
@@ -62,7 +58,6 @@ def _call_args(worldmap_config: dict[str, Any] | None) -> tuple[Any, ...]:
         s["hfovDeg"],
         s["cameraHeightM"],
         s["stepLengthM"],
-        projection=s.get("projection"),
         distance_source=s.get("distanceSource", "ground"),
         user_height_m=s.get("userHeightM"),
         camera_location=s.get("cameraLocation"),
@@ -72,14 +67,6 @@ def _call_args(worldmap_config: dict[str, Any] | None) -> tuple[Any, ...]:
     )
     sounds = {"kinds": {}, "speechRate": meta.get("speechRate", 1.0)}
     return (grids, times, meta["classNames"], config, settings, motion, depth, sounds, worldmap_config, sensors)
-
-
-def _run(fn: Any, worldmap_config: dict[str, Any] | None) -> tuple[dict[str, Any], dict[str, Any]]:
-    grids, times, names, config, settings, motion, depth, sounds, wcfg, sensors = _call_args(worldmap_config)
-    out: tuple[dict[str, Any], dict[str, Any]] = fn(
-        grids, times, names, config, settings, motion, depth=depth, sounds=sounds, worldmap_config=wcfg, sensors=sensors
-    )
-    return out
 
 
 def _canon(doc: dict[str, Any]) -> Any:
@@ -119,35 +106,3 @@ def test_run_binds_no_legacy_module() -> None:
 
     bound = [n for n in LEGACY_MODULES if n in vars(run)]
     assert bound == []
-
-
-def test_default_worldmap_config_comes_from_the_patched_facade_loader(monkeypatch: pytest.MonkeyPatch) -> None:
-    from engine.pipeline import run
-
-    real: dict[str, Any] = worldmap.load_config()
-    calls: list[int] = []
-
-    def spy(path: Any = None) -> dict[str, Any]:
-        calls.append(1)
-        return real
-
-    monkeypatch.setattr(worldmap, "load_config", spy)
-    doc_none, _ev_none = _run(run.run_collision, None)
-    assert len(calls) >= 1
-    n_calls = len(calls)
-    doc_real, _ev_real = _run(run.run_collision, real)
-    assert len(calls) == n_calls  # an explicit config never reaches the loader
-    assert _canon(doc_none) == _canon(doc_real)
-
-
-def test_short_window_digest() -> None:
-    from engine.pipeline import run
-
-    doc, ev = _run(run.run_collision, worldmap.load_config())
-    frames = doc["frames"]
-    digest = {
-        "nFrames": len(frames),
-        "hazardCounts": [len(f["hazards"]) for f in frames],
-        "nEvents": len(ev["events"]),
-    }
-    assert digest == DIGEST

@@ -45,6 +45,8 @@ def _events(run_id: str, cid: str) -> list[dict[str, Any]]:
         item = {"t": e["t"], "type": e["type"], "text": e.get("text", "")}
         if e["type"] == "beeps":
             item["kind"], item["clock"] = e.get("kind"), e.get("clock")
+        if e.get("unspoken"):  # v26.6.0: the noCut continuation, shown greyed; matching stays on ``text``
+            item["unspoken"] = str(e["unspoken"])
         out.append(item)
     return out
 

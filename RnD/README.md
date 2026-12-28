@@ -27,12 +27,11 @@ Put model checkpoints in `../models/` (see `models/README.md`) before running.
 ## Running the legacy CLI
 
 `cli.py` is the pre-Lab port of the app pipeline (bus detection + safety segmentation). It is kept but not
-maintained; the work happens in the Lab below. The example uses a GoPro clip (the GoPro library was removed
-from `~/media/hackeye/` on 2026-12-05).
+maintained; the work happens in the Lab below. The example uses a phone recording.
 
 ```
 docker compose run --rm rnd \
-  --input /media/GOPR4927.MP4 \
+  --input /media/Chest-left-iphone-0014/Chest-left-iphone-0014.mov \
   --stage1-model /models/detector.pt \
   --seg-model /models/segmentation.pt \
   --verbose --json
@@ -46,7 +45,7 @@ so output is directly comparable to the macOS CLI's dumps.
 ## Input resolution of the legacy CLI — read this before drawing conclusions
 
 **Default is 960px wide at the footage's native aspect ratio** (e.g.
-1920x1080 or 3840x2160 -> 960x544; never upscaled). The GoPro clips in
+1920x1080 or 3840x2160 -> 960x544; never upscaled). The phone recordings in
 `~/media/hackeye/` are 3840x2160 (16:9, landscape); production's detector input is
 512x896 (portrait). Letterboxing native footage into the production shape
 would pad ~68% of the frame black and downscale content ~7.5x. Don't do that unless you're deliberately reproducing app
@@ -109,8 +108,7 @@ speed up as a collision gets closer).
   model loads per job and is released after 5 min idle.
   `docker compose up -d lab` / `docker compose logs -f lab`.
 - **Workflow:**
-  1. Pick a recording and build its proxy (one-time 960p H.264 copy of all
-     chapters back to back).
+  1. Pick a recording and build its proxy (one-time 960p H.264 copy of the video).
   2. Choose a range, model and fps, then click **Analyse**. Segmentation-only
      runs take ~20 ms/frame, so 1 min at 6 fps finishes in seconds.
   3. Play the result. Audio is armed by default and unlocks on your first tap or
@@ -186,7 +184,7 @@ iPhone (and Android) recordings carry telemetry (IMU, GPS, per-frame intrinsics 
 formats are in [`../common/docs/iphone-recording.md`](../common/docs/iphone-recording.md) and
 [`../common/docs/android-recording.md`](../common/docs/android-recording.md). On a phone run the Lab uses the lens
 from K, the gravity horizon and tilted ground geometry (v26.5.7), LiDAR-scaled depth, and an `INTER_AREA` downscale
-of the 4K frames (v26.5.8). Phone-only rules are behind `"mobile"` switches in the config; GoPro runs are unchanged.
+of the 4K frames (v26.5.8). Every run is a phone's (v26.6.4): the former `"mobile"` switches are plain `true` in the config, the flow-only pass (no IMU) is deleted and a recording without a gyroscope / accelerometer is refused (422). GoPro recordings are no longer supported (v26.6.2).
 LiDAR checks: `tools/ground_lidar_check.py` (ground placement), `tools/speech_audit.py` (speech and beeps),
 `tools/lidar_flat.py` / `tools/input_ab.py` (segmentation coverage).
 

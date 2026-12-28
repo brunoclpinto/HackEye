@@ -5,6 +5,8 @@ scale of a relative / metric depth map from the ground under our feet; `scale.py
 level of the anchored depth, the per-item depth and the ground+depth distance of an item. Imports only `engine.core`
 (`types`, `groundgeom`, `distfuse`), numpy and the stdlib.
 
+> **v26.6.4:** every run is a phone's, so the `"mobile"` mode strings of the config are plain `true` (the frozen device config keeps the strings; they read as on) and the non-phone branches are gone; the "mobile rigs only" wording below is the history of when each rule shipped.
+
 Legacy facade (same objects): `collision._DepthAnchor`, `_InitialAnchor`, `_ground_anchor`, `_PlaneFit`, `_plane_fit`,
 `_PlaneAnchor`, `_DepthScale`, `_item_depth_m`, `_ground_depth_distance`.
 
@@ -15,7 +17,7 @@ Legacy facade (same objects): `collision._DepthAnchor`, `_InitialAnchor`, `_grou
 | name | kind | purpose |
 |---|---|---|
 | `DepthAnchor` | class | per-frame scale, log-space EMA (`anchorEmaSeconds`), held `anchorHoldSeconds`; `update(t, dt, raw, cells)`, `value` |
-| `InitialAnchor` | class | one-shot anchor: running median of valid ratios, frozen at `initialAnchorFrames`; `reset()`, `update`, `value` |
+| `InitialAnchor` | class | one-shot anchor: running median of valid ratios, frozen after `initialAnchorS` (1.65 s, v26.6.11); `reset()`, `update`, `value` |
 | `ground_anchor` | function | `(median of flat-ground z-distance / relative depth, cell count)` over walking-region cells |
 | `PlaneFit` | dataclass | `height_units, pitch_deg, inliers, fraction` (field order pinned; tests build it positionally) |
 | `plane_fit` | function | ground plane through the walking-region cells (RANSAC + least squares); None = invalid frame |
@@ -36,7 +38,7 @@ The frozen plane scale (median of the first 6 valid fits, 0.52 on the iPhone wal
 
 `scale = gain * (H / h) * (hRefUnits / h) ** (gamma - 1)`   (`H` = the camera height setting; the start-up median still decides when a value exists)
 
-Equivalent: `scale = gain * hRef^(gamma-1) * H / h^gamma`. The ground-implied LiDAR scale moves with the plane fit height to about the power `gamma` 3.5 (log-log fit on 0-450 s: 3.58; the gain 1.069 = the ground-implied scale over the plane scale at `hRefUnits` 2.46, `H` 1.28; v26.5.5: `H` is now the mobile height prior 1.406 m and the gain is 0.96, see below). `stages.py` calls `set_track` in `setup` only when the rig is mobile, the depth is plane-anchored and there is no LiDAR (`s.lidar is None`), so GoPro and LiDAR-on iPhone runs are unchanged. `path change` + `recalibrateOnPathChange` still reset it. Instance attributes are untouched when tracking is off (`track`, `h_track` are class defaults).
+Equivalent: `scale = gain * hRef^(gamma-1) * H / h^gamma`. The ground-implied LiDAR scale moves with the plane fit height to about the power `gamma` 3.5 (log-log fit on 0-450 s: 3.58; the gain 1.069 = the ground-implied scale over the plane scale at `hRefUnits` 2.46, `H` 1.28; v26.5.5: `H` is now the mobile height prior 1.406 m and the gain is 0.96, see below). `stages.py` calls `set_track` in `setup` only when the rig is mobile, the depth is plane-anchored and there is no LiDAR (`s.lidar is None`), so LiDAR-on iPhone runs are unchanged. `path change` + `recalibrateOnPathChange` still reset it. Instance attributes are untouched when tracking is off (`track`, `h_track` are class defaults).
 
 ### No-LiDAR distance curve (v26.5.16 A1; `nolidar.py`; `depth.mobile.noLidar.curve`)
 
@@ -55,8 +57,8 @@ The LiDAR anchors the mono depth up to 5 m; beyond it the scaled mono reads up t
 
 ## Config keys read
 
-- `distance.*` (`dist_cfg`): `anchorMinCells`, `anchorEmaSeconds`, `anchorHoldSeconds`, `initialAnchorFrames`,
-  `initialAnchorMinFrames`, `planeRansacTol`, `planeRansacTrials`, `planeMinInlierFraction`, `planeMaxNormalDeg`,
+- `distance.*` (`dist_cfg`): `anchorMinCells`, `anchorEmaSeconds`, `anchorHoldSeconds`, `initialAnchorS`,
+  `initialAnchorMinS`, `planeRansacTol`, `planeRansacTrials`, `planeMinInlierFraction`, `planeMaxNormalDeg`,
   `depthLevelMinSamples`, `depthLevelRange`, `depthWitnessMaxBearingDeg`, `depthWitnessMinEgoSpeed`.
 - `ego.*` (`ego_cfg`): `calibrationWindowSeconds`, `calibrationMinSamples`, `calibrationEmaMinSeconds`,
   `calibrationEmaSeconds`, `scaleMaxChangePerSecond`.
@@ -97,7 +99,7 @@ The rules below used to be sections of the Lab contract. Section references (`§
 - **Anchor mode** (`lab.store.constants.DEPTH_ANCHOR` per variant, stored as `anchor` in `depth.npz`; precedence npz > variant > units default — `per-frame` for relative, `none` for metric):
   - `per-frame`: the ground anchor below, re-measured every frame.
   - v26.5.1: `plane_fit(..., lens=None)` takes the grid's calibrated `Lens` (principal point, `fx` / `fy`) when the run has one (iPhone K); without it the old hfov maths, bit for bit.
-  - `plane` (`_PlaneAnchor`; `plane-lidar` = this with a LiDAR read, else none: the `hkm` default since v26.5.21; the former DA2 default): per frame, the walking-region cells (below the anchor horizon + `motionMinRowsBelowHorizon`) are back-projected with the depth z and the pixel ray. Rays follow `distance.depthRayModel`: `"lens"` (default: the resolved projection; fisheye equidistant `f = W / hfov_rad`) or `"pinhole"` (`f = (W/2)/tan(HFOV/2)`, as depth models are trained on pinhole images; measured worse on 4929). The real lens still drives bearings, clock and pan., and a plane `Y/Z = c/Z + a·X/Z + b` is fitted (deterministic RANSAC start, then least squares with 2.5× MAD rejection; valid: ≥ `anchorMinCells` inliers, inlier fraction ≥ 0.6, normal within 35° of down, plane below the camera). Camera height in depth units `h_d = c/√(1+a²+b²)`, pitch `asin(−b/√(1+a²+b²))` (+ = looking down). Scale `s = cameraHeightM / h_d`: running median from 3 valid frames, frozen at 6 (`recalibrateOnPathChange` resets). **No gait level** (`levelModeByAnchor.plane = none`); the gait estimator runs as a check only (`depthGaitCheck`: ≈ 1 when camera height and walking agree).
+  - `plane` (`_PlaneAnchor`; `plane-lidar` = this with a LiDAR read, else none: the `hkm` default since v26.5.21; the former DA2 default): per frame, the walking-region cells (below the anchor horizon + `motionMinRowsBelowHorizon`) are back-projected with the depth z and the pixel ray. Rays are the pinhole's (`distance.depthRayModel` was deleted in v26.6.3 with the fisheye). The real lens still drives bearings, clock and pan., and a plane `Y/Z = c/Z + a·X/Z + b` is fitted (deterministic RANSAC start, then least squares with 2.5× MAD rejection; valid: ≥ `anchorMinCells` inliers, inlier fraction ≥ 0.6, normal within 35° of down, plane below the camera). Camera height in depth units `h_d = c/√(1+a²+b²)`, pitch `asin(−b/√(1+a²+b²))` (+ = looking down). Scale `s = cameraHeightM / h_d`: running median from 3 valid frames, frozen at 6 (`recalibrateOnPathChange` resets). **No gait level** (`levelModeByAnchor.plane = none`); the gait estimator runs as a check only (`depthGaitCheck`: ≈ 1 when camera height and walking agree).
   - `initial` (`_InitialAnchor`, older DA2 runs' stored mode): the same per-frame ground ratio is collected over the first valid frames; usable as the running median from `distance.initialAnchorMinFrames` (3) valid frames, **frozen** at `distance.initialAnchorFrames` (6). Before 3 valid frames depth is unusable (ground fallback). `distance.recalibrateOnPathChange` (default false) restarts the collection after a path change.
   - `none`: metric metres as given (UniDepth, old Metric Large runs): `c × a = 1`.
 - **Depth → metres** = `c × a × z` (single-image relative depth is right *within* a frame up to one scale — ~4 % vs Metric Large on 4929 — but that scale drifts frame to frame, median 7 %, p90 ~20 % per 1.7 s, so it is re-anchored every frame):
@@ -112,7 +114,7 @@ The rules below used to be sections of the Lab contract. Section references (`§
 
 ## LiDAR near truth and the mobile near correction (v26.5.2; `engine/depthscale/lidar.py`)
 
-LiDAR is optional (v26.5.0 rule 2): the Lab hands `run_collision(..., lidar=provider)` a callable `t -> (Dh, Dw) float32 | None` (metres, planar z, resampled onto the depth grid by the spec's alignment rule, NaN = no measurement, None = no LiDAR frame within 70 ms). The engine never reads files. It is used only on a mobile rig (`s.mobile`, host IMU) with anchored depth (`plane` / `initial` / `per-frame`), never on GoPro (0 drift), and `depth.lidar.mode` `off` ignores it. `auto` and `on` are the same today.
+LiDAR is optional (v26.5.0 rule 2): the Lab hands `run_collision(..., lidar=provider)` a callable `t -> (Dh, Dw) float32 | None` (metres, planar z, resampled onto the depth grid by the spec's alignment rule, NaN = no measurement, None = no LiDAR frame within 70 ms). The engine never reads files. It is used only on a mobile rig (`s.mobile`, host IMU) with anchored depth (`plane` / `initial` / `per-frame`), never without a host IMU (0 drift), and `depth.lidar.mode` `off` ignores it. `auto` and `on` are the same today.
 
 - **Scale anchor.** Per keyframe: `scale = median(LiDAR / mono)` over the pixels with LiDAR in `[minM, maxM]` (0.5-5 m), finite positive mono, and a class the world map calls surface or object (static ground and static objects; movers, sky and void are out). Needs `minPixels` (300) such pixels, else the last scale is held for `holdSeconds` (3 s) and then dropped (the plane / gait scale takes over again). Smoothed in log space with `emaSeconds` (0.5 s). With a scale, `ego.depthScale` = scale (`depthLevel` 1, `depthLevelSource` / `depthScaleSource` `"lidar"`); without, the existing source (`plane` / `gait` / ...). Items, ground range correction and the live map all multiply the mono map by it.
 - **Near fusion.** The depth map the items, the ground corrector and the live world map read is the mono map with LiDAR blended in, in raw units (`scale x map` = metres): weight `w = clip((nearM - LiDAR) / blendM, 0, 1)` per pixel (1 up to 4 m, linear to 0 at 5 m, `nearM` 5, `blendM` 1), `used = w * LiDAR + (1 - w) * scale * mono`, mono where there is no LiDAR. No step at the hand-over (`fuse_metres`).

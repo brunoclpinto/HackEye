@@ -55,8 +55,6 @@ class RunState:
     anchor_horizon: Any = None
     depth_rows_frac: Any = None
     source: Any = None
-    projection: Any = None
-    depth_rays: Any = None
     k_lens: Any = None
     lens: Any = None
     depth_t: Any = None
@@ -80,9 +78,6 @@ class RunState:
     recalibrate: Any = None
     anchor_rows: Any = None
     gd_cfg: Any = None
-    item_lens_mode: Any = None
-    lens_all: Any = None
-    item_lens: Any = None
     obj_mode: Any = None
     gd_on: Any = None
     corrector: Any = None
@@ -95,18 +90,12 @@ class RunState:
     flow_hcum: Any = None
     sser: Any = None
     heading_source: Any = None
-    cadence_source: Any = None
-    stationary_source: Any = None
     mt_s: Any = None
-    c_src: Any = None
-    st_src: Any = None
     h_src: Any = None
-    flow_stat: Any = None
     cad_s: Any = None
     stat_s: Any = None
     use_gps: Any = None
     walk_on: Any = None
-    mobile: Any = None
     cell_scale: Any = None
     cell_keys: Any = None
     pan_deg_per_frac: Any = None
@@ -115,6 +104,8 @@ class RunState:
     walk_valid: Any = None
     walk_info: Any = None
     walk_label: Any = None
+    walk_base: Any = None
+    ar_walk: Any = None
     hcum_s: Any = None
     gst: Any = None
     ego: Any = None
@@ -140,10 +131,25 @@ class RunState:
     decision: Any = None  # v26.4.8: engine.decision.DecisionPass (its ``on`` is False under rule / fallback)
     wt_rows: Any = None  # v26.4.8: image track id -> world-track features of the previous frame (decision learned)
     _op: Any = None
-    one_pose: Any = None
     fused: Any = None  # v26.4.4: engine.position.fuse output per frame (poseSource fused) or None
     pose_info: Any = None
     pose_source: Any = None
+    pose_eff: Any = (
+        None  # v26.6.7: "arkit" when the ARKit pose gives the heading / speed of this run, else "legacy" (or "fused")
+    )
+    h_source: Any = None  # v26.6.9: depth.cameraHeight.source ("lidar" default), set in setup
+    arfloor: Any = None  # v26.6.9: egosignals.arfloor.ARFloorHeight (sources that read the ARKit floor), else None
+    ar_track: Any = (
+        None  # v26.6.7: engine.egosignals.arpose.ARPoseTrack (Swift RunState.arPose), None = the gyro / cadence pose
+    )
+    ar_src: Any = None  # the (arpose_t, arpose, arpose_tracking) arrays the track is fed from (the full run)
+    ar_cut: Any = (
+        None  # the sensor cutoff of the current frame (video clock), set per frame by CausalRunner; None = t + lead
+    )
+    ar_off: Any = None  # the heading offset (pipeline heading - ARKit yaw) of the current ARKit segment
+    ar_seg: Any = None
+    ar_last: Any = None  # the last heading given and the legacy heading of that frame: the bridge across a gap
+    ar_last_leg: Any = None
     smap: Any = None
     map_ms: Any = None
     jump_cfg: Any = None
@@ -183,7 +189,6 @@ class RunState:
     hz_cfg: Any = None
     hz_source: Any = None
     hz_off: Any = None
-    no_imu: Any = None  # v26.5.17: a phone without gyro / accelerometer arrays (calibration.noImu.* apply)
     hz_abs: Any = None  # v26.5.7: the absolute gravity horizon is on (mobile rig)
     tilt: Any = None  # v26.5.7: the tilted pinhole ground geometry is on (mobile rig, depth distances)
     tilt_features: Any = (
@@ -201,6 +206,7 @@ class RunState:
     events: Any = None
     prev_t: Any = None
     beep_run: Any = None
+    beep_t0: Any = None
     people_classes: Any = None
     last_hard_pan_t: Any = None
     prev_heading: Any = None
@@ -214,6 +220,7 @@ class RunState:
     episodes: Any = None
     version: Any = None
     hazards_doc: Any = None
+    ref_s: Any = None  # v26.6.11: perception.refFrameS (the interval the per-frame EMAs were tuned for)
     kf_every: Any = None  # v26.4.9: perception.keyframeEvery (1 = every tick is a keyframe)
     kf_xy: Any = None  # v26.4.9: our own dead-reckoned position (x east, y north) for the item propagation
     kf_th: Any = None  # ... and heading (deg)
@@ -238,6 +245,8 @@ class FrameState:
     warm: Any = None
     target: Any = None
     step: Any = None
+    max_step: Any = None
+    a_b: Any = None
     cadence: Any = None
     heading: Any = None
     flow_heading: Any = None

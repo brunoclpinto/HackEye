@@ -41,8 +41,8 @@ class WorldMap:
     ):
         self.cfg = cfg or config.default_config_loader()
         # v26.5.8 (O47): a phone (``groundGeometry`` "tilt") reads the config's ``tilt`` block on top of the shared keys
-        # (faces that hide the ground behind them); the GoPro path is untouched
-        phone = settings.get("groundGeometry") == "tilt" and settings.get("projection") != "fisheye"
+        # (faces that hide the ground behind them)
+        phone = settings.get("groundGeometry") == "tilt"
         if phone and self.cfg.get("tilt"):
             self.cfg = {**self.cfg, **self.cfg["tilt"]}
         self.grids = grids
@@ -60,7 +60,7 @@ class WorldMap:
             distfuse.settings((coll_cfg or {}).get("distance", {})),
             list(class_names),
         )
-        self.pose_tracker = PoseTracker(coll_cfg)
+        self.pose_tracker = PoseTracker(coll_cfg, self.cfg)
         self.pose = np.zeros((n, 3))
         # v26.2.10: the map's own pose = the dead-reckoned one + a correction that the map itself finds (poseAlign)
         # v26.4.4: ``ego.onePoseAlign`` (collision.json, default true) false skips it
@@ -80,14 +80,14 @@ class WorldMap:
             n, np.nan
         )  # share of seen surface cells the map (before this frame) already had right
         present = np.flatnonzero(np.bincount(np.asarray(grids).ravel(), minlength=256))
-        # v26.5.13: surfaces from observed traffic: a phone rig only (``worldmap.traffic.mode``), GoPro runs unchanged
+        # v26.5.13: surfaces from observed traffic: a phone rig only (``worldmap.traffic.mode``)
         self.fusion = Fusion(
             self.cfg,
             self.kind,
             present,
             (0.0, 0.0),
             names=list(class_names),
-            traffic=traffic_enabled(self.cfg.get("traffic"), phone),
+            traffic=traffic_enabled(self.cfg.get("traffic")),
         )
         self.last_traffic: tuple[npt.NDArray[Any], npt.NDArray[Any]] | None = None
         self.last_ds: float | None = None
@@ -150,7 +150,9 @@ class WorldMap:
         base, n0 = score(pose)
         if n0 < min_cells:
             return pose, float("nan")
-        if not self.align_on:
+        ar = self.pose_tracker.ar_used  # v26.6.8: the pose of this frame is ARKit's (no drift to correct)
+        arkit_mode = str(cfg.get("alignWithArkit", "full")) if ar else ""  # "full" = as without ARKit (v26.6.7)
+        if not self.align_on or arkit_mode == "off":
             return pose, base
         x, y, th = pose
         best, best_p, best_n = base, pose, n0
@@ -162,10 +164,14 @@ class WorldMap:
                 best, best_p, best_n = sc, p, n
 
         deg, step = float(cfg.get("alignDeg", 2.0)), float(cfg.get("alignStepDeg", 0.5))
+        if arkit_mode == "small":
+            deg = min(deg, float(cfg.get("alignArkitDeg", 0.5)))
         for d in np.arange(-deg, deg + 1e-9, step):
             if abs(d) > 1e-9:
                 consider((x, y, th + float(d)))
         sh, sstep = float(cfg.get("alignShiftM", 0.3)), float(cfg.get("alignShiftStepM", 0.1))
+        if arkit_mode == "small":
+            sh = min(sh, float(cfg.get("alignArkitShiftM", 0.1)))
         _bx, _by, bth = best_p
         s_, c_ = math.sin(math.radians(bth)), math.cos(math.radians(bth))
         for _kind, (ux, uy) in (("fwd", (s_, c_)), ("right", (c_, -s_))):

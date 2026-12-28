@@ -32,14 +32,13 @@ class HkmCamera:
 
         self.src_w = int(rec["width"])
         config = collision.load_config()
-        stored = recordings.get_settings(rec["id"], config["defaultMount"])
+        stored = recordings.get_settings(rec["id"], config["defaultCamera"]["mount"])
         settings = collision.resolve_settings(
             config,
             stored["mount"],
             stored["hfovDeg"],
             stored["cameraHeightM"],
             stored["stepLengthM"],
-            projection=stored["projection"],
             distance_source=stored["distanceSource"],
             user_height_m=stored["userHeightM"],
             camera_location=stored["cameraLocation"],

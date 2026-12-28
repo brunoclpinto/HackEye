@@ -1,6 +1,6 @@
 // Pure helpers of the collision-run rows: tags, what-differs summary, option text. `first` is the run's first collision run (S.colls[0]).
 export const lsKey = (runId) => `lab.collision.${runId}`;
-const SHORT_KEYS = { objectDistance: "objDist", useHorizon: "horizon", distanceSource: "dist", projection: "lens", cameraSide: "side",
+const SHORT_KEYS = { objectDistance: "objDist", useHorizon: "horizon", distanceSource: "dist", cameraSide: "side",
   cameraLocation: "loc", userHeightM: "height", hfovDeg: "hfov", cameraHeightM: "camH", stepLengthM: "step", mount: "mount", orientation: "orient" };
 export const shortVal = (v) => (v === true ? "on" : v === false ? "off" : v === null || v === undefined ? "auto" : typeof v === "object" ? JSON.stringify(v) : String(v));
 
@@ -12,7 +12,7 @@ export function flatKeys(node, prefix = "", out = {}) {
 
 /** v26.2.11: the overrides the row shows as tags (dotted key -> tag name). */
 const TAGGED = { "source.mode": "source", "speech.predictive.enabled": "predictive", "ego.headingSource": "heading",
-  "horizon.source": "horizon", "ego.cadenceSource": "cadence", "ego.walkingFrame": "walking" };
+  "horizon.mobileSource": "horizon", "ego.walkingFrame": "walking" };
 
 /** The row's tags: the tagged overrides ("source map"), and the effective object distance when it differs ("ground-contact -> depth (horizon off)"). */
 export function collTags(d) {
@@ -24,7 +24,7 @@ export function collTags(d) {
   return tags;
 }
 
-/** What differs from the run's first collision run, short: "objDist ground+depth · horizon off · itemLens off"; "first" for c1. */
+/** What differs from the run's first collision run, short: "objDist ground+depth · horizon off · anchorHorizon estimated"; "first" for c1. */
 export function collSummary(d, first) {
   if (!first || first.id === d.id) return "first";
   const parts = [];

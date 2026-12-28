@@ -45,7 +45,7 @@ class _Names(dict):  # type: ignore[type-arg]
 
 NAME = _Names({"current": "DA2 (current)", "da2-refit": "DA2 refit", "hkm-depth": "hkm-depth", "hkm-depth-plane": "hkm-plane"})
 DECIDE = ["current", "hkm-depth", "hkm-depth-plane"]  # the rows the review winner is decided among
-CASES = ["N", "L", "G", "I", "LG", "LI", "GI", "LGI"]
+CASES = ["N", "L", "G", "LG"]  # v26.6.4: the IMU-loss cases are gone (a run needs the IMU)
 PHRASE = re.compile(r"([a-z][a-z\- ]*?) at (\d+(?::\d+)?)(?: in (\d+))?")
 STEPS = re.compile(r"(\d+)(?:→\d+)? steps")
 TONE = re.compile(r"(crosswalk (?:in|out))")

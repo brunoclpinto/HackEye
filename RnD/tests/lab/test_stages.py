@@ -18,9 +18,10 @@ import numpy as np
 import pytest
 
 from lab import analysis, collisions, recordings
+from tests.phone_lens import PHONE_HFOV_DEG
 
 RUN = "0123456789ab"
-REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1"}
+REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}}
 
 
 # ---- identity through analysis --------------------------------------------------------------------------------------------------
@@ -278,7 +279,7 @@ def test_collision_pass_calls_the_patched_engine_entry_points(lab: Path, monkeyp
     assert calls[:2] == ["collision.load_config", "worldmap.load_config"] and calls.count("worldmap.load_config") == 1
     assert calls.count("resolve_settings") == 1 and calls.index("resolve_settings") > 1
     assert doc is not None and doc["id"] == "c1" and doc["status"] == "done" and doc["progress"] == 1.0 and doc["label"] == ""
-    assert doc["counts"] == {"speech": 0, "beeps": 0} and doc["overrides"] == {} and doc["collisionVersion"] == "v26.2.14"
+    assert doc["counts"] == {"speech": 0, "beeps": 0} and doc["overrides"] == {} and doc["collisionVersion"] == "v26.6.11"
     assert analysis.get_run(RUN)["collisions"] == ["c1"]
     assert sorted(p.name for p in (lab / "collisions" / "c1").iterdir()) == ["collision.json", "events.json", "hazards.json"]
 

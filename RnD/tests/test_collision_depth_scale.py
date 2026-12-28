@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import collision as col
+from tests.phone_imu import no_cadence_sensors
 from tests.test_collision import CONFIG, F, FPS, H, HC, HV, ID, NAMES, W, base_grid, hz, motion, place
 from tests.test_collision_depth import DH, DW, strip, with_source
 
@@ -52,8 +53,10 @@ FAST["distance"]["anchorEmaSeconds"] = 0.01
 
 
 def go(frames, depth, source="depth", mot=True, seconds=12.0, config=FAST):
-    return col.run_collision(np.stack(frames), np.arange(len(frames)) / FPS, NAMES, config, with_source(source),
-                             motion(seconds) if mot else None, depth)
+    grids, times, st = np.stack(frames), np.arange(len(frames)) / FPS, with_source(source)
+    # v26.6.4: "no motion" = a phone with no step rhythm (no gait information), not a run without sensors
+    sens = None if mot else no_cadence_sensors(grids, times, st)
+    return col.run_collision(grids, times, NAMES, config, st, motion(seconds) if mot else None, depth, sensors=sens)
 
 
 def test_jumping_scale_is_anchored_per_frame_and_depth_stays_metric():

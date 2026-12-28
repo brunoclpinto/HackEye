@@ -141,33 +141,10 @@ class Mode:
     name: str
     collision: dict[str, Any] = field(default_factory=dict)  # dotted-key overrides of collision.json
     object_distance: str | None = None  # None: the fixture's own setting / the config default
-    sensors: bool = True  # pass the fixture's sensors when it has them
     needs_depth: bool = False
-    needs_sensors: bool = False
-    v2629: bool = False  # worldtracks fixtures: person split off + v26.2.9 map settings
     worldmap: str = ""  # "full" (conf too, strided), "lite" (class grid, 3 frames), "" none
     full: bool = False  # full hazards / world tracks record; else the decision fields only
-    only: tuple[str, ...] = ()  # restrict to these fixtures (empty: all)
 
-
-# v26.2.9 map behaviour (tests/conftest.py _V2629_MAP) used by the worldtracks fixtures (tests/worldtracks_fixtures.py)
-V2629_MAP: dict[str, Any] = {
-    "decay": "time",
-    "conflictFactor": 1.0,
-    "voteCap": 0.0,
-    "poseAlign": False,
-    "gapCloseM": 0.5,
-    "faceThicknessM": 0.3,
-}
-WT_NAMES = (
-    "4929_review1",
-    "4929_review2",
-    "4929_review3",
-    "4929_review4",
-    "chest0002_crosswalk",
-    "chest0004_review7",
-    "chest0004_review8",
-)
 
 MODES: dict[str, Mode] = {
     m.name: m
@@ -178,33 +155,28 @@ MODES: dict[str, Mode] = {
         Mode("ground", object_distance="ground-contact"),
         Mode("ground+depth", object_distance="ground+depth", needs_depth=True, worldmap="lite"),
         Mode("nopred", collision={"speech.predictive.enabled": False}),
-        Mode("onepose_on", collision={"ego.onePose": "on"}, worldmap="lite"),
-        Mode("onepose_off", collision={"ego.onePose": "off"}),
-        Mode("nosensors", sensors=False, needs_sensors=True),
-        Mode(
-            "wt_depth",
-            object_distance="depth",
-            needs_depth=True,
-            v2629=True,
-            sensors=False,
-            only=WT_NAMES,
-            worldmap="lite",
-        ),
-        Mode(
-            "wt_ground+depth",
-            object_distance="ground+depth",
-            needs_depth=True,
-            v2629=True,
-            sensors=False,
-            only=WT_NAMES,
-        ),
     )
 }
 
-QUICK_WINDOWS = (("chest0002_crosswalk", "w2"), ("chest0004_review9", "w0"), ("4929_review4", "w0"))
+# v26.6.1: the iPhone rule windows (tests/iphone_rules.WINDOWS) are corpus cases too: the phone's causal setup, K lens,
+# LiDAR, depth profile and sensor cutoffs (``run_case`` / ``run_lab_api``; ``meta["sensorsExtras"]`` marks a phone
+# fixture). Default mode only, except the quick window (v26.6.2: the GoPro cases and ``wt_*`` modes are gone).
+PHONE_NAMES = (
+    "iphone0026_crosswalk",
+    "iphone0024_walls",
+    "iphone0024_movers",
+    "iphone0026_movers",
+    "iphone0014_movers",
+)
+QUICK_WINDOWS = (("iphone0024_walls", "w0"),)
 QUICK_MODES = ("default", "image", "ground+depth")
-API_FIXTURE = ("chest0004_review9", "w0")
-API_KEY = "labapi"
+#: Lab API sessions: key -> (fixture, window); the corpus file is ``<key>.json.xz``.
+#: ``labapi-iphone`` runs the session on a phone window (v26.6.2: the GoPro ``labapi`` is gone).
+API_FIXTURES: dict[str, tuple[str, str]] = {
+    "labapi-iphone": ("iphone0024_walls", "w0"),
+}
+API_FIXTURE = API_FIXTURES["labapi-iphone"]
+API_KEY = "labapi-iphone"
 
 
 @dataclass(frozen=True)
@@ -236,30 +208,27 @@ def plan() -> tuple[list[Spec], list[dict[str, str]]]:
     skipped: list[dict[str, str]] = []
     for name in fixture_names():
         meta = _meta(name)
-        # v26.5.7: a phone fixture needs its K lens and LiDAR (tests/replay.py): not a corpus case
-        if meta.get("sensorsExtras"):
+        # v26.5.7: a phone fixture needs its K lens and LiDAR (tests/replay.py);
+        # v26.6.1: only the iPhone rule windows are corpus cases (v26.6.4: every corpus case is a phone window)
+        if not meta.get("sensorsExtras") or name not in PHONE_NAMES:
             continue
         with np.load(FIXTURES / f"{name}.npz") as z:
             files = set(z.files)
-        has_sensors = any(k.startswith("sensors_") for k in files)
         for w in meta["windows"]:
             key = str(w["key"])
             has_depth = f"{key}_depth" in files and "depth" in meta
             long_window = float(w["end"]) - float(w["start"]) > LONG_WINDOW_S
             for m in MODES.values():
                 reason = ""
-                if m.only and name not in m.only:
-                    reason = "mode is for the worldtracks fixtures only"
+                if m.name != "default" and (name, key) not in QUICK_WINDOWS:
+                    reason = "phone window: default mode only"
+                elif m.name not in QUICK_MODES:
+                    reason = "phone window: quick modes only"
                 elif m.needs_depth and not has_depth:
                     reason = "fixture window has no depth maps"
-                elif m.needs_sensors and not has_sensors:
-                    reason = "fixture has no device sensors"
                 elif long_window and m.name != "default":
                     reason = f"window longer than {LONG_WINDOW_S:g} s: default mode only (run time)"
-                if reason:
-                    if m.name != "default" and not (m.only and name not in m.only):
-                        skipped.append({"case": Spec(name, key, m.name).key, "reason": reason})
-                else:
+                if not reason:
                     cases.append(Spec(name, key, m.name))
     return cases, skipped
 
@@ -579,6 +548,9 @@ def compare_snapshots(case: str, old: dict[str, Any], new: dict[str, Any]) -> Ca
 # --- running the pipeline --------------------------------------------------------------------------------------------
 
 
+_PIN: dict[str, bool] = {"whole": True}
+
+
 def setup_worker() -> None:
     """Deterministic, CPU-only, offline process: called in every worker (and in-process for ``jobs=0``)."""
     os.environ.update(
@@ -601,6 +573,20 @@ def setup_worker() -> None:
         cv2.setNumThreads(1)
     except ImportError:
         pass
+    # v26.6.0: the corpus is the whole-run setup (ego.setup "whole"); the shipped config is "causal".
+    # v26.6.1: the phone windows run the shipped default (``_PIN["whole"]`` is False for them, set per case).
+    col: Any = importlib.import_module("collision")
+    if not getattr(col.load_config, "_whole_pinned", False):
+        real = col.load_config
+
+        def whole_config(*a: Any, **k: Any) -> Any:
+            cfg = real(*a, **k)
+            if _PIN["whole"]:
+                cfg["ego"]["setup"] = "whole"
+            return cfg
+
+        whole_config._whole_pinned = True  # type: ignore[attr-defined]
+        col.load_config = whole_config
 
 
 def _seed() -> None:
@@ -647,6 +633,7 @@ def run_case(spec: Spec) -> dict[str, Any]:
     wmod: Any = importlib.import_module("worldmap")
     mode = MODES[spec.mode]
     meta = _meta(spec.fixture)
+    _PIN["whole"] = False  # v26.6.1: a phone window runs the shipped causal setup
     t0 = time.perf_counter()
     with np.load(FIXTURES / f"{spec.fixture}.npz") as z:
         w = spec.window
@@ -654,19 +641,27 @@ def run_case(spec: Spec) -> dict[str, Any]:
         motion = {"t": z[f"{w}_mt"], "dx": z[f"{w}_mdx"], "dy": z[f"{w}_mdy"]}
         if f"{w}_mresid" in z.files:
             motion["resid"] = z[f"{w}_mresid"]
+        if f"{w}_mfoe" in z.files:  # a phone fixture: the focus of expansion (the walking frame)
+            motion["foe"] = z[f"{w}_mfoe"]
         depth = None
         if f"{w}_depth" in z.files and "depth" in meta:
             d = meta["depth"]
             depth = {"t": times, "depth": z[f"{w}_depth"], "units": d["units"], "anchor": d["anchor"]}
-        sensors = _sensors(z) if mode.sensors and not mode.v2629 else None
+        sensors = _sensors(z)
+        cutoff = z[f"{w}_cutoff"] if f"{w}_cutoff" in z.files else None
+        # the phone's extras (K lens) and the window's LiDAR, as tests/replay.py hands them to the engine
+        replay: Any = importlib.import_module("tests.replay")
+        if sensors is not None:
+            sensors = {**sensors, **meta["sensorsExtras"]}
+        lidar_provider = replay.fixture_lidar(z, w)
     config: dict[str, Any] = copy.deepcopy(col.load_config())
+    if meta.get("depthProfile"):  # the run's depth profile (base < profile < overrides), as the Lab does
+        collisions_mod: Any = importlib.import_module("lab.collisions")
+        config, _ = collisions_mod.apply_depth_profile(config, meta["depthProfile"], meta.get("overrides", {}))
     wcfg: dict[str, Any] = copy.deepcopy(wmod.load_config())
-    if mode.v2629:
-        config["personSplit"]["enabled"] = False
-        wcfg.update(V2629_MAP)
-    for key, value in meta.get("overrides", {}).get("collision", {}).items() if not mode.v2629 else []:
+    for key, value in meta.get("overrides", {}).get("collision", {}).items():
         _dotted_set(config, key, value)
-    for key, value in meta.get("overrides", {}).get("worldmap", {}).items() if not mode.v2629 else []:
+    for key, value in meta.get("overrides", {}).get("worldmap", {}).items():
         _dotted_set(wcfg, key, value)
     for key, value in mode.collision.items():
         _dotted_set(config, key, value)
@@ -678,7 +673,6 @@ def run_case(spec: Spec) -> dict[str, Any]:
         s["hfovDeg"],
         s["cameraHeightM"],
         s["stepLengthM"],
-        projection=s.get("projection"),
         distance_source=s.get("distanceSource", "ground"),
         user_height_m=s.get("userHeightM"),
         camera_location=s.get("cameraLocation"),
@@ -687,7 +681,25 @@ def run_case(spec: Spec) -> dict[str, Any]:
         use_horizon=s.get("useHorizon"),
     )
     sounds = {"kinds": {}, "speechRate": meta.get("speechRate", 1.0)}
-    extra = {"sensors": sensors} if sensors is not None else {}
+    extra: dict[str, Any] = {"sensors": sensors} if sensors is not None else {}
+    if sensors is not None:
+        collisions_mod = importlib.import_module("lab.collisions")
+        k_lens = collisions_mod.source_lens(
+            sensors,
+            settings.hfov_deg,
+            grids.shape[2],
+            grids.shape[1],
+            header_hfov=meta.get("headerHfovDeg"),
+        )
+        if k_lens is not None:
+            import dataclasses
+
+            settings = dataclasses.replace(settings, lens=k_lens)
+        lidar_mode = str(((config.get("depth") or {}).get("lidar") or {}).get("mode", "auto"))
+        if lidar_provider is not None and lidar_mode != "off":
+            extra["lidar"] = lidar_provider
+        if cutoff is not None:
+            extra["sensor_cutoff_t"] = cutoff
     with contextlib.redirect_stderr(io.StringIO()):
         doc, ev = col.run_collision(
             grids,
@@ -768,6 +780,7 @@ def run_lab_api(fixture: str = API_FIXTURE[0], window: str = API_FIXTURE[1]) -> 
     setup_worker()
     _seed()
     meta = _meta(fixture)
+    _PIN["whole"] = False  # v26.6.1: a phone window runs the shipped causal setup
     rec_id, run_id = "rec1", "0123456789ab"
     testclient: Any = importlib.import_module("fastapi.testclient")
     recordings: Any = importlib.import_module("lab.recordings")
@@ -785,10 +798,15 @@ def run_lab_api(fixture: str = API_FIXTURE[0], window: str = API_FIXTURE[1]) -> 
         "chapters": [],
         "proxy": {"status": "none", "progress": 0.0, "error": None},
     }
+    rec["headerDefaults"] = {
+        "hfovDeg": meta.get("headerHfovDeg")
+    }  # the header hfov of the phone's first frame (``lab.collisions.source_lens``)
     snap: dict[str, Any] = {}
     with tempfile.TemporaryDirectory(prefix="equivalence-lab-") as tmp_s, np.load(FIXTURES / f"{fixture}.npz") as z:
         tmp = Path(tmp_s)
         sens = _sensors(z)
+        if sens is not None:
+            sens = {**sens, **meta["sensorsExtras"]}
         counter = iter(range(1, 10_000))
         pairs: list[tuple[Any, str, Any]] = [
             (recordings, "LAB_DIR", tmp),
@@ -835,7 +853,11 @@ def run_lab_api(fixture: str = API_FIXTURE[0], window: str = API_FIXTURE[1]) -> 
             mot = {"t": z[f"{window}_mt"], "dx": z[f"{window}_mdx"], "dy": z[f"{window}_mdy"]}
             if f"{window}_mresid" in z.files:
                 mot["resid"] = z[f"{window}_mresid"]
+            if f"{window}_mfoe" in z.files:  # the focus of expansion (the walking frame), a phone fixture's
+                mot["foe"] = z[f"{window}_mfoe"]
             np.savez(d / "motion.npz", **mot)
+            if f"{window}_cutoff" in z.files:  # v26.6.1: the phone's per-frame sensor cutoffs (causal setup)
+                np.savez(d / "sensor_cutoff.npz", t=z[f"{window}_t"], cutoff=z[f"{window}_cutoff"])
             c = testclient.TestClient(server.app)
 
             def get(name: str, url: str, **kw: Any) -> Any:
@@ -1002,7 +1024,7 @@ def _pool(jobs: int) -> ProcessPoolExecutor | None:
 
 
 def _run_all(
-    specs: Sequence[Spec], with_api: bool, jobs: int, log: Callable[[str], None]
+    specs: Sequence[Spec], api_keys: Sequence[str], jobs: int, log: Callable[[str], None]
 ) -> Iterator[tuple[str, dict[str, Any]]]:
     """Yield (key, result) as cases finish. Longest windows are submitted first."""
     sizes = {n: _meta(n) for n in {s.fixture for s in specs}}
@@ -1016,13 +1038,13 @@ def _run_all(
     if pool is None:
         for s in order:
             yield s.key, run_case(s)
-        if with_api:
-            yield API_KEY, {"snapshot": run_lab_api()}
+        for k in api_keys:
+            yield k, {"snapshot": run_lab_api(*API_FIXTURES[k])}
         return
     with pool:
         futs = {}
-        if with_api:
-            futs[pool.submit(run_lab_api)] = API_KEY
+        for k in api_keys:
+            futs[pool.submit(run_lab_api, *API_FIXTURES[k])] = k
         for s in order:
             futs[pool.submit(run_case, s)] = s.key
         from concurrent.futures import as_completed
@@ -1030,7 +1052,7 @@ def _run_all(
         for fut in as_completed(futs):
             key = futs[fut]
             r = fut.result()
-            yield key, ({"snapshot": r} if key == API_KEY else r)
+            yield key, ({"snapshot": r} if key in API_FIXTURES else r)
 
 
 def capture(out: Path, jobs: int, only: str | None = None, log: Callable[[str], None] = print) -> int:
@@ -1052,14 +1074,14 @@ def capture(out: Path, jobs: int, only: str | None = None, log: Callable[[str], 
     total = 0
     t0 = time.time()
     n = 0
-    for n, (key, res) in enumerate(_run_all(cases, True, jobs, log), 1):
-        if key == API_KEY:
-            size = write_xz(out / "labapi.json.xz", res["snapshot"])
-            manifest["cases"][API_KEY] = {
+    for n, (key, res) in enumerate(_run_all(cases, list(API_FIXTURES), jobs, log), 1):
+        if key in API_FIXTURES:
+            size = write_xz(out / f"{key}.json.xz", res["snapshot"])
+            manifest["cases"][key] = {
                 "kind": "api",
                 "bytes": size,
-                "fixture": API_FIXTURE[0],
-                "window": API_FIXTURE[1],
+                "fixture": API_FIXTURES[key][0],
+                "window": API_FIXTURES[key][1],
             }
         else:
             size = save_case(out, key, res)
@@ -1071,10 +1093,13 @@ def capture(out: Path, jobs: int, only: str | None = None, log: Callable[[str], 
                 "seconds": round(res["seconds"], 1),
             }
         total += size
-        log(f"[{n}/{len(cases) + 1}] {key}  {size / 1024:.0f} KB  ({time.time() - t0:.0f}s)")
+        log(f"[{n}/{len(cases) + len(API_FIXTURES)}] {key}  {size / 1024:.0f} KB  ({time.time() - t0:.0f}s)")
     manifest["totalBytes"] = total
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
-    log(f"captured {len(cases)} pipeline cases + the Lab API snapshot, skipped {len(skipped)}; {total / 1e6:.1f} MB")
+    log(
+        f"captured {len(cases)} pipeline cases + {len(API_FIXTURES)} Lab API snapshots, "
+        f"skipped {len(skipped)}; {total / 1e6:.1f} MB"
+    )
     return 0
 
 
@@ -1154,7 +1179,7 @@ def compare(
     only: str | None = None,
     log: Callable[[str], None] = print,
 ) -> Report:
-    """Rerun the corpus' cases on the current checkout and compare (``quick``: 3 windows x 3 modes + Lab API)."""
+    """Rerun the corpus' cases on the current checkout and compare (``quick``: 4 windows x 3 modes + API)."""
     manifest: dict[str, Any] = json.loads((corpus / "manifest.json").read_text())
     cases, _ = plan()
     cases = [c for c in cases if c.key in manifest["cases"]]
@@ -1162,19 +1187,19 @@ def compare(
         cases = quick_plan(cases)
     if only:
         cases = [c for c in cases if only in c.key]
-    with_api = API_KEY in manifest["cases"] and (not only or only in API_KEY)
+    api_keys = [k for k in API_FIXTURES if k in manifest["cases"] and (not only or only in k)]
     report = Report(quick=quick)
     t0 = time.time()
     done = {c.key for c in cases}
-    for key in sorted(k for k in manifest["cases"] if k != API_KEY and k not in {c.key for c in plan()[0]}):
+    for key in sorted(k for k in manifest["cases"] if k not in API_FIXTURES and k not in {c.key for c in plan()[0]}):
         if not only or only in key:
             r = CaseResult(key, "missing", note="in the corpus but no longer planned (fixture / mode removed)")
             r.n_violations = 1
             report.results.append(r)
-    for key, res in _run_all(cases, with_api, jobs, log):
+    for key, res in _run_all(cases, api_keys, jobs, log):
         ts = time.time()
-        if key == API_KEY:
-            old = read_xz(corpus / "labapi.json.xz")
+        if key in API_FIXTURES:
+            old = read_xz(corpus / f"{key}.json.xz")
             r = compare_snapshots(key, old, res["snapshot"])
         else:
             old_rec = load_case(corpus, key)
@@ -1208,7 +1233,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cap.add_argument("--only", default=None, help="only cases whose key contains this text (debugging)")
     cmp_ = sub.add_parser("compare", help="compare the current checkout against the corpus")
     cmp_.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
-    cmp_.add_argument("--quick", action="store_true", help="3 windows x 3 modes + the Lab API session")
+    cmp_.add_argument("--quick", action="store_true", help="4 windows x 3 modes + the Lab API sessions")
     cmp_.add_argument("--report", type=Path, default=None, help="drift report path (writes <path>.json and <path>.txt)")
     cmp_.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 2))
     cmp_.add_argument("--only", default=None, help="only cases whose key contains this text")

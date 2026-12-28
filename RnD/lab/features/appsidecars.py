@@ -163,6 +163,8 @@ def _app_event(e: dict[str, Any]) -> dict[str, Any]:
             item[k] = e[k]
     if e["type"] == "beeps":
         item["kind"], item["clock"] = e.get("kind"), e.get("clock")
+    if e.get("unspoken"):  # v26.6.0 (the app's export may carry it): shown greyed, never matched
+        item["unspoken"] = str(e["unspoken"])
     if e.get("skipped"):
         item["skipped"] = True
     return item

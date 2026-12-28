@@ -1,6 +1,6 @@
 """World-map spike metrics (v26.2 step 1): cost, wall straightness, re-observation spread, drift proxy, extrusion.
 
-    python tools/worldmap_metrics.py <runId> [--wall-t0 10 --wall-t1 16] [--lateral-model collision|lens|geometry] [--json out.json]
+    python tools/worldmap_metrics.py <runId> [--wall-t0 10 --wall-t1 16] [--json out.json]
                                               [--rays 0,1,3,10,...]
 
 ``--rays`` (v26.2.7): the ray scan of the stored snapshots at those times: building cells, *gap* rays (a ray from the user whose first face
@@ -129,7 +129,6 @@ def main() -> None:
     ap.add_argument("run_id")
     ap.add_argument("--wall-t0", type=float, default=10.0)
     ap.add_argument("--wall-t1", type=float, default=16.0)
-    ap.add_argument("--lateral-model", default=None)
     ap.add_argument("--rays", default=None, help="comma-separated times (s): the ray scan of the stored snapshots there")
     ap.add_argument("--set", action="append", default=[], help="config override key=value (json value)")
     ap.add_argument("--json", default=None)
@@ -145,8 +144,6 @@ def main() -> None:
         with np.load(rd / "depth.npz") as z:
             depth = {"t": z["t"], "depth": z["depth"]}
     cfg = worldmap.load_config()
-    if a.lateral_model:
-        cfg["lateralModel"] = a.lateral_model
     for kv in a.set:
         k, v = kv.split("=", 1)
         cfg[k] = json.loads(v)
@@ -173,7 +170,7 @@ def main() -> None:
 
     out = worldmap.build(grids, times, names, hazards, collision.load_config(), cfg, depth, hook=hook)
     ms, pose = out["ms"], out["pose"]
-    res: dict = {"run": a.run_id, "lateralModel": cfg["lateralModel"], "frames": int(len(ms)),
+    res: dict = {"run": a.run_id, "frames": int(len(ms)),
                  "costMs": {"mean": round(float(ms.mean()), 2), "p95": round(float(np.percentile(ms, 95)), 2), "max": round(float(ms.max()), 2)}}
     i1 = int(np.argmin(np.abs(times - a.wall_t1)))
     pts = ego_points(out["classes"][i1], wall_ids, cell, oc, orow, (0.0, 8.0), (1.0, 8.0))

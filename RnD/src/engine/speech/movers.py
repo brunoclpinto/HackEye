@@ -198,7 +198,7 @@ class MoversMixin:
 
         * "person cutting in front" (final, once per track per ``cooldownS``): a person within ``maxSteps`` steps whose own lateral motion
           (>= ``minLatMps``, towards our line) takes it into the lane within ``withinS`` s, and who was outside the lane (or at its edge) a moment ago
-          (``recentOutS``), for ``confirmFrames`` frames;
+          (``recentOutS``), for ``confirmS`` seconds;
         * "person moving away at 12 in 4" (danger): a person in the lane within ``maxSteps`` steps who walks the same way (own speed away from us
           >= ``minAwayMps``, lateral speed <= ``maxLatMps``) and whose gap is steady or growing (closing <= ``maxCloseMps``) for ``stableS`` s: once
           per spell in the lane."""
@@ -219,6 +219,7 @@ class MoversMixin:
                     "out_t": -math.inf,
                     "out_since": None,
                     "cut_run": 0,
+                    "cut_t0": None,
                     "cut_fired": -math.inf,
                     "ahead_t0": None,
                     "ahead_done": False,
@@ -235,7 +236,7 @@ class MoversMixin:
                 st["out_since"] = None
             vf, vr, _ = it.own if (it.own_ok and it.own) else (None, None, None)
             if vf is None or self.stationary:
-                st["cut_run"], st["ahead_t0"] = 0, None
+                st["cut_run"], st["cut_t0"], st["ahead_t0"] = 0, None, None
                 continue
             rng = max(math.hypot(it.distance_m, lat), 1e-6)
             into = (
@@ -248,6 +249,9 @@ class MoversMixin:
                 and not self._cut_warned(t, tid, tracks or {})
             )
             st["cut_run"] = st["cut_run"] + 1 if into else 0
+            st["cut_t0"] = (
+                (t if st["cut_t0"] is None else st["cut_t0"]) if into else None
+            )  # v26.6.11: seconds, not frames
             away = (it.distance_m * vf + lat * vr) / rng
             ahead = (
                 abs(lat) <= lane
@@ -264,7 +268,8 @@ class MoversMixin:
             if fire is not None:
                 continue
             if (
-                st["cut_run"] >= int(cut.get("confirmFrames", 2))
+                st["cut_t0"] is not None
+                and t - st["cut_t0"] >= float(cut.get("confirmS", 0.3)) - 1e-9
                 and t - st["cut_fired"] >= float(cut.get("cooldownS", 10.0)) - 1e-9
             ):
                 fire = ("cut", it, st)
@@ -285,7 +290,7 @@ class MoversMixin:
             return None
         kind, it, st = fire
         if kind == "cut":
-            st["cut_fired"], st["cut_run"] = t, 0
+            st["cut_fired"], st["cut_run"], st["cut_t0"] = t, 0, None
             st["ahead_done"] = False  # (what follows the cut-in: the person settles in front)
             return self._event(
                 t,

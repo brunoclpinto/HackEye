@@ -1,10 +1,6 @@
 """Tests for engine.pipeline.pipeline (v26.3.0 p4-06): ``Pipeline``, its stats, the facade-only ``collision.py``.
 
-The fixture window and call arguments are those of ``test_run.py`` (first ``N_FRAMES`` frames of
-``chest0004_review9``). ``WORLD_TRACK_FRAMES`` was printed by the legacy ``collision.run_collision``
-(``len(collision.LAST_WORLD_TRACKS_MS)`` after the call, which is ``len(wtracks.ms)``). The engine modules are
-imported inside each test (they do not exist yet).
-"""
+(v26.6.2: the tests on GoPro fixtures were removed.)"""
 
 from __future__ import annotations
 
@@ -17,12 +13,11 @@ from typing import Any
 import numpy as np
 
 import collision
-import worldmap
 from lab import collisions
 
 SRC = Path(__file__).resolve().parents[3] / "src"
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
-FIXTURE = "chest0004_review9"
+FIXTURE = "iphone0024_walls"  # v26.6.2: the phone window (was chest0004_review9, a GoPro fixture)
 N_FRAMES = 10  # a ~1.7 s window keeps the call fast
 WORLD_TRACK_FRAMES = 10
 
@@ -34,7 +29,12 @@ def _call(worldmap_config: dict[str, Any] | None) -> tuple[tuple[Any, ...], dict
         grids, times = z["w0_grids"][:N_FRAMES], z["w0_t"][:N_FRAMES]
         motion = {"t": z["w0_mt"], "dx": z["w0_mdx"], "dy": z["w0_mdy"], "resid": z["w0_mresid"]}
         d = meta["depth"]
-        depth = {"t": times, "depth": z["w0_depth"][:N_FRAMES], "units": d["units"], "anchor": d["anchor"]}
+        depth = {
+            "t": times,
+            "depth": z["w0_depth"][:N_FRAMES],
+            "units": d["units"],
+            "anchor": "plane",
+        }  # v26.6.2: the phone fixture's plane-lidar needs a LiDAR; these tests run the plane anchor
         sensors = {k[len("sensors_") :]: z[k] for k in z.files if k.startswith("sensors_")}
     ov = meta.get("overrides", {})
     config = collisions.apply_overrides(collision.load_config(), ov, "collision")
@@ -45,7 +45,6 @@ def _call(worldmap_config: dict[str, Any] | None) -> tuple[tuple[Any, ...], dict
         s["hfovDeg"],
         s["cameraHeightM"],
         s["stepLengthM"],
-        projection=s.get("projection"),
         distance_source=s.get("distanceSource", "ground"),
         user_height_m=s.get("userHeightM"),
         camera_location=s.get("cameraLocation"),
@@ -72,39 +71,6 @@ def _canon(doc: dict[str, Any]) -> Any:
         return o
 
     return strip(equivalence.canon(doc))
-
-
-def test_pipeline_run_equals_run_collision() -> None:
-    from engine.pipeline.pipeline import Pipeline
-
-    wcfg = worldmap.load_config()
-    args, kw = _call(wcfg)
-    doc_old, ev_old = collision.run_collision(*args, **kw)
-    args, kw = _call(wcfg)
-    doc_new, ev_new = Pipeline().run(*args, **kw)
-    assert _canon(doc_new) == _canon(doc_old)
-    assert _canon(ev_new) == _canon(ev_old)
-
-
-def test_pipeline_stats_count_one_entry_per_world_track_frame() -> None:
-    from engine.pipeline.pipeline import Pipeline
-    from engine.pipeline.stages import STAGES
-
-    pipe = Pipeline(STAGES)
-    assert pipe.stats.world_tracks_ms == []
-    args, kw = _call(worldmap.load_config())
-    pipe.run(*args, **kw)
-    assert len(pipe.stats.world_tracks_ms) == WORLD_TRACK_FRAMES
-    assert all(isinstance(v, float) and v >= 0.0 for v in pipe.stats.world_tracks_ms)
-    assert isinstance(pipe.stats.map_ms, list)
-    assert list(collision.LAST_WORLD_TRACKS_MS) == pipe.stats.world_tracks_ms
-
-
-def test_run_collision_still_fills_last_world_tracks_ms() -> None:
-    args, kw = _call(worldmap.load_config())
-    collision.LAST_WORLD_TRACKS_MS[:] = []
-    collision.run_collision(*args, **kw)
-    assert len(collision.LAST_WORLD_TRACKS_MS) == WORLD_TRACK_FRAMES
 
 
 def test_collision_py_is_docstring_future_imports_and_all_only() -> None:

@@ -6,8 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lab import analysis, recordings, server
+from tests.phone_lens import PHONE_HFOV_DEG
 
-REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1"}
+REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}}
 URL = "/api/recordings/rec1/settings"
 
 
@@ -56,12 +57,12 @@ def test_overrides_win(fake):
     assert r["cameraHeightM"] == 1.5 and r["stepLengthM"] == 0.6
 
 
-def test_legacy_mount_unchanged(fake):
+def test_default_camera_without_a_location(fake):
     import collision
     config = collision.load_config()
     r = TestClient(server.app).get(URL).json()["resolved"]
     assert r["cameraLocation"] is None
-    assert r["cameraHeightM"] == config["mountPresets"][config["defaultMount"]]["cameraHeightM"]
+    assert r["cameraHeightM"] == config["defaultCamera"]["cameraHeightM"]
 
 
 def test_collision_pass_receives_body_settings(fake, monkeypatch):

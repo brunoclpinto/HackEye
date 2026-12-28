@@ -1,5 +1,5 @@
-"""v26.5.2: rectification / labels through a pinhole ``Lens`` (iPhone K): identity apart from the window; ``lens=None``
-(GoPro) is the equidistant path of before."""
+"""v26.5.2: rectification / labels through a pinhole ``Lens`` (iPhone K): identity apart from the window;
+``lens=None`` is the hfov-only pinhole (v26.6.3: the equidistant path of before is gone)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from engine.reference import grid_to_rect_geom, rect_geometry, rectify_map_geom
 from engine.student import labels
 
 W, H = 1920, 1080
-HFOV = 118.0
+HFOV = 70.0
 
 
 def _lens(w: int = W, h: int = H, cx_off: float = 0.0) -> Lens:
@@ -63,14 +63,17 @@ def test_grid_to_rect_inverts_the_map_for_pinhole() -> None:
     assert np.abs(got_x - sx[None, :])[inside].max() < 2.0 * W / g.out_w
 
 
-def test_labels_pinhole_rays_and_none_is_legacy() -> None:
+def test_labels_pinhole_rays_and_none_is_the_hfov_pinhole() -> None:
     lens = _lens()
     sx = np.array([[0.0, 959.5, 1919.0]])
     sy = np.array([[0.0, 539.5, 1079.0]])
     x, _y, front = labels.source_plane(sx, sy, W, H, HFOV, lens)
     assert front.all()
     assert abs(x[0, 1] - (959.5 + 0.5 - lens.cx) / lens.fx) < 1e-12 and abs(x[0, 1]) < 1e-12
-    legacy = labels.source_plane(sx, sy, W, H, HFOV)
-    assert all(np.array_equal(a, b) for a, b in zip(legacy, labels.source_plane(sx, sy, W, H, HFOV, None), strict=True))
+    hfov_only = labels.source_plane(sx, sy, W, H, HFOV)
+    assert all(
+        np.array_equal(a, b)
+        for a, b in zip(hfov_only, labels.source_plane(sx, sy, W, H, HFOV, Lens.from_hfov(HFOV, W, H)), strict=True)
+    )
     z = labels.range_to_z(np.full((1, 4, 8), 5.0, np.float32), W, H, HFOV, lens)
     assert z.shape == (1, 4, 8) and np.nanmax(z) <= 5.0 and np.isfinite(z).all()

@@ -80,11 +80,11 @@ The rules below used to be sections of the Lab contract. Section references (`§
 - **feature** (curb, crosswalk, pothole)
   - *Landmark* (crosswalk): touches the walking region, not clipped, `stepsTo ≤ landmarkSteps`. It need not cross the lane.
   - *Others:* `lane_hit`, not running along the path, not clipped (not already under the feet), `lane_cover ≥ featureMinLaneCover`, `stepsTo ≤ featureSteps`. A curb or median running alongside the path stays silent.
-  - A track that held the feature role with `lane_hit` and not along the path for `confirmFrames` frames has "crossed the lane": only such a curb/crosswalk can be surface evidence (§7.14).
+  - A track that held the feature role with `lane_hit` and not along the path for `confirmS` seconds has "crossed the lane": only such a curb/crosswalk can be surface evidence (§7.14).
 - **context:** a static/parked item that is not danger, `touches` the dilated region, `distanceM ≤ contextMaxDistanceM`, area ≥ `contextMinAreaFraction`, `distanceM ≤ contextMaxSteps × stepLength`, and `|lateral| ≤ contextMaxLateralM` (v26.1.13: 2.5 m; within `contextNearSteps` 3.0 m). (An item that fails only the lateral limit is allowed in the very first start summary of a run.) People never get `context`.
 - **none:** everything else (still listed in `hazards.json`; the UI greys it).
-- **No start silence (v26.1.15, review 7).** Until v26.1.14 danger and feature roles were forced to `none` during the first `WARMUP_S` of a run (no distances on a guessed horizon) and proximity was off; both are gone: the horizon is the mean of the raw estimates so far (else the mount / body preset), the distance is the ground-geometry one until the depth anchor has its first `initialAnchorMinFrames` (3) plane fits, and the only start gate left is the 2-frame confirmation (0.33 s at 6 fps). Gates that stay: `confirmFrames`, the start summary's `summaryHoldSeconds` (context only), `globalMinGapSeconds` (context / surface), `peopleSpeakMinSteps`, `movingDangerSteps` / `dangerSteps` (a person is a danger only within 10 steps).
-- A role is **confirmed** after it has held for `confirmFrames` consecutive frames; speech and beeps use only confirmed roles of settled tracks.
+- **No start silence (v26.1.15, review 7).** Until v26.1.14 danger and feature roles were forced to `none` during the first `WARMUP_S` of a run (no distances on a guessed horizon) and proximity was off; both are gone: the horizon is the mean of the raw estimates so far (else the mount / body preset), the distance is the ground-geometry one until the depth anchor has its first `initialAnchorMinFrames` (3) plane fits, and the only start gate left is the 2-frame confirmation (0.33 s at 6 fps). Gates that stay: `confirmS`, the start summary's `summaryHoldSeconds` (context only), `globalMinGapSeconds` (context / surface), `peopleSpeakMinSteps`, `movingDangerSteps` / `dangerSteps` (a person is a danger only within 10 steps).
+- A role is **confirmed** after it has held for `confirmS` seconds (`Item.role_s`); speech and beeps use only confirmed roles of settled tracks.
 
 
 ### 7.11d v26.2.12 collision rules — passing close
@@ -93,7 +93,7 @@ The rules below used to be sections of the Lab contract. Section references (`§
 
 ## v26.5.8 thin poles (`roles.thinPole`, `"mobile"`)
 
-`assign_role(..., thin_pole=False)`: a tall thin static item of a thin class (`is_tall_thin`) ignores `along_path` and uses `thinPole.minAreaM2` (0.03) instead of `minObstacleAreaM2` (0.08). On the phone a pole's area sat at 0.06-0.09 m2 and `along_path` flickered every other frame, so its role never held for `confirmFrames`: no beep (review 1: 69 s; review 2: 67.5 s). Tests: `tests/test_collision_v26508.py`.
+`assign_role(..., thin_pole=False)`: a tall thin static item of a thin class (`is_tall_thin`) ignores `along_path` and uses `thinPole.minAreaM2` (0.03) instead of `minObstacleAreaM2` (0.08). On the phone a pole's area sat at 0.06-0.09 m2 and `along_path` flickered every other frame, so its role never held for `confirmS`: no beep (review 1: 69 s; review 2: 67.5 s). Tests: `tests/test_collision_v26508.py`.
 
 **Danger lane (v26.5.8 follow-up):** the static in-lane test is the image `lane_hit` / map cells, both built with the widening danger lane (`geometry.dangerConeFromM`, `core.groundgeom.danger_half_m`); `assign_role`'s own `lane_half_m` uses (movers, people) stay fixed.
 

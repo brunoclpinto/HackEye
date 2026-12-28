@@ -1,14 +1,6 @@
 """Characterisation tests for engine.egosignals.series (v26.3.0 p2-04).
 
-Every expected literal in LITS was produced by running the legacy code (collision._motion_series, _sensor_series,
-_nearest, _gps_at, _auto_stationary, _sensor_heading) in the hackeye-rnd image on the pre-move code, never by hand.
-The scenario functions below are the exact calls that were run against the legacy functions; the tests run them
-against the engine functions and compare with the pinned digests. The ego config is read straight from
-common/config/collision.json (not through collision.load_config). Real data: tests/fixtures/chest0004_review9.npz
-(motion track + device sensors, 150 s) and 4929_review1.npz (motion without sensors, no ``resid``).
-Arrays are pinned as digests: float series (n, nan count, sum, abs-sum, first, last, middle), boolean series
-(n, true count, first change indices, change count).
-"""
+(v26.6.2: the tests on GoPro fixtures were removed.)"""
 
 from __future__ import annotations
 
@@ -82,42 +74,6 @@ def _ss(r: Any) -> dict[str, Any] | None:
     return out
 
 
-def sc_motion(f: Any) -> dict[str, Any]:
-    ego = _ego()
-    m9, _, _ = _load("chest0004_review9")
-    m49, _, _ = _load("4929_review1")
-    return {
-        "chest9": _ms(f.motion_series(m9, HFOV, ego)),
-        "no_resid": _ms(f.motion_series(m49, HFOV, ego)),
-        "none": f.motion_series(None, HFOV, ego),
-        "short": f.motion_series({"t": [1.0], "dx": [0.0], "dy": [0.0]}, HFOV, ego),
-    }
-
-
-def sc_sensor(f: Any) -> dict[str, Any]:
-    ego = _ego()
-    m9, t9, s9 = _load("chest0004_review9")
-    m49, t49, _ = _load("4929_review1")
-    mr = f.motion_series(m9, HFOV, ego)
-    r = f.sensor_series(s9, mr, t9, ego, HFOV)
-    assert r is not None
-    return {
-        "full": _ss(r),
-        "full_slen": {k: len(v) for k, v in r["s"].items()},
-        "times_only": _ss(f.sensor_series(s9, None, t9, ego, HFOV)),
-        "other_motion": _ss(f.sensor_series(s9, f.motion_series(m49, HFOV, ego), t49, ego, HFOV)),
-        "no_sensors": [
-            f.sensor_series(None, mr, t9, ego, HFOV),
-            f.sensor_series({}, mr, t9, ego, HFOV),
-            f.sensor_series({k: v for k, v in s9.items() if k != "gyro"}, mr, t9, ego, HFOV),
-        ],
-        "short_mt": f.sensor_series(s9, None, t9[:1], ego, HFOV),
-        "short_gyro": f.sensor_series(
-            {**s9, "gyro_t": s9["gyro_t"][:100], "gyro": s9["gyro"][:100]}, mr, t9, ego, HFOV
-        ),
-    }
-
-
 def sc_nearest(f: Any) -> dict[str, Any]:
     tu = np.array([0.0, 1.0, 2.0, 5.0])
     q = np.array([-1.0, 0.0, 0.5, 1.0, 1.9999999999, 2.0, 4.9, 5.0, 9.0])
@@ -125,46 +81,6 @@ def sc_nearest(f: Any) -> dict[str, Any]:
         "grid": f.nearest(tu, q).tolist(),
         "single": f.nearest(np.array([3.0]), np.array([0.0, 3.0, 4.0])).tolist(),
     }
-
-
-def sc_gps(f: Any) -> dict[str, Any]:
-    _, _, g = _load("chest0004_review9")
-    gcfg = _ego().get("gps") or {}
-    gt = g["gps_t"]
-    times = [0.0, float(gt[0]), float(gt[1000]), float(gt[1000]) + 1.0, float(gt[-1]), float(gt[-1]) + 1.4]
-    times += [float(gt[-1]) + 1.6, -5.0]
-    real = [f.gps_at(g, t, gcfg) for t in times]
-    k = float(gt[1000])
-    syn = {
-        "gps_t": np.array([0.0, 1.0, 2.0]),
-        "gps_fix": np.array([0, 2, 3]),
-        "gps_dop": np.array([9.0, 3.0, 1.0]),
-        "gps": np.array(
-            [
-                [41.1234567891, -8.1234567891, 0, 1.234, 0],
-                [41.5, -8.5, 0, 0.0, 0],
-                [41.123456789, -8.987654321, 0, 1.2349, 0],
-            ]
-        ),
-    }
-    return {
-        "real": real,
-        "real_cfg": [
-            f.gps_at(g, k, {"maxDop": 0.0}),
-            f.gps_at(g, k, {"enabled": False}),
-            f.gps_at(g, k, {"minFix": 9}),
-        ],
-        "empty": [f.gps_at({}, 1.0, {}), f.gps_at({"gps_t": np.zeros(0)}, 1.0, {})],
-        "syn": [f.gps_at(syn, t, {}) for t in (0.0, 1.0, 1.5, 2.0, 2.7, 3.6, -1.4, -1.6)],
-        "syn_loose": f.gps_at(syn, 1.0, {"minFix": 2, "maxDop": 3.0}),
-    }
-
-
-def sc_auto(f: Any) -> dict[str, Any]:
-    a = np.array([True, False, True])
-    b = np.array([False, False, True])
-    r = f.auto_stationary(a, b)
-    return {"is_imu": r[0] is b, "name": r[1], "len": len(r)}
 
 
 def _hd(sser: dict[str, Any]) -> dict[str, Any]:
@@ -175,28 +91,6 @@ def _hd(sser: dict[str, Any]) -> dict[str, Any]:
         "info": sser["info"],
         "same": sser["heading_gps"] is sser["heading_imu"],
     }
-
-
-def sc_heading(f: Any) -> dict[str, Any]:
-    ego = _ego()
-    m9, t9, s9 = _load("chest0004_review9")
-    mr = f.motion_series(m9, HFOV, ego)
-    base = f.sensor_series(s9, mr, t9, ego, HFOV)
-    out: dict[str, Any] = {"keys_before": list(base.keys())}
-    cases = [
-        ("nostat", None, ego),
-        ("flowstat", mr[3], ego),
-        ("imustat", base["stat_imu"], ego),
-        ("gpsoff", base["stat_imu"], {**ego, "gps": {"enabled": False}}),
-    ]
-    for name, stat, cfg in cases:
-        sd = f.sensor_series(s9, mr, t9, ego, HFOV)
-        out[name + "_ret"] = f.sensor_heading(sd, stat, cfg)
-        out[name] = _hd(sd)
-    sd = f.sensor_series({k: v for k, v in s9.items() if not k.startswith("gps")}, mr, t9, ego, HFOV)
-    f.sensor_heading(sd, base["stat_imu"], ego)
-    out["nogps"] = _hd(sd)
-    return out
 
 
 def check(got: Any, exp: Any, path: str = "") -> None:
@@ -594,11 +488,6 @@ LITS: dict[str, Any] = {
             "good": True,
         },
     },
-    "auto": {
-        "is_imu": True,
-        "name": "imu",
-        "len": 2,
-    },
     "heading": {
         "keys_before": ["mt", "s", "stat_imu", "cad", "pitch", "roll"],
         "nostat_ret": None,
@@ -752,11 +641,10 @@ def test_identity() -> None:
     import collision
 
     ser = _ser()
-    assert collision._motion_series is ser.motion_series
+    assert collision._flow_pan is ser.flow_pan
     assert collision._nearest is ser.nearest
     assert collision._sensor_series is ser.sensor_series
     assert collision._gps_at is ser.gps_at
-    assert collision._auto_stationary is ser.auto_stationary
     assert collision._sensor_heading is ser.sensor_heading
     assert collision.IMU_STATIONARY_DEFAULT is ser.IMU_STATIONARY_DEFAULT
 
@@ -765,28 +653,8 @@ def test_imu_stationary_default() -> None:
     assert LITS["imu_default"] == _ser().IMU_STATIONARY_DEFAULT
 
 
-def test_motion_series() -> None:
-    check(sc_motion(_ser()), LITS["motion"])
-
-
-def test_sensor_series() -> None:
-    check(sc_sensor(_ser()), LITS["sensor"])
-
-
 def test_nearest() -> None:
     check(sc_nearest(_ser()), LITS["nearest"])
-
-
-def test_gps_at() -> None:
-    check(sc_gps(_ser()), LITS["gps"])
-
-
-def test_auto_stationary() -> None:
-    check(sc_auto(_ser()), LITS["auto"])
-
-
-def test_sensor_heading_mutation() -> None:
-    check(sc_heading(_ser()), LITS["heading"])
 
 
 def test_gps_at_reports_an_invalid_speed_as_none_not_nan() -> None:

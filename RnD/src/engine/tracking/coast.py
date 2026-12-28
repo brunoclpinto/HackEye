@@ -251,5 +251,6 @@ class Coast:
             tr.last_t, tr.last_distance, tr.last_lateral = t, fwd, right
             tr.present_run += 1
             g.present_run = tr.present_run
+            g.present_s = t - tr.present_t0 if tr.present_t0 is not None else 0.0
             out.append(g)
         return out

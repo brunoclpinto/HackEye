@@ -74,18 +74,13 @@ A, L = cv2.INTER_AREA, cv2.INTER_LINEAR
 VARIANTS = {
     "base": (1280, 736, L, None),                       # what the Lab does today (bilinear 3x downscale of the 4K frame)
     "area": (1280, 736, A, None),                       # antialiased downscale
-    "s58p": (1280, 736, A, "pad58"),                    # GoPro px/deg: content 740x416 centred on the 1280x736 canvas
-    "s58": (736, 416, A, None),                         # GoPro px/deg: 736x416 input (~10.8 px/deg)
     "s75": (960, 544, A, None),                         # 14 px/deg (the 544p profile)
     "hi15": (1920, 1088, A, None),                      # 28 px/deg
     "pstr": (1280, 736, A, "pstretch"),
     "clahe": (1280, 736, A, "clahe"),
     "gw": (1280, 736, A, "grayworld"),
     "gam": (1280, 736, A, "gamma"),                    # gamma 0.8 (lifts shadows)
-    "s58_pstr": (736, 416, A, "pstretch"),
-    "s58_gw": (736, 416, A, "grayworld"),
     "hi15_gw": (1920, 1088, A, "grayworld"),
-    "s58_gam": (736, 416, A, "gamma"),
     "hi15_gam": (1920, 1088, A, "gamma"),
 }
 
@@ -100,12 +95,6 @@ def prep(name, rgb):
         rgb = _grayworld(rgb)
     elif pre == "gamma":
         rgb = _gamma(rgb, 0.8)
-    if pre == "pad58":
-        small = cv2.resize(rgb, (736, 414), interpolation=interp)
-        canvas = np.zeros((h, w, 3), np.uint8)
-        ox, oy = (w - 736) // 2, (h - 414) // 2
-        canvas[oy:oy + 414, ox:ox + 736] = small
-        return canvas, (ox, oy, ox + 736, oy + 414)
     return _lb(rgb, w, h, interp)
 
 

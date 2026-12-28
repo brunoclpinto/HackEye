@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from lab import analysis, recordings, server
+from tests.phone_lens import PHONE_HFOV_DEG
 
 
 @pytest.fixture
@@ -20,7 +21,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(analysis, "_busy", None)
     monkeypatch.setattr(analysis, "_maintenance", False)
     monkeypatch.setattr(analysis, "_ensure_worker", lambda: None)
-    monkeypatch.setattr(recordings, "get_recording", lambda rid: {"id": rid, "duration": 100.0, "width": 1920, "height": 1080})
+    monkeypatch.setattr(recordings, "get_recording", lambda rid: {"id": rid, "duration": 100.0, "width": 1920, "height": 1080, "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}})
     monkeypatch.setattr(analysis, "list_models", lambda: [{"path": str(model), "name": "m.pt", "default": True}])
     body = {"recording": "4929", "start": 0, "end": 10, "model": str(model), "profile": "736p", "fps": 6}
     return TestClient(server.app), body

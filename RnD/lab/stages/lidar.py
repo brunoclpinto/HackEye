@@ -36,7 +36,6 @@ NEAR = (0.0, 5.0)
 MIN_COVER = 0.5  # a depth cell takes the LiDAR value when at least this fraction of its LiDAR pixels measured
 MAX_PER_BAND_FRAME = 1500  # cap of cells one frame adds to a band's pool (stride sample)
 VIS_MIN_M, VIS_MAX_M = 0.5, 30.0  # same colour scale as the depth layer
-DEFAULT_HFOV = 70.0
 
 _readers: dict[tuple[str, int], Any] = {}  # (lidar path, mtime_ns) -> LidarReader (the index scan of a 1.5 GB file)
 
@@ -235,7 +234,9 @@ def _hfov(run_id: str, rec: dict[str, Any]) -> float:
         if isinstance(v, (int, float)) and 10 < v < 180:
             return float(v)
     v = (rec.get("headerDefaults") or {}).get("hfovDeg")
-    return float(v) if isinstance(v, (int, float)) and 10 < v < 180 else DEFAULT_HFOV
+    if isinstance(v, (int, float)) and 10 < v < 180:
+        return float(v)
+    raise ValueError("the recording carries no lens information (no header field of view / frame K)")
 
 
 def _lens(run_id: str) -> Any:

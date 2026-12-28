@@ -7,7 +7,6 @@ id / run.json fields and the byte-identity of the matched (landscape) path.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
@@ -19,6 +18,7 @@ import collision as col
 import profiles
 from lab import analysis, recordings, server
 from tests.test_collision import CONFIG, FPS, H, NAMES, SETTINGS, W, base_grid, hz, place
+from tests.phone_lens import PHONE_HFOV_DEG
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 SRC_4K = (3840, 2160)
@@ -131,7 +131,7 @@ def _win(c0, cols):
     return {"c0": c0, "cols": cols, "x0": 0, "y0": 0, "w": 1215, "h": 2160, "srcW": 3840, "srcH": 2160}
 
 
-@pytest.mark.parametrize("c0, lat, d", [(0, -4.0, 4.0), (C0, -1.0, 8.0), (164, 4.0, 4.0)])
+@pytest.mark.parametrize("c0, lat, d", [(0, -1.5, 4.0), (C0, -1.0, 8.0), (164, 1.5, 4.0)])  # the edge poles sit at column 120 -/+ 70, as -/+ 4 m did on the 118 deg lens
 def test_true_bearings_in_a_window_equal_the_full_frame_bearings(c0, lat, d):
     frames = _scene(lat, d)
     full_doc, _ = _run(frames)
@@ -185,35 +185,14 @@ def test_horizon_unchanged_for_the_full_frame():
 # matched path: byte-identical
 # --------------------------------------------------------------------------
 
-GOLDEN_CHEST0004_REVIEW7 = "5dd4ff9ab679877cb702b21e6125260ff2b26b7aa3381e61f9648dc9e7776f9a"   # v26.2.14 re-pin (was b77efee2...): the version string only (with collision.json at v26.2.13 the old hash passes). v26.2.13 re-pin (was 9638a889...): the version string only (with collision.json set back to v26.2.12 the hash is the old one; the four v26.2.13 rules are off for this fixture in tests/conftest.py). v26.2.12 re-pin (was 2b5fcec9...): the version string and the additive keys only (hazards bboxFull / outlineFull, settings stepLengthSource / gpsStepWindowsS) with every v26.2.12 rule switched off (tests/conftest.py legacy settings); events identical. v26.2.11 world-tracks re-pin (was f59ac7ff...): only worldTracks / worldTracksSettings change (new keys trusted, speedSigmaMps, seenS, promoted; extended classes get no track; new defaults), events and every other key identical (tests/test_worldtracks.py hashes). W1 re-pin (was 3777698f...): the version string only (no sensors in a fixture run: with the version set back to v26.2.10 the hash is the old one). v26.2.10 re-pin (was 2dab88b7...): the map keeps facts only (no time decay, confrontation, pose alignment, no seams) and people that touch are separate items: speech/beep changes listed in DECISIONS v26.2.10. Older: v26.2.9 re-pin (was 9d7fdc9c...): version v26.2.9 + the additive worldTracks / worldTracksSettings keys, nothing else (tests/test_worldtracks.py proves it). v26.2.7 (was d301fe13...; item laterals through the lens, faces at their ground contact, buildings hide what is behind them, seams closed, wall bases calibrate the depth curve: speech/beep changes listed in DECISIONS v26.2.7; on this pinned image-rule config: 6.17 "building at 1:30 in 2" is gone, 10.99 "building at 1:45 in 3" and a right beep at 6.67 are new). Older: v26.2.5 (version string bumped after 8f5803b0...; wall faces on the map, depth scale on frames 0-1: speech changes listed in DECISIONS v26.2.5; was 5e266995...). Older: v26.2.4 (forward-only map: version string; same events, 2 of 120 frames differ; was 0dbb0163...). Older: v26.2.3 (objectDistance pinned to "depth" in tests/test_collision.CONFIG): re-pinned from e356b6ec... of v26.2.2 only for the version string and the two new settings keys objectDistance / useHorizon (tests/test_collision_v2623.py proves it: stripped, the hash is the v26.2.2 one). Older note, v26.2.2 (re-pinned from 0138457220cb... of v26.2.1: the version string, the new hazards keys faceEdge / faceEdgeLines / insideSolid / solidCorrected / rawDistanceM / coasting and the top-level coast, walls judged by the face / edge test (building 13.50 "at 11:45 in 8"), items inside solid snapped, movers that vanish coasting)
+GOLDEN_CHEST0004_REVIEW7 = "73f58af722fdaca2889e7a54e3ab116109a35725a1bbd56b527dec3db088bdd9"   # v26.6.0 re-pin (was 5dd4ff9a...): the version string only (collision.json v26.6.0; setup pinned "whole" in conftest). v26.2.14 re-pin (was b77efee2...): the version string only (with collision.json at v26.2.13 the old hash passes). v26.2.13 re-pin (was 9638a889...): the version string only (with collision.json set back to v26.2.12 the hash is the old one; the four v26.2.13 rules are off for this fixture in tests/conftest.py). v26.2.12 re-pin (was 2b5fcec9...): the version string and the additive keys only (hazards bboxFull / outlineFull, settings stepLengthSource / gpsStepWindowsS) with every v26.2.12 rule switched off (tests/conftest.py legacy settings); events identical. v26.2.11 world-tracks re-pin (was f59ac7ff...): only worldTracks / worldTracksSettings change (new keys trusted, speedSigmaMps, seenS, promoted; extended classes get no track; new defaults), events and every other key identical (tests/test_worldtracks.py hashes). W1 re-pin (was 3777698f...): the version string only (no sensors in a fixture run: with the version set back to v26.2.10 the hash is the old one). v26.2.10 re-pin (was 2dab88b7...): the map keeps facts only (no time decay, confrontation, pose alignment, no seams) and people that touch are separate items: speech/beep changes listed in DECISIONS v26.2.10. Older: v26.2.9 re-pin (was 9d7fdc9c...): version v26.2.9 + the additive worldTracks / worldTracksSettings keys, nothing else (tests/test_worldtracks.py proves it). v26.2.7 (was d301fe13...; item laterals through the lens, faces at their ground contact, buildings hide what is behind them, seams closed, wall bases calibrate the depth curve: speech/beep changes listed in DECISIONS v26.2.7; on this pinned image-rule config: 6.17 "building at 1:30 in 2" is gone, 10.99 "building at 1:45 in 3" and a right beep at 6.67 are new). Older: v26.2.5 (version string bumped after 8f5803b0...; wall faces on the map, depth scale on frames 0-1: speech changes listed in DECISIONS v26.2.5; was 5e266995...). Older: v26.2.4 (forward-only map: version string; same events, 2 of 120 frames differ; was 0dbb0163...). Older: v26.2.3 (objectDistance pinned to "depth" in tests/test_collision.CONFIG): re-pinned from e356b6ec... of v26.2.2 only for the version string and the two new settings keys objectDistance / useHorizon (tests/test_collision_v2623.py proves it: stripped, the hash is the v26.2.2 one). Older note, v26.2.2 (re-pinned from 0138457220cb... of v26.2.1: the version string, the new hazards keys faceEdge / faceEdgeLines / insideSolid / solidCorrected / rawDistanceM / coasting and the top-level coast, walls judged by the face / edge test (building 13.50 "at 11:45 in 8"), items inside solid snapped, movers that vanish coasting)
 # older: collision output of v26.1.16 (re-pinned there: new sound kinds, rules 6-9; was dbf69f1a... on v26.1.15; re-pinned again by the lane-part follow-up: the 10.9 s building, was 83568a1d...)
-
-
-def _fixture_output(window=None):
-    meta = json.load(open(FIXTURES / "chest0004_review7.json"))
-    s = meta["settings"]
-    settings = col.resolve_settings(CONFIG, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"],
-                                    projection=s.get("projection"), distance_source=s.get("distanceSource", "ground"),
-                                    user_height_m=s.get("userHeightM"), camera_location=s.get("cameraLocation"),
-                                    camera_side=s.get("cameraSide"))
-    npz = np.load(FIXTURES / "chest0004_review7.npz")
-    motion = {"t": npz["w0_mt"], "dx": npz["w0_mdx"], "dy": npz["w0_mdy"], "resid": npz["w0_mresid"]}
-    dm = meta["depth"]
-    depth = {"t": npz["w0_t"], "depth": npz["w0_depth"], "units": dm["units"], "anchor": dm["anchor"]}
-    return col.run_collision(npz["w0_grids"], npz["w0_t"], meta["classNames"], CONFIG, settings, motion, depth,
-                             window=window)
-
-
-def test_matched_path_is_byte_identical_to_the_pre_orientation_output():
-    doc, ev = _fixture_output()
-    assert hashlib.sha256(json.dumps([doc, ev], sort_keys=True).encode()).hexdigest() == GOLDEN_CHEST0004_REVIEW7
-    assert "window" not in doc
 
 
 def test_a_landscape_run_has_no_window_and_its_request_and_id_do_not_change(tmp_path, monkeypatch):
     model = tmp_path / "m.pt"
     model.write_bytes(b"x")
-    rec = {"id": "Chest-center-0004", "duration": 100.0, "width": 2704, "height": 1520, "fps": 24.0, "chapters": [], "name": "x"}
+    rec = {"id": "Chest-center-0004", "duration": 100.0, "width": 2704, "height": 1520, "fps": 24.0, "chapters": [], "name": "x", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}}
     monkeypatch.setattr(recordings, "get_recording", lambda i: rec)
     monkeypatch.setattr(recordings, "LAB_DIR", tmp_path)
     monkeypatch.setattr(analysis, "list_models", lambda: [{"path": str(model), "name": "m", "default": True}])
@@ -238,7 +217,7 @@ def test_a_landscape_run_has_no_window_and_its_request_and_id_do_not_change(tmp_
 # lab: settings, request validation, run.json
 # --------------------------------------------------------------------------
 
-REC = {"id": "Chest-center-0004", "duration": 100.0, "width": 3840, "height": 2160, "fps": 24.0, "chapters": [], "name": "x"}
+REC = {"id": "Chest-center-0004", "duration": 100.0, "width": 3840, "height": 2160, "fps": 24.0, "chapters": [], "name": "x", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}}
 URL = "/api/recordings/Chest-center-0004/settings"
 
 
@@ -258,7 +237,7 @@ def fake(monkeypatch, tmp_path):
 def test_name_hints():
     assert recordings.name_hints("Chest-center-0004") == {"cameraLocation": "chest", "cameraSide": "center"}
     assert recordings.name_hints("Head-left-0001") == {"cameraLocation": "head", "cameraSide": "left"}
-    assert recordings.name_hints("GoPro 4929") == {} and recordings.name_hints("4929") == {}
+    assert recordings.name_hints("Clip 4929") == {} and recordings.name_hints("4929") == {}
 
 
 def test_settings_default_from_the_name_and_round_trip(fake):

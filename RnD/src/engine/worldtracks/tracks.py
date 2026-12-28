@@ -38,7 +38,6 @@ DEFAULTS = {
     "gateChi2": 9.21,
     "fovMarginDeg": 3.0,
     "coastMaxS": 4.0,
-    "missDropFrames": 3,
     "maxSigmaM": 3.0,
     "behindDropM": 2.0,
     "maxRangeM": 30.0,
@@ -495,7 +494,9 @@ class WorldTracks:
                     tr.miss += 1
                     if tr.miss_t0 is None:
                         tr.miss_t0 = t
-                    gone = tr.miss >= c["missDropFrames"] and t - tr.miss_t0 >= c["missDropS"] - 1e-9
+                    gone = (
+                        t - tr.miss_t0 >= c["missDropS"] - 1e-9
+                    )  # v26.6.11: seconds only (the 3-frame floor of missDropFrames went)
                     if gone and not drop and c["reviveS"] > 0:  # kept (unseen in the output) for re-identification
                         del self.tracks[tr.id]
                         if tr.tid is not None and self.link.get(tr.tid) == tr.id:

@@ -14,6 +14,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.phone_lens import PHONE_HFOV_DEG
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -545,9 +546,9 @@ def test_collision_doc_update_label_and_delete(lab_dir: Path) -> None:
 # --------------------------------------------------------------------------
 
 RECS: dict[str, dict[str, Any]] = {
-    "rec1": {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1"},
-    "r4k": {"id": "r4k", "duration": 100.0, "width": 3840, "height": 2160, "fps": 24.0, "chapters": [], "name": "r4k"},
-    "rsm": {"id": "rsm", "duration": 100.0, "width": 960, "height": 540, "fps": 24.0, "chapters": [], "name": "rsm"},
+    "rec1": {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}},
+    "r4k": {"id": "r4k", "duration": 100.0, "width": 3840, "height": 2160, "fps": 24.0, "chapters": [], "name": "r4k", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}},
+    "rsm": {"id": "rsm", "duration": 100.0, "width": 960, "height": 540, "fps": 24.0, "chapters": [], "name": "rsm", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}},
     "Chest-center-0004": {
         "id": "Chest-center-0004",
         "duration": 100.0,
@@ -556,6 +557,7 @@ RECS: dict[str, dict[str, Any]] = {
         "fps": 24.0,
         "chapters": [],
         "name": "x",
+        "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG},
     },
 }
 
@@ -573,6 +575,20 @@ def req_env(lab_dir: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
 def _req(model: str, **extra: Any) -> dict[str, Any]:
     return {"start": 0, "end": 10, "fps": 6, "model": model, **extra}
+
+
+def test_a_recording_without_lens_information_is_rejected(req_env: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """v26.6.3: the field of view comes only from the device's lens (header hfov / K); there is no default, no override."""
+    from lab import recordings
+    from lab.store import errors, requests
+
+    bare = {k: v for k, v in RECS["rec1"].items() if k != "headerDefaults"}
+    monkeypatch.setattr(recordings, "get_recording", lambda i: bare)
+    with pytest.raises(errors.RunError, match="no lens information"):
+        requests._normalise_request(_req(req_env, recording="rec1"))
+    assert recordings.lens_hfov("rec1") is None
+    monkeypatch.setattr(recordings, "get_recording", lambda i: RECS.get(i))
+    assert recordings.lens_hfov("rec1") == PHONE_HFOV_DEG
 
 
 def test_normalise_plain_and_depth(req_env: str) -> None:
@@ -727,7 +743,7 @@ def test_settings_round_trip_and_sensors_path(lab_dir: Path) -> None:
     recordings.save_settings("recX", {"mount": "head", "cameraSide": "left", "bogus": 1})
     assert (lab_dir / "recordings" / "recX.json").read_text() == '{"mount": "head", "cameraSide": "left", "bogus": 1}'
     saved = recordings.get_settings("recX", "chest")
-    assert saved["mount"] == "head"
+    assert saved["mount"] == "chest"  # v26.6.2: a label only; a stored mount is ignored
     assert saved["cameraSide"] == "left"
     assert "bogus" not in saved
     assert set(saved) == set(defaults)

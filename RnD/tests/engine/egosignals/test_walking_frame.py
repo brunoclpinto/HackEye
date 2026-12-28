@@ -1,7 +1,7 @@
 """v26.5.1 (W2): the phone's attitude heading, psi_w (the walking axis against the camera axis) and the 1 Hz GPS course.
 
 Synthetic sensors with known answers: a quaternion for every compass heading, a walk on a known course with the camera
-yawed a known angle off it, the clamp, the hold, the early-outs, and "a GoPro stream has none of it".
+yawed a known angle off it, the clamp, the hold, the early-outs, and "a stream without a host IMU has none of it".
 """
 
 from __future__ import annotations
@@ -218,7 +218,7 @@ def test_walking_yaw_median_rejects_outliers() -> None:
 
 
 def test_gps_course_offset_runs_on_a_one_hz_phone_gps() -> None:
-    # it needed 36 fixes in the 8 s window (an 18 Hz GoPro's quarter): a 1 Hz phone never updated; now 4 are enough
+    # it needed 36 fixes in the 8 s window (an 18 Hz stream's quarter): a 1 Hz phone never updated; now 4 are enough
     t = np.arange(0.0, 120.0, 0.1)
     heading = np.full(len(t), 0.0)  # the gyro heading starts at 0 ("the initial direction")
     heading[t > 60] = 30.0  # drifted 30 deg since
@@ -228,22 +228,17 @@ def test_gps_course_offset_runs_on_a_one_hz_phone_gps() -> None:
     assert np.isfinite(off).all()
 
 
-def test_min_course_fixes_is_unchanged_at_gopro_rate() -> None:
-    assert imu._min_course_fixes(np.arange(0.0, 10.0, 1 / 18.0), 8.0) == 36.0
+def test_min_course_fixes_is_a_quarter_of_the_window_at_the_fix_rate_and_at_least_4() -> None:
+    assert imu._min_course_fixes(np.arange(0.0, 10.0, 1 / 18.0), 8.0) == pytest.approx(
+        36.0
+    )  # a fast stream: unchanged by v26.6.2
     assert imu._min_course_fixes(np.arange(0.0, 10.0, 1.0), 8.0) == 4.0
-    assert imu._min_course_fixes(np.array([0.0]), 8.0) == 36.0
+    assert (
+        imu._min_course_fixes(np.array([0.0]), 8.0) == 4.0
+    )  # v26.6.2: was 36 (the old 18 Hz literal); no course without 2 fixes anyway
 
 
 # ---- series helpers ------------------------------------------------------------------------------------------------
-
-
-def test_is_mobile_is_the_host_marker() -> None:
-    from engine.egosignals import series
-
-    assert series.is_mobile({"imu": {"host": True, "camera": "host"}})
-    assert not series.is_mobile({"imu": {"host": False}})
-    assert not series.is_mobile({"gyro": 1})  # GoPro GPMF
-    assert not series.is_mobile(None)
 
 
 def test_heading_device_follows_the_source_and_auto_heading() -> None:

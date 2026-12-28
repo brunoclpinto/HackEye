@@ -70,8 +70,8 @@ def map_source(
     * a mover with a TRUSTED world track -> the track's position at ``t`` and its velocity (``track``): the closing
       speed, the sideways velocity and the own speed along the line of sight come from the track instead of the
       image's contact-row history;
-    * the image safety net (``imageNetSteps`` / ``imageNetFrames``): an item within 3 steps, a new track (< 2
-      frames) or a mover whose world track is not trusted (or jumps from the image by more than ``maxTrackJumpM``)
+    * the image safety net (``imageNetSteps`` / ``imageNetS``): an item within 3 steps, a new track (< 0.3 s
+      old) or a mover whose world track is not trusted (or jumps from the image by more than ``maxTrackJumpM``)
       stays as the image measured it (``image``).
     * v26.5.4 ``image_near_m`` > 0 (a mobile rig on a frame with a LiDAR scale): an item whose image distance is
       within it (the LiDAR-fused depth is metric there) is never placed nearer than the image by more than
@@ -86,7 +86,10 @@ def map_source(
       901.2 s of 0014).
     The image item stays the carrier of the identity, the overlay (bbox, outline), the confirmation and the speech
     bookkeeping."""
-    net_steps, net_frames = float(cfg.get("imageNetSteps", 3.0)), int(cfg.get("imageNetFrames", 2))
+    net_steps, net_s = (
+        float(cfg.get("imageNetSteps", 3.0)),
+        float(cfg.get("imageNetS", 0.3)),
+    )  # v26.6.11: seconds (was imageNetFrames 2)
     pad, min_cells = float(cfg.get("regionPadM", 2.0)), int(cfg.get("regionMinCells", 2))
     jump_m, jump_frac = float(cfg.get("maxTrackJumpM", 3.0)), float(cfg.get("maxTrackJumpFrac", 0.35))
     short_m = float(cfg.get("lidarShortM", 0.3))
@@ -97,7 +100,7 @@ def map_source(
             continue
         tr = tracks[it.track_id]
         it.srcsel = "image"
-        net = it.distance_m / step_len <= net_steps or tr.present_run < net_frames
+        net = it.distance_m / step_len <= net_steps or tr.present_t0 is None or t - tr.present_t0 < net_s - 1e-9
         # the image measurement (a solid snap may have moved the item already)
         d_img = it.image_dl[0] if it.image_dl is not None else it.distance_m
         judged = it.group == "static" and (it.map_judged or it.class_name in smap.judged)

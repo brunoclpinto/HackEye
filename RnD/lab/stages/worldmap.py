@@ -14,7 +14,7 @@ from lab.store import runs, util
 
 def mobile_depth_fn(doc: dict[str, Any], hazards: dict[str, Any], times: Any, depth_hw: tuple[int, int]) -> Any:
     """v26.5.4: the depth the live map read, for the offline pass of a mobile rig (iPhone): ``None`` when the run did
-    not use LiDAR (``settings.depthMobile.lidar``: every GoPro run: the pass is unchanged). On the frames whose
+    not use LiDAR (``settings.depthMobile.lidar``: a run without LiDAR: the pass is unchanged). On the frames whose
     ``ego.depthScaleSource`` is ``lidar`` and whose LiDAR record was not withheld: the near fusion
     (``engine.depthscale.lidar.blend_weight``: LiDAR up to ``nearM - blendM``, a linear blend to the scaled mono at
     ``nearM``); in raw units, so that the frame's stored ``depthScale`` x the map = metres. The static-object factor

@@ -49,12 +49,15 @@ def replay(name: str, window: str = "w0", overrides: dict | None = None, use_sen
     speech rate (``sensors``: replace the fixture's sensors, e.g. with a synthetic GPS). Returns (meta, doc, events dict). ``sounds`` defaults to the speech rate the review was made with and no pitch overrides."""
     meta, z = load_fixture(name)
     ov = meta.get("overrides", {}) if overrides is None else overrides
-    config = collisions.apply_overrides(col.load_config(), ov, "collision")
+    base = col.load_config()
+    if meta.get("depthProfile"):                                                         # v26.6.1: the depth profile of the run (base < profile < overrides), as the Lab's collision pass
+        base, _ = collisions.apply_depth_profile(base, meta["depthProfile"], ov)
+    config = collisions.apply_overrides(base, ov, "collision")
     config["speech"]["predictive"]["enabled"] = predictive
     wcfg = collisions.apply_overrides(worldmap.load_config(), ov, "worldmap")
     s = meta["settings"]
     settings = col.resolve_settings(
-        config, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"], projection=s.get("projection"),
+        config, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"],
         distance_source=s.get("distanceSource", "ground"), user_height_m=s.get("userHeightM"),
         camera_location=s.get("cameraLocation"), camera_side=s.get("cameraSide"),
         object_distance=s.get("objectDistance"), use_horizon=s.get("useHorizon"))
@@ -70,13 +73,15 @@ def replay(name: str, window: str = "w0", overrides: dict | None = None, use_sen
     extra = {"sensors": sensors if sensors is not None else fixture_sensors(z, window)} if use_sensors else {}
     if use_sensors and extra["sensors"] is not None and meta.get("sensorsExtras"):  # v26.5.7: a phone fixture: its extras, its K lens, its LiDAR
         extra["sensors"] = {**extra["sensors"], **meta["sensorsExtras"]}
-        k_lens = collisions.source_lens(extra["sensors"], settings.hfov_deg, settings.projection, z[f"{window}_grids"].shape[2],
+        k_lens = collisions.source_lens(extra["sensors"], settings.hfov_deg, z[f"{window}_grids"].shape[2],
                                         z[f"{window}_grids"].shape[1], header_hfov=meta.get("headerHfovDeg"))
         if k_lens is not None:
             settings = dataclasses.replace(settings, lens=k_lens)
         lid = fixture_lidar(z, window)
         if lid is not None and str(((config.get("depth") or {}).get("lidar") or {}).get("mode", "auto")) != "off":
             extra["lidar"] = lid
+    if f"{window}_cutoff" in z.files:                                                   # v26.6.1: the phone's per-frame sensor cutoffs (causal setup)
+        extra["sensor_cutoff_t"] = z[f"{window}_cutoff"]
     doc, ev = col.run_collision(z[f"{window}_grids"], z[f"{window}_t"], meta["classNames"], config, settings, motion, depth=depth,
                                 sounds=sounds, worldmap_config=wcfg, **extra)
     return meta, doc, ev

@@ -16,52 +16,30 @@ if TYPE_CHECKING:
 Arr = npt.NDArray[Any]
 
 
-def motion_series(
-    motion: dict[str, Any] | None, hfov_deg: float, ego_cfg: dict[str, Any], lens: Lens | None = None
-) -> tuple[Arr, Arr, Arr, Arr | None] | None:
-    """(t, cadence per sample, cumulative heading degrees per sample, stationary flag per sample or None) or None.
+class NoImuError(ValueError):
+    """v26.6.4: the recording's sensors have no usable IMU (no gyroscope / accelerometer, or too few samples). A
+    phone always
+    has one; the flow-only pass of a recording without it is gone, so the run (and the Lab's request) is refused."""
 
-    The heading step is ``-dx * hfov`` (``dx`` = the image shift as a fraction of the width); v26.5.3: with a calibrated
-    ``lens`` (a pinhole K, grid-sized) it is the lens bearing of that shift, ``-atan(dx * w / fx)``."""
+
+def flow_pan(motion: dict[str, Any] | None, hfov_deg: float, lens: Lens | None = None) -> tuple[Arr, Arr] | None:
+    """(t, cumulative image pan in degrees per sample) of the motion track, or None.
+
+    v26.6.4: the image shift (``dx``, a fraction of the width) is kept for the track matching (``pan_shift``) and as the
+    time base of the sensor series; the image cadence / stationary / heading of the flow-only pass are gone (a phone
+    always
+    has an IMU). The step is ``-dx * hfov``; with a calibrated ``lens`` (a pinhole K, grid-sized) it is the lens
+    bearing of that
+    shift, ``-atan(dx * w / fx)``."""
     if motion is None:
         return None
     mt = np.asarray(motion["t"], dtype=float)
     if len(mt) < 2:
         return None
     dx = np.nan_to_num(np.asarray(motion["dx"], dtype=float))
-    dy = np.nan_to_num(np.asarray(motion["dy"], dtype=float))
-    cad = estimate_cadence(
-        mt,
-        dy,
-        ego_cfg["cadenceWindowSeconds"],
-        ego_cfg["cadenceBandHz"],
-        ego_cfg["cadenceMinPeakRatio"],
-        dx=dx,
-        min_step_hz=ego_cfg.get("minStepHz", 1.4),
-        harmonic_ratio=ego_cfg.get("harmonicMinRatio", 0.25),
-    )
-    stat = None
-    if motion.get("resid") is not None and len(motion["resid"]) == len(mt):
-        # v26.1.11; old runs: never stationary
-        stat = estimate_stationary(mt, motion["resid"], ego_cfg.get("stationary", {}))
-    if lens is not None and lens.model == "pinhole":
-        return mt, cad, np.cumsum(-np.degrees(np.arctan(dx * lens.w / lens.fx))), stat
-    return mt, cad, np.cumsum(-dx * hfov_deg), stat
-
-
-def flow_heading_filter(mt: Arr, hcum: Arr, cfg: dict[str, Any]) -> Arr:
-    """v26.5.17 (``calibration.noImu.flowHeadingGain`` / ``flowHeadingTauS``): the image-shift heading of a phone without IMU, scaled by
-    ``gain`` and smoothed causally (first-order low-pass, time constant ``tau`` seconds; 0 = off)."""
-    h = np.asarray(hcum, dtype=float) * float(cfg.get("flowHeadingGain", 1.0))
-    tau = float(cfg.get("flowHeadingTauS", 0.0))
-    if tau <= 0.0 or len(h) < 2:
-        return h
-    t = np.asarray(mt, dtype=float)
-    out = h.copy()
-    for i in range(1, len(h)):
-        a = 1.0 - float(np.exp(-max(t[i] - t[i - 1], 0.0) / tau))
-        out[i] = out[i - 1] + a * (h[i] - out[i - 1])
-    return out
+    if lens is not None:
+        return mt, np.cumsum(-np.degrees(np.arctan(dx * lens.w / lens.fx)))
+    return mt, np.cumsum(-dx * hfov_deg)
 
 
 IMU_STATIONARY_DEFAULT = {
@@ -80,14 +58,15 @@ def nearest(tu: Arr, t: Arr) -> Arr:
 
 def sensor_series(
     sens: dict[str, Any] | None,
-    mser: tuple[Arr, ...] | None,
+    pan_t: Arr | None,
     times: Arr,
     ego_cfg: dict[str, Any],
     hfov_deg: float,
 ) -> dict[str, Any] | None:
-    """v26.2.11: everything the device sensors (GoPro GPMF, ``sensors.py``) give the pass, on the motion track's time
-    base ``mt`` (the motion track's own times; the analysed frame times when the run has none). None without usable
-    sensors.
+    """v26.2.11: everything the device sensors (the phone's telemetry) give the pass, on the motion track's time
+    base ``mt`` (the motion track's own times ``pan_t``; the analysed frame times when the run has none). None
+    without usable
+    sensors (no gyro / accelerometer, or too few samples).
 
     Keys: mt; cad (accelerometer step cadence, Hz or nan); stat_imu (accel + gyro quiet); heading_imu (gyro heading,
     deg, 0 at the start);
@@ -96,7 +75,7 @@ def sensor_series(
     ``select_stationary``)."""
     if not sens or "gyro" not in sens or "accl" not in sens:
         return None
-    mt = np.asarray(mser[0] if mser is not None else times, dtype=float)
+    mt = np.asarray(pan_t if pan_t is not None else times, dtype=float)
     if len(mt) < 2:
         return None
     s = imu.crop(sens, float(mt[0]) - 6.0, float(mt[-1]) + 6.0)
@@ -123,24 +102,19 @@ def sensor_series(
     )
     out["cad"] = cad[nearest(vt, mt)]
     pt, pitch, roll = imu.gravity_angles(s, {**icfg, "gravityTauS": ego_cfg.get("gravityTauS", 0.5)})
-    if is_mobile(sens):
-        # v26.5.7 (the phone's wobble: 1.6 deg per frame median): the pitch / roll at the frame's own instant, from
-        # the device gravity vector when it has one (``mobilePitchSource`` "grav"; "accl" = the low-passed
-        # accelerometer), shifted by the constant IMU / video clock offset ``mobileTimeOffsetS`` (the video frame at t
-        # shows what the IMU felt at t + off); linear in time, not the sample before
-        dev = imu.gravity_angles_device(s, icfg) if str(icfg.get("mobilePitchSource", "grav")) == "grav" else None
-        if dev is not None:
-            pt, pitch, roll = dev
-        off = float(icfg.get("mobileTimeOffsetS", 0.0))
-        out["pitchSource"] = "grav" if dev is not None else "accl"
-        if (
-            dev is None and off == 0.0
-        ):  # both switches off: exactly what v26.5.6 did (the sample at or before the frame's time)
-            out["pitch"], out["roll"] = pitch[nearest(pt, mt)], roll[nearest(pt, mt)]
-            return out
-        out["pitch"], out["roll"] = np.interp(mt + off, pt, pitch), np.interp(mt + off, pt, roll)
+    # v26.5.7 (the phone's wobble: 1.6 deg per frame median): the pitch / roll at the frame's own instant, from
+    # the device gravity vector when it has one (``mobilePitchSource`` "grav"; "accl" = the low-passed
+    # accelerometer), shifted by the constant IMU / video clock offset ``mobileTimeOffsetS`` (the video frame at t
+    # shows what the IMU felt at t + off); linear in time, not the sample before
+    dev = imu.gravity_angles_device(s, icfg) if str(icfg.get("mobilePitchSource", "grav")) == "grav" else None
+    if dev is not None:
+        pt, pitch, roll = dev
+    off = float(icfg.get("mobileTimeOffsetS", 0.0))
+    out["pitchSource"] = "grav" if dev is not None else "accl"
+    if dev is None and off == 0.0:  # both switches off: the sample at or before the frame's time
+        out["pitch"], out["roll"] = pitch[nearest(pt, mt)], roll[nearest(pt, mt)]
         return out
-    out["pitch"], out["roll"] = pitch[nearest(pt, mt)], roll[nearest(pt, mt)]
+    out["pitch"], out["roll"] = np.interp(mt + off, pt, pitch), np.interp(mt + off, pt, roll)
     return out
 
 
@@ -155,27 +129,21 @@ def gps_at(s: dict[str, Any], t: float, cfg: dict[str, Any]) -> dict[str, Any] |
     fix, dop = int(s["gps_fix"][k]), float(s["gps_dop"][k])
     good = fix >= int(cfg.get("minFix", 3)) and dop <= float(cfg.get("maxDop", 2.5)) and bool(cfg.get("enabled", True))
     has = fix >= 2
+    if str(cfg.get("speedFrom", "doppler")) == "position":
+        # v26.6.6: the trailing chord speed of the positions (causal: samples up to k only)
+        tt, e, n, ok = imu._gated_xy(s, cfg)
+        spd = imu._chord_speed_at(tt, e, n, ok, k, cfg)
+    else:
+        spd = float(s["gps"][k, 3])
     return {
         "lat": round(float(s["gps"][k, 0]), 7) if has else None,
         "lon": round(float(s["gps"][k, 1]), 7) if has else None,
         # v26.5.0: an iPhone fix without a valid speed is NaN in the sensors: None here (NaN is not JSON)
-        "speedMps": None if np.isnan(s["gps"][k, 3]) else round(float(s["gps"][k, 3]), 2),
+        "speedMps": None if np.isnan(spd) else round(spd, 2),
         "dop": round(dop, 2),
         "fix": fix,
         "good": good,
     }
-
-
-def auto_stationary(flow_stat: Arr, imu_stat: Arr) -> tuple[Arr, str]:
-    """``ego.stationarySource`` "auto": see the DECISIONS entry of v26.2.11 for the measurement behind the choice."""
-    return imu_stat, "imu"
-
-
-def is_mobile(sens: dict[str, Any] | None) -> bool:
-    """A mobile rig: the sensors come with the phone's host IMU (``imu.host``, an iPhone telemetry file). GoPro GPMF has
-    no such marker (``ego.walkingFrame`` "auto" stays off there)."""
-    imu_d = (sens or {}).get("imu")
-    return isinstance(imu_d, dict) and bool(imu_d.get("host"))
 
 
 def heading_device(source: str, sser: dict[str, Any], ego_cfg: dict[str, Any]) -> bool:

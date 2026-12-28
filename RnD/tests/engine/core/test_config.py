@@ -140,10 +140,10 @@ def test_apply_overrides_pending_keys_created() -> None:
 
     assert config.apply_overrides(_CFG, {"collision": {"source.mode": "map"}}, "collision")["source"] == {"mode": "map"}
     out = config.apply_overrides(
-        _CFG, {"collision": {"speech.predictive.enabled": True, "horizon.source": "fused"}}, "collision"
+        _CFG, {"collision": {"speech.predictive.enabled": True, "ego.headingSource": "gyro"}}, "collision"
     )
     assert out["speech"] == {"predictive": {"enabled": True}}
-    assert out["horizon"] == {"source": "fused"}
+    assert out["ego"] == {"headingSource": "gyro"}
 
 
 def test_pending_keys_and_is_pending() -> None:
@@ -153,9 +153,7 @@ def test_pending_keys_and_is_pending() -> None:
         "collision": {
             "source.mode": ("image", "map"),
             "speech.predictive.enabled": (True, False),
-            "ego.headingSource": ("auto", "imu", "gyro", "flow"),
-            "horizon.source": ("image", "gravity", "fused"),
-            "ego.cadenceSource": ("auto", "imu", "image"),
+            "ego.headingSource": ("auto", "imu", "gyro"),
         },
         "worldmap": {},
     }
@@ -197,7 +195,7 @@ def test_apply_overrides_pending_allowed_values() -> None:
     }
     with pytest.raises(config.OverrideError) as ei:
         config.apply_overrides(cfg, {"collision": {"ego.headingSource": "bogus"}}, "collision")
-    assert str(ei.value) == "overrides.collision: 'ego.headingSource' must be one of ['auto', 'imu', 'gyro', 'flow']"
+    assert str(ei.value) == "overrides.collision: 'ego.headingSource' must be one of ['auto', 'imu', 'gyro']"
     with pytest.raises(config.OverrideError) as ei2:
         config.apply_overrides(cfg, {"collision": {"speech.predictive.enabled": 1}}, "collision")
     assert str(ei2.value) == "overrides.collision: 'speech.predictive.enabled' must be a bool, not a number"

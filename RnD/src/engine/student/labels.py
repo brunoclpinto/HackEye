@@ -5,10 +5,8 @@ Geometry (all in *edge units*: pixel ``i`` covers ``[i, i + 1)``; ``cv2`` / nump
 
 * The model input is the letterbox of the source frame (``scale``, centred, black padding), e.g. 3840x2160 -> content
   1280x720 inside the 1280x736 input (8 padding rows top and bottom).
-* v26.5.2: with a pinhole ``lens`` (iPhone K, source size) the rays are the calibrated ones, ``lens=None`` is the
-  equidistant fisheye below, bit for bit.
-* The lens is the equidistant fisheye of ``engine.reference.rectify`` (``r = f_eq * theta``, ``f_eq = (W / 2) /
-  radians(hfov / 2)``, optical centre ``((W - 1) / 2, (H - 1) / 2)``). An input pixel is a ray ``(x, y, 1)`` of the lens
+* The lens is a pinhole (v26.6.3 deleted the equidistant fisheye): the calibrated ``lens`` (iPhone K, source size), else
+  the hfov-only pinhole of ``hfov_deg`` centred on the source. An input pixel is a ray ``(x, y, 1)`` of the lens
   axis frame, and the *ray range* (distance along that ray, what the reference stores) does not depend on the view.
 * ``RangeMap`` precomputes, for the landscape *label grid* (one cell per ``stride`` input pixels, default 2 -> 640x368),
   the nearest pixel of the rectified work grid of the reference. Cells whose ray leaves the rectified crop, the source
@@ -21,7 +19,6 @@ Geometry (all in *edge units*: pixel ``i`` covers ``[i, i + 1)``; ``cv2`` / nump
 from __future__ import annotations
 
 import fnmatch
-import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -29,8 +26,9 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 
+from engine.core.lens import Lens
+
 if TYPE_CHECKING:
-    from engine.core.lens import Lens
     from engine.reference import RectGeom
 
 __all__ = [
@@ -65,7 +63,6 @@ U16 = npt.NDArray[np.uint16]
 MAX_RANGE_M = 25.0
 BAND_EDGES_M = (0.0, 5.0, 10.0, 15.0, 20.0, 25.0)
 IGNORE = 255
-_FRONT_RAD = math.radians(89.0)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -87,8 +84,8 @@ def range_to_z(
 ) -> npt.NDArray[Any]:
     """Planar z-depth of a ray-range map. ``range_map`` ``(..., H, W)`` has one cell per ``src_w / W`` x ``src_h / H``
     block of the source frame; each cell is read at its source-pixel centre, whose ray is ``(x, y, 1)`` of the
-    equidistant lens (``source_plane``), so ``z = range / sqrt(1 + x^2 + y^2)``. The centre keeps its value; NaN stays
-    NaN; cells whose ray is not in front of the lens (over 89 degrees off axis) become NaN. Floats keep their dtype."""
+    pinhole lens (``source_plane``), so ``z = range / sqrt(1 + x^2 + y^2)``. The centre keeps its value; NaN stays
+    NaN. Floats keep their dtype."""
     h, w = range_map.shape[-2:]
     sx = (np.arange(w, dtype=np.float64) + 0.5) * (src_w / w) - 0.5
     sy = (np.arange(h, dtype=np.float64) + 0.5) * (src_h / h) - 0.5
@@ -100,15 +97,11 @@ def range_to_z(
     return out
 
 
-def _f_eq(src_w: int, hfov_deg: float) -> float:
-    return (src_w / 2.0) / math.radians(hfov_deg / 2.0)
-
-
 def source_to_rect(
     sx: F64, sy: F64, geom: RectGeom, src_w: int, src_h: int, hfov_deg: float, lens: Lens | None = None
 ) -> tuple[F64, F64, npt.NDArray[np.bool_]]:
     """Rectified-view pixel ``(u, v)`` (float, pixel centres on integers) of source pixels ``(sx, sy)`` (centres on
-    integers) of the equidistant fisheye, and ``front`` (the ray is within 89 degrees of the lens axis). Inverse of
+    integers) of the source, and ``front`` (always True for a pinhole). Inverse of
     ``engine.reference.rectify_map_geom``."""
     x, y, front = source_plane(sx, sy, src_w, src_h, hfov_deg, lens)
     return x * geom.f + geom.cx, y * geom.f + geom.cy, front
@@ -117,23 +110,13 @@ def source_to_rect(
 def source_plane(
     sx: F64, sy: F64, src_w: int, src_h: int, hfov_deg: float, lens: Lens | None = None
 ) -> tuple[F64, F64, npt.NDArray[np.bool_]]:
-    """Lens-axis plane coordinates ``(x, y)`` (ray ``(x, y, 1)``) of source pixels, and ``front``. ``lens`` (a pinhole
-    ``Lens`` of the source frame, v26.5.2) gives the calibrated rays ``((sx + 0.5 - cx) / fx, (sy + 0.5 - cy) / fy)``
-    and ``front`` everywhere; None = the equidistant fisheye of ``hfov_deg`` (the old maths, bit for bit)."""
-    if lens is not None and lens.model == "pinhole":
-        x = (sx + 0.5 - lens.cx) / lens.fx
-        y = (sy + 0.5 - lens.cy) / lens.fy
-        return x, y, np.ones(np.broadcast(x, y).shape, dtype=bool)
-    dx = sx - (src_w - 1) / 2.0
-    dy = sy - (src_h - 1) / 2.0
-    r = np.hypot(dx, dy)
-    theta = r / _f_eq(src_w, hfov_deg)
-    front = theta < _FRONT_RAD
-    rho = np.where(front, np.tan(np.where(front, theta, 0.0)), 0.0)
-    safe = np.where(r > 0.0, r, 1.0)
-    x = np.where(r > 0.0, rho * dx / safe, 0.0)
-    y = np.where(r > 0.0, rho * dy / safe, 0.0)
-    return x, y, front
+    """Lens-axis plane coordinates ``(x, y)`` (ray ``(x, y, 1)``) of source pixels, and ``front`` (all True). ``lens``
+    (a ``Lens`` of the source frame) gives the calibrated rays ``((sx + 0.5 - cx) / fx, (sy + 0.5 - cy) / fy)``; None =
+    the hfov-only pinhole of ``hfov_deg`` centred on the source."""
+    lens = lens if lens is not None else Lens.from_hfov(hfov_deg, src_w, src_h)
+    x = (sx + 0.5 - lens.cx) / lens.fx
+    y = (sy + 0.5 - lens.cy) / lens.fy
+    return x, y, np.ones(np.broadcast(x, y).shape, dtype=bool)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -264,7 +247,7 @@ def build_range_map(
     stride: int = 2,
     lens: Lens | None = None,
 ) -> RangeMap:
-    """The ``RangeMap`` of a landscape input ``in_w x in_h`` (letterbox of a ``src_w x src_h`` fisheye frame, lens
+    """The ``RangeMap`` of a landscape input ``in_w x in_h`` (letterbox of a ``src_w x src_h`` frame, lens
     ``hfov_deg``) onto the rectified range grid ``geom`` (the reference's work grid)."""
     sx_eff, sy_eff, pad_x, pad_y, content_h = letterbox_geometry(src_w, src_h, in_w, in_h)
     gw, gh = in_w // stride, in_h // stride

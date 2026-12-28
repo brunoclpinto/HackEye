@@ -15,13 +15,14 @@ import pytest
 
 import collision
 import worldmap
+from tests.phone_lens import PHONE_HFOV_DEG
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 NAMES = ["flat sidewalk", "building", "pole", "person", "nature sky"]
 SW, BLD, POLE, PERSON, SKY = range(5)
-GH, GW, HFOV, CAM_H, HORIZON = 135, 240, 118.0, 1.3, 0.45
+GH, GW, HFOV, CAM_H, HORIZON = 135, 240, PHONE_HFOV_DEG, 1.3, 0.45
 FPS = 6.0
 N_FRAMES = 4
 
@@ -56,7 +57,6 @@ def _scene() -> tuple[NDArray[Any], NDArray[Any], dict[str, Any]]:
     doc: dict[str, Any] = {
         "frames": [{"horizonY": HORIZON, "ego": dict(ego)} for _ in times],
         "settings": {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0},
-        "projection": "rectilinear",
         "distanceSource": "ground",
     }
     return grids, times, doc
@@ -159,17 +159,17 @@ KEYS: list[str] = [
     "t",
 ]
 DIGESTS: dict[str, list[Any]] = {
-    "agree": ["float64", [4], 3.520889703855851, 3.1554068873758996],
+    "agree": ["float64", [4], 3.4513700658256683, 3.104647745754361],
     "agreePrior": ["float64", [4], 2.0, 2.0],
     "alignDeg": ["float64", [4], 0.0, 0.0],
     "alignM": ["float64", [4], 0.0, 0.0],
     "cellM": ["float32", [], 0.10000000149011612, 0.010000000298023226],
-    "classes": ["uint8", [4, 200, 200], 22223003.0, 5666410343.0],
-    "conf": ["uint8", [4, 200, 200], 6619498.0, 886149588.0],
-    "object": ["uint8", [4, 200, 200], 40344578.0, 10287411968.0],
+    "classes": ["uint8", [4, 200, 200], 29410037.0, 7499334137.0],
+    "conf": ["uint8", [4, 200, 200], 3554099.0, 413901339.0],
+    "object": ["uint8", [4, 200, 200], 40574702.0, 10346323712.0],
     "origin": ["int32", [2], 300.0, 50000.0],
     "pose": ["float64", [4, 3], 1.2, 0.5599999999999999],
-    "surface": ["uint8", [4, 200, 200], 22566735.0, 5754517425.0],
+    "surface": ["uint8", [4, 200, 200], 29613150.0, 7551353250.0],
     "t": ["float64", [4], 1.0, 0.3888888888888889],
 }
 CELL_M = 0.10000000149011612
@@ -202,5 +202,5 @@ ATTRS: list[str] = [
     "raw_prev",
     "times",
 ]
-STEP_CLASSES: list[Any] = ["uint8", [200, 200], 6976638.0, 1778954298.0]
-STEP_CONF: list[Any] = ["uint8", [200, 200], 595531.0, 33203869.0]
+STEP_CLASSES: list[Any] = ["uint8", [200, 200], 8397582.0, 2141338452.0]
+STEP_CONF: list[Any] = ["uint8", [200, 200], 289884.0, 13769240.0]

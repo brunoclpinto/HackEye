@@ -172,7 +172,7 @@ def test_the_blockage_steps_are_the_ones_at_the_moment_the_number_is_spoken():
     n0, info0 = p.blocked_steps(_blk(), 0.67, {**cfg, "predictive": False})          # not predicted: the near edge as it is now
     assert info0 is None and abs(n0 - 5.6 / 0.67) < 1e-6
     n1, info1 = p.blocked_steps(_blk(), 0.67, {k: v for k, v in b.items() if k != "mobile"})
-    assert info1 is None and abs(n1 - 6.08 / 0.67) < 1e-6                              # a GoPro: centroid, now
+    assert info1 is None and abs(n1 - 6.08 / 0.67) < 1e-6                              # no phone: centroid, now
     n2, _ = _policy(ego_u=None).blocked_steps(_blk(), 0.67, cfg)
     assert abs(n2 - 5.6 / 0.67) < 1e-6                                                 # our speed unknown: no prediction
 

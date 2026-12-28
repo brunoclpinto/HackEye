@@ -107,7 +107,7 @@ def _build_proxy(rec: dict[str, Any]) -> None:
             "0",
             "-i",
             str(concat),
-            # Video + first audio only: GoPro files carry telemetry/timecode
+            # Video + first audio only: files may carry telemetry/timecode
             # data streams that the mp4 muxer can't (and needn't) copy.
             "-map",
             "0:v:0",

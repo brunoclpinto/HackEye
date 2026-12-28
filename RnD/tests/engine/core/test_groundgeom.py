@@ -32,74 +32,11 @@ RIGHT = [-3.0, -0.5, 0.0, 1.0, 4.0]
 REP = {"ref": 1.45}
 GH, GW = 135, 240
 
-GEOS: dict[str, tuple[int, int, float, str, float, float]] = {
-    "fish": (135, 240, 118.0, "fisheye", 1.3, 0.0),
-    "fish_roll": (135, 240, 118.0, "fisheye", 1.3, 0.05),
-    "rect": (135, 240, 90.0, "rectilinear", 1.3, 0.0),
-    "rect_roll": (135, 240, 90.0, "rectilinear", 1.3, 0.05),
-    "fish200": (135, 240, 200.0, "fisheye", 1.3, 0.0),
+GEOS: dict[str, tuple[int, int, float, float, float]] = {
+    "rect": (135, 240, 90.0, 1.3, 0.0),
+    "rect_roll": (135, 240, 90.0, 1.3, 0.05),
 }
 EXP: dict[str, dict[str, Any]] = {
-    "fish": {
-        "f": (116.53378884016742, 72.10327428330723),
-        "pitch": 0.05792311455056182,
-        "ray_dir": [
-            [-1.8371238574243907, -0.5610031002442215, 0.0, 0.8551623620563468, 2.0826739182149274],
-            [-0.7225508058489235, -0.07071467650137245, 0.0, 0.3452518853022518, 1.158977536077763],
-        ],
-        "ray_dir_s": [-0.5772250503567206, 0.3152909938923264],
-        "ground_z": [NAN, NAN, 22.45609943966668, 3.229303373747531, 1.070025273209339],
-        "ground_z_s": 3.4885004202254932,
-        "ground_z_h": [NAN, NAN, 29.365668498025656, 4.2229351810544635, 1.3992638188122124],
-        "ground_point": [
-            [NAN, NAN, 22.418438885082924, 3.1593438795978703, 0.9964384252022725],
-            [NAN, NAN, 0.0, 2.761578700890468, 2.2285137283438923],
-        ],
-        "ground_point_s": [4.4709690719035216, -2.633234394036901],
-        "ground_pixel": [
-            [130.88302599281093, 127.02320400368711, 90.39247362312965, 75.78779162791614, 65.8066096962879],
-            [-29.856496687982144, 94.8217964315863, 120.0, 131.52823416942587, 135.43296567672954],
-        ],
-        "ground_pixel_s": [119.36490879820563, 154.0437802663296],
-        "lateral_at": [-0.883103623276203, -1.1193012415340082, 0.0, 8.740988021987556, 67.09437347997235],
-        "lateral_at_s": -2.94481392253939,
-        "ground_m": [[NAN, NAN, 32.56134418751669, 4.68248989193392, 1.5515366461535414], None],
-        "ground_m_sig": [
-            [NAN, NAN, 32.56134418751669, 4.68248989193392, 1.5515366461535414],
-            [NAN, NAN, 2.914103544064636, 0.07916605432233588, 0.02055002373703959],
-        ],
-        "ground_m_none": [[NAN, NAN, NAN, NAN, NAN], [NAN, NAN, NAN, NAN, NAN]],
-    },
-    "fish_roll": {
-        "f": (116.53378884016742, 72.10327428330723),
-        "pitch": 0.05792311455056182,
-        "ray_dir": [
-            [-1.7987154419482267, -0.5567677316645162, 0.0, 0.8368382293672088, 2.0221463836784213],
-            [-0.8134657297316203, -0.09866477047797281, 0.0, 0.3875607147946043, 1.2616194282436741],
-        ],
-        "ray_dir_s": [-0.5922616513035371, 0.2860477337510943],
-        "ground_z": [NAN, NAN, 22.45609943966668, 2.922652165429354, 0.9867964144075849],
-        "ground_z_s": 3.785025231530714,
-        "ground_z_h": [NAN, NAN, 29.365668498025656, 3.821929754792232, 1.2904260803791494],
-        "ground_point": [
-            [NAN, NAN, 22.418438885082924, 2.8521775303892754, 0.9130697509122094],
-            [NAN, NAN, 0.0, 2.445787063174139, 1.9954468008211306],
-        ],
-        "ground_point_s": [4.859383686982841, -2.9314869227294515],
-        "ground_pixel": [
-            [138.29351692922032, 128.20720119630255, 90.36386399218563, 75.20126247953472, 65.03739918931139],
-            [-26.501384104017063, 97.82818291820273, 121.14414681423493, 131.92804381925995, 135.32904424766966],
-        ],
-        "ground_pixel_s": [117.59861131102438, 156.59339946185952],
-        "lateral_at": [-0.8602877109827576, -1.109060734864505, 0.0, 8.57515718118826, 65.56279404155808],
-        "lateral_at_s": -3.016315557240544,
-        "ground_m": [[NAN, NAN, 32.56134418751669, 4.237845639872563, 1.430854800890998], None],
-        "ground_m_sig": [
-            [NAN, NAN, 32.56134418751669, 4.237845639872563, 1.430854800890998],
-            [NAN, NAN, 2.9104039038710354, 0.06528147650175625, 0.018006775382549373],
-        ],
-        "ground_m_none": [[NAN, NAN, NAN, NAN, NAN], [NAN, NAN, NAN, NAN, NAN]],
-    },
     "rect": {
         "f": (152.78874536821954, 120.00000000000001),
         "pitch": 0.056190786201237096,
@@ -160,82 +97,12 @@ EXP: dict[str, dict[str, Any]] = {
         ],
         "ground_m_none": [[NAN, NAN, NAN, NAN, NAN], [NAN, NAN, NAN, NAN, NAN]],
     },
-    "fish200": {
-        "f": (68.75493541569878, -21.159237685015793),
-        "pitch": 0.09817477042468105,
-        "ray_dir": [
-            [NAN, -1.181378846366264, 0.0, 2.913307305556883, NAN],
-            [NAN, -0.14891329996213412, 0.0, 1.1761799680819713, NAN],
-        ],
-        "ray_dir_s": [-1.325824422398978, 0.7241898105540636],
-        "ground_z": [NAN, NAN, 13.262986408591825, 1.0248054309201051, NAN],
-        "ground_z_s": 1.5878448687053173,
-        "ground_z_h": [NAN, NAN, 17.343905303543153, 1.3401301788955222, NAN],
-        "ground_point": [
-            [NAN, NAN, 13.199121503891519, 0.9017252018049355, NAN],
-            [NAN, NAN, 0.0, 2.985573148673912, NAN],
-        ],
-        "ground_point_s": [1.9190240071715396, -2.752958430805918],
-        "ground_pixel": [
-            [103.87995947368074, 99.89480538400275, 78.23905943764649, 69.63132553250006, 63.749605543175484],
-            [32.31854268331935, 105.24431432591496, 120.0, 126.79699616464352, 129.10967578625187],
-        ],
-        "ground_pixel_s": [95.41248724110012, 139.96940464314773],
-        "lateral_at": [NAN, -2.3398719144789846, 0.0, 33.10956755669963, NAN],
-        "lateral_at_s": -7.172808731203731,
-        "ground_m": [[NAN, NAN, 19.231330292458146, 1.4859678748341523, NAN], None],
-        "ground_m_sig": [
-            [NAN, NAN, 19.231330292458146, 1.4859678748341523, NAN],
-            [NAN, NAN, 1.7174830537529011, 0.03727368250611423, NAN],
-        ],
-        "ground_m_none": [[NAN, NAN, NAN, NAN, NAN], [NAN, NAN, NAN, NAN, NAN]],
-    },
 }
 
 FG: dict[str, dict[str, Any]] = {
-    "fish_body": {
-        "lat": 0.15,
-        "scalars": [135, 240, 72.10327428330723, 0.45, 1.4097600000000001, 118.0, "fisheye", 0.15],
-        "lens": [135, 240, 118.0, True, 1.4097600000000001, 0.0],
-        "below": [75, [60, 134]],
-        "lane": [2378, [88, 138], [109, 125]],
-        "lane_region": [2353, [88, 138], [109, 125]],
-        "region_dilated": [9779, [18, 181], [58, 181]],
-        "floor_below": [9200, [20, 179], [60, 179]],
-        "shapes": [[135], [135, 240], [135, 240]],
-        "dtypes": ["bool", "bool"],
-        "ground_dist": [
-            2.590838118333205,
-            3.707643152239241,
-            4.0260901765969495,
-            2.590838118333205,
-            1.5092256200709047,
-            2.299459919802329,
-            2.5295753282414113,
-            1.5092256200709047,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        ],
-        "lateral_of": [
-            -8.922596529587492,
-            -2.94481392253939,
-            0.022436778697789792,
-            8.922596529587492,
-            -9.954209475631322,
-            -3.1402636667977735,
-            0.023737407424976823,
-            9.954209475631322,
-        ],
-    },
     "rect_plain": {
         "lat": 0.0,
-        "scalars": [135, 240, 120.00000000000001, 0.45, 1.3, 90.0, "rectilinear", 0.0],
+        "scalars": [135, 240, 120.00000000000001, 0.45, 1.3, 90.0, 0.0],
         "lens": None,
         "below": [75, [60, 134]],
         "lane": [2576, [92, 147], [111, 128]],
@@ -273,46 +140,6 @@ FG: dict[str, dict[str, Any]] = {
             4.979166666666666,
         ],
     },
-    "fish_nolens": {
-        "lat": -0.15,
-        "scalars": [135, 240, 72.10327428330723, 0.45, 1.2816, 118.0, "fisheye", -0.15],
-        "lens": None,
-        "below": [75, [60, 134]],
-        "lane": [2616, [99, 154], [113, 131]],
-        "lane_region": [2589, [99, 154], [113, 131]],
-        "region_dilated": [9779, [18, 181], [58, 181]],
-        "floor_below": [9200, [20, 179], [60, 179]],
-        "shapes": [[135], [135, 240], [135, 240]],
-        "dtypes": ["bool", "bool"],
-        "ground_dist": [
-            2.354332645133416,
-            2.354332645133416,
-            2.354332645133416,
-            2.354332645133416,
-            1.5596212037381698,
-            1.5596212037381698,
-            1.5596212037381698,
-            1.5596212037381698,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        ],
-        "lateral_of": [
-            -8.286724922536957,
-            -4.1260262166606605,
-            0.03467248921563568,
-            8.286724922536957,
-            -8.286724922536957,
-            -4.1260262166606605,
-            0.03467248921563568,
-            8.286724922536957,
-        ],
-    },
 }
 
 BP = (9, 119)
@@ -327,7 +154,7 @@ EF = [
     (1.0, 6.123233995736766e-17),
 ]
 
-FIELDS = ["gh", "gw", "f", "horizon", "camera_height_m", "hfov_deg", "projection", "below", "lane", "lane_region",
+FIELDS = ["gh", "gw", "f", "horizon", "camera_height_m", "hfov_deg", "below", "lane", "lane_region",
           "region_dilated", "floor_below", "lateral_offset_m", "lens", "cam", "walk_yaw_deg", "tilt"]  # fmt: skip
 GEO_NAMES = list(GEOS)
 
@@ -337,8 +164,8 @@ def _gg() -> Any:
 
 
 def _geo(name: str) -> Any:
-    gh, gw, hfov, projection, cam_h, roll = GEOS[name]
-    geo = _gg().Geometry(gh, gw, hfov, projection, cam_h)
+    gh, gw, hfov, cam_h, roll = GEOS[name]
+    geo = _gg().Geometry(gh, gw, hfov, cam_h)
     geo.roll = roll
     return geo
 
@@ -376,19 +203,9 @@ def _region() -> Any:
 
 
 FG_CASES: dict[str, dict[str, Any]] = {
-    "fish_body": {
-        "kw": {"mount": "chest", "hfov_deg": 118.0, "user_height_m": 1.78, "camera_location": "chest",
-               "camera_side": "right", "projection": "fisheye", "distance_source": "depth"},
-        "region": True, "lens": True, "k": 1.1,
-    },
     "rect_plain": {
-        "kw": {"mount": "chest", "hfov_deg": 90.0, "projection": "rectilinear"},
-        "region": False, "lens": True, "k": 1.0,
-    },
-    "fish_nolens": {
-        "kw": {"mount": "chest", "hfov_deg": 118.0, "user_height_m": 1.78, "camera_location": "chest",
-               "camera_side": "left", "projection": "fisheye"},
-        "region": True, "lens": False, "k": 1.0,
+        "kw": {"mount": "chest", "hfov_deg": 90.0},
+        "region": False, "k": 1.0,
     },
 }  # fmt: skip
 
@@ -403,7 +220,7 @@ def _frame_geo(name: str) -> tuple[Any, Any]:
     lat = gg.walking_axis_offset_m(s)
     geo = gg.frame_geometry(
         GH, GW, s.horizon_default, s.camera_height_m * case["k"], f, s.hfov_deg, cfg["geometry"]["laneHalfWidthM"],
-        _region() if case["region"] else None, cfg["roles"]["boundaryMarginPx"], s.projection, lat, case["lens"],
+        _region() if case["region"] else None, cfg["roles"]["boundaryMarginPx"], lat,
     )  # fmt: skip
     return geo, s
 
@@ -426,12 +243,12 @@ def test_facade_identity() -> None:
 @pytest.mark.parametrize("name", GEO_NAMES)
 def test_geometry_fields(name: str) -> None:
     geo = _geo(name)
-    gh, gw, hfov, projection, cam_h, roll = GEOS[name]
+    gh, gw, hfov, cam_h, roll = GEOS[name]
 
-    got = (geo.gh, geo.gw, geo.hfov, geo.fisheye, geo.cam_h, geo.roll)
-    assert got == (gh, gw, hfov, projection == "fisheye", cam_h, roll)
-    assert (geo.f_eq, geo.f_pin) == tuple(EXP[name]["f"])
-    assert _gg().Geometry(gh, gw, hfov, projection, cam_h).roll == 0.0
+    got = (geo.gh, geo.gw, geo.hfov, geo.cam_h, geo.roll)
+    assert got == (gh, gw, hfov, cam_h, roll)
+    assert geo.f_pin == tuple(EXP[name]["f"])[1]
+    assert _gg().Geometry(gh, gw, hfov, cam_h).roll == 0.0
 
 
 @pytest.mark.parametrize("name", GEO_NAMES)
@@ -495,13 +312,11 @@ def test_ground_m(name: str) -> None:
     _same(gg.ground_m(geo, ROWS, COLS, HORIZON, None), EXP[name]["ground_m_none"])
 
 
-def test_rays_above_the_horizon_and_beyond_90_degrees_are_nan() -> None:
+def test_rays_above_the_horizon_are_nan() -> None:
     gg = _gg()
-    z = gg.ground_z(_geo("fish"), ROWS, COLS, HORIZON)
-    xn, _yn = gg.ray_dir(_geo("fish200"), ROWS, COLS)
+    z = gg.ground_z(_geo("rect"), ROWS, COLS, HORIZON)
 
     assert bool(np.isnan(z[0])) and not bool(np.isnan(z[-1]))
-    assert bool(np.isnan(xn[0])) and bool(np.isnan(xn[-1]))  # the 200 deg fisheye's corner rays point backwards
 
 
 def test_frame_geo_field_order() -> None:
@@ -516,14 +331,14 @@ def test_frame_geometry(name: str) -> None:
 
     assert isinstance(geo, gg.FrameGeo)
     assert gg.walking_axis_offset_m(s) == exp["lat"]
-    assert [geo.gh, geo.gw, geo.f, geo.horizon, geo.camera_height_m, geo.hfov_deg, geo.projection,
+    assert [geo.gh, geo.gw, geo.f, geo.horizon, geo.camera_height_m, geo.hfov_deg,
             geo.lateral_offset_m] == exp["scalars"]  # fmt: skip
     if exp["lens"] is None:
         assert geo.lens is None
     else:
         lens = geo.lens
         assert isinstance(lens, groundfuse.Geometry)
-        assert [lens.gh, lens.gw, lens.hfov, lens.fisheye, lens.cam_h, lens.roll] == exp["lens"]
+        assert [lens.gh, lens.gw, lens.hfov, lens.cam_h, lens.roll] == exp["lens"]
 
     def span(a: npt.NDArray[np.bool_]) -> list[int] | None:
         idx = np.flatnonzero(a)

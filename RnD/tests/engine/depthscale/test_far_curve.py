@@ -51,7 +51,7 @@ def test_plane_lidar_anchor_resolution() -> None:
     from engine.depthscale.nolidar import resolve_anchor
 
     assert resolve_anchor("plane-lidar", True) == "plane"
-    assert resolve_anchor("plane-lidar", False) == "none"  # no LiDAR read (dropped, off, GoPro): the plain metric map
+    assert resolve_anchor("plane-lidar", False) == "none"  # no LiDAR read (dropped, off): the plain metric map
     for m in ("plane", "none", "per-frame", "initial"):
         assert resolve_anchor(m, True) == resolve_anchor(m, False) == m
 

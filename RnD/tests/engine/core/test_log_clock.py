@@ -16,28 +16,18 @@ import collision as col
 if TYPE_CHECKING:
     from types import ModuleType
 
-# bearing_deg: (x_norm, hfov_deg, projection, legacy value)
-BEARING_CASES: list[tuple[float, float, str, float]] = [
-    (0.0, 100.0, "rectilinear", -50.0),
-    (0.0, 100.0, "fisheye", -50.0),
-    (0.0, 140.0, "rectilinear", -70.0),
-    (0.0, 140.0, "fisheye", -70.0),
-    (0.25, 100.0, "rectilinear", -30.78973302883215),
-    (0.25, 100.0, "fisheye", -25.0),
-    (0.25, 140.0, "rectilinear", -53.94761126761209),
-    (0.25, 140.0, "fisheye", -35.0),
-    (0.5, 100.0, "rectilinear", 0.0),
-    (0.5, 100.0, "fisheye", 0.0),
-    (0.5, 140.0, "rectilinear", 0.0),
-    (0.5, 140.0, "fisheye", 0.0),
-    (0.9, 100.0, "rectilinear", 43.633506451993895),
-    (0.9, 100.0, "fisheye", 40.0),
-    (0.9, 140.0, "rectilinear", 65.5362310860197),
-    (0.9, 140.0, "fisheye", 56.0),
-    (1.0, 100.0, "rectilinear", 50.0),
-    (1.0, 100.0, "fisheye", 50.0),
-    (1.0, 140.0, "rectilinear", 70.0),
-    (1.0, 140.0, "fisheye", 70.0),
+# bearing_deg: (x_norm, hfov_deg, legacy value)
+BEARING_CASES: list[tuple[float, float, float]] = [
+    (0.0, 100.0, -50.0),
+    (0.0, 140.0, -70.0),
+    (0.25, 100.0, -30.78973302883215),
+    (0.25, 140.0, -53.94761126761209),
+    (0.5, 100.0, 0.0),
+    (0.5, 140.0, 0.0),
+    (0.9, 100.0, 43.633506451993895),
+    (0.9, 140.0, 65.5362310860197),
+    (1.0, 100.0, 50.0),
+    (1.0, 140.0, 70.0),
 ]
 
 # (bearing, clock_from_bearing, clock_quarter)
@@ -197,12 +187,8 @@ def test_facade_identity_log_and_clock() -> None:
 def test_bearing_deg_matches_legacy() -> None:
     bearing_deg = _engine("engine.core.clock").bearing_deg
 
-    for x_norm, hfov, projection, expected in BEARING_CASES:
-        assert bearing_deg(x_norm, hfov, projection) == pytest.approx(expected, rel=1e-12, abs=1e-12), (
-            x_norm,
-            hfov,
-            projection,
-        )
+    for x_norm, hfov, expected in BEARING_CASES:
+        assert bearing_deg(x_norm, hfov) == pytest.approx(expected, rel=1e-12, abs=1e-12), (x_norm, hfov)
 
 
 def test_clock_from_bearing_and_quarter_match_legacy() -> None:

@@ -79,14 +79,14 @@ def _range_depth_from_reference(run_dir: Path, kind: str | None, as_z: bool = Fa
     with np.load(run_dir / "depth.npz") as z:
         t, old = z["t"], z["depth"]
     dh, dw = old.shape[1:]
-    rows, cols, inside = ref.grid_to_rect_geom(960, 540, 118.0, wg, dw, dh)
+    rows, cols, inside = ref.grid_to_rect_geom(960, 540, 65.0, wg, dw, dh)
     t_kf = np.load(lib / "track.npz")["t"]
     near = np.abs(t[:, None] - t_kf[None, :]).argmin(axis=1)
     depth = np.where(inside, rng[near][:, rows, cols], np.nan)
     if as_z:  # the z-depth of the same rays: range / secant of the cell's source ray
         sx = (np.arange(dw) + 0.5) * 960 / dw - 0.5
         sy = (np.arange(dh) + 0.5) * 540 / dh - 0.5
-        px, py, _ = source_plane(np.broadcast_to(sx[None, :], (dh, dw)), np.broadcast_to(sy[:, None], (dh, dw)), 960, 540, 118.0)
+        px, py, _ = source_plane(np.broadcast_to(sx[None, :], (dh, dw)), np.broadcast_to(sy[:, None], (dh, dw)), 960, 540, 65.0)
         depth = depth / np.sqrt(1.0 + px * px + py * py)
     depth = depth.astype(np.float16)
     extra = {} if kind is None else {"kind": np.array(kind)}

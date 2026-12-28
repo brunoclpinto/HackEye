@@ -35,9 +35,9 @@ from typing import Any
 
 import numpy as np
 
-TEST = ("Chest-center-0004", "Head-center-0001")
-VAL = ("Chest-center-0003", "Head-center-0005")
-EXCLUDED = ("Head-center-0002",)
+TEST = ("Chest-left-iphone-0014", "Chest-right-iphone-0026")  # v26.6.2: the iPhone walks (the GoPro split is gone)
+VAL = ("Chest-left-iphone-0024",)
+EXCLUDED: tuple[str, ...] = ()
 VERSION = "v26.4.6"
 OBS_VERSION = "obs-v1"
 

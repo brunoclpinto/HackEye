@@ -60,19 +60,21 @@ class InitialAnchor:
     """One-shot depth anchor (``anchor: "initial"``, an older metric-depth mode): a stable but biased absolute level.
 
     Collects the per-frame ground ratios (as ``DepthAnchor`` would use) of valid frames (>= ``anchorMinCells``
-    cells; invalid frames do not count). The running median is usable from ``initialAnchorMinFrames`` (3) valid
-    ratios; at ``initialAnchorFrames`` (6) it is frozen and held for the rest of the run. ``reset()`` starts a
-    new collection (path change, only when ``recalibrateOnPathChange``). Same interface as ``DepthAnchor``.
+    cells; invalid frames do not count). v26.6.11: the collection runs in seconds (the same at any frame rate): the
+    running median is usable ``initialAnchorMinS`` (0.65) s after the first valid ratio (and from the 3rd valid one);
+    at ``initialAnchorS`` (1.65) it is frozen and held for the rest of the run. ``reset()`` starts a new collection
+    (path change, only when ``recalibrateOnPathChange``). Same interface as ``DepthAnchor``.
     """
 
     def __init__(self, dist_cfg: dict[str, Any]):
         self.min_cells = int(dist_cfg.get("anchorMinCells", 150))
-        self.n_freeze = int(dist_cfg.get("initialAnchorFrames", 6))
-        self.n_min = min(int(dist_cfg.get("initialAnchorMinFrames", 3)), self.n_freeze)
+        self.s_freeze = float(dist_cfg.get("initialAnchorS", 1.65))
+        self.s_min = min(float(dist_cfg.get("initialAnchorMinS", 0.65)), self.s_freeze)
         self.reset()
 
     def reset(self) -> None:
         self.ratios: list[float] = []
+        self.t0: float | None = None  # time of the first valid ratio
         self.frozen: float | None = None
         self._run: float | None = None
 
@@ -81,8 +83,10 @@ class InitialAnchor:
             return
         if raw is not None and cells >= self.min_cells and math.isfinite(raw) and raw > 0:
             self.ratios.append(float(raw))
-            self._run = float(np.median(self.ratios)) if len(self.ratios) >= self.n_min else None
-            if len(self.ratios) >= self.n_freeze:
+            self.t0 = t if self.t0 is None else self.t0
+            span = t - self.t0
+            self._run = float(np.median(self.ratios)) if len(self.ratios) >= 3 and span >= self.s_min - 1e-9 else None
+            if len(self.ratios) >= 3 and span >= self.s_freeze - 1e-9:
                 self.frozen = self._run
 
     @property
@@ -136,15 +140,13 @@ def plane_fit(
     f: float,
     min_rows: float,
     hfov_deg: float,
-    projection: str,
     dist_cfg: dict[str, Any],
     lens: Lens | None = None,
 ) -> PlaneFit | None:
     """Ground plane through the walking-region cells, from the z-depth map and the pixel rays (None = invalid frame).
 
     Cells: region cells >= ``min_rows`` below the anchor horizon with finite depth > 0, back-projected to camera
-    coordinates (X right, Y down, Z forward): rectilinear X = (u-0.5)W/f z, Y = (v-0.5)H/f z; fisheye (equidistant,
-    f = W / hfov rad) ray = (sin t cos p, sin t sin p, cos t), t = r/f, scaled so its Z equals z.
+    coordinates (X right, Y down, Z forward): X = (u-0.5)W/f z, Y = (v-0.5)H/f z.
     Fit in normalised form ``Y/Z = c/Z + a X/Z + b`` (plane Y = c + aX + bZ; linear, residuals are image-like and
     independent of range): deterministic RANSAC (3-point, fixed seed) for a clutter-proof start, then least
     squares on the inliers with 3 rounds rejecting residuals > 2.5x the median absolute residual.
@@ -170,19 +172,7 @@ def plane_fit(
     if ok.sum() < min_cells:
         return None
     z, px, py = z[ok], cc[ok] + 0.5 - cx, rr[ok] + 0.5 - cy
-    if projection == "fisheye":
-        f_eq = gw / math.radians(hfov_deg) if lens is None else lens.fx
-        r = np.hypot(px, py)
-        theta = r / f_eq
-        c_t = np.cos(theta)
-        if np.any(c_t <= 1e-3):
-            m = c_t > 1e-3
-            z, px, py, r, theta, c_t = z[m], px[m], py[m], r[m], theta[m], c_t[m]
-        sin_over_r = np.where(r > 0, np.sin(theta) / np.maximum(r, 1e-12), 0.0)
-        xn = sin_over_r * px / c_t  # X/Z, Y/Z of the ray
-        yn = sin_over_r * py / c_t
-    else:
-        xn, yn = px / fx, py / fy
+    xn, yn = px / fx, py / fy
     n = z.size
     if n < min_cells:
         return None
@@ -230,16 +220,18 @@ class PlaneAnchor:
     LiDAR): scale = camera height / fitted camera height.
 
     Each valid plane fit gives s_t = camera_height_m / h_d. The running median is usable from
-    ``initialAnchorMinFrames`` (3) valid frames and frozen at ``initialAnchorFrames`` (6); invalid frames do not
-    count. ``reset()`` restarts the collection. Also keeps the median pitch and camera height (depth units)."""
+    ``initialAnchorMinS`` (0.65) s after the first valid frame and frozen at ``initialAnchorS`` (1.65) s (v26.6.11:
+    seconds, the same at any frame rate; the time runs on every frame once the first fit is valid). ``reset()``
+    restarts the collection. Also keeps the median pitch and camera height (depth units)."""
 
     def __init__(self, dist_cfg: dict[str, Any], camera_height_m: float):
         self.camera_height_m = float(camera_height_m)
-        self.n_freeze = int(dist_cfg.get("initialAnchorFrames", 6))
-        self.n_min = min(int(dist_cfg.get("initialAnchorMinFrames", 3)), self.n_freeze)
+        self.s_freeze = float(dist_cfg.get("initialAnchorS", 1.65))
+        self.s_min = min(float(dist_cfg.get("initialAnchorMinS", 0.65)), self.s_freeze)
         self.reset()
 
     def reset(self) -> None:
+        self.span_s = 0.0  # seconds since the first valid fit
         self.scales: list[float] = []
         self.pitches: list[float] = []
         self.heights: list[float] = []
@@ -273,15 +265,19 @@ class PlaneAnchor:
                 a = 1.0 - math.exp(-max(dt, 0.0) / tr["emaSeconds"])
                 lh = math.log(self.h_track)
                 self.h_track = math.exp(lh + a * (math.log(fit.height_units) - lh))
-        if self.frozen or fit is None or not fit.height_units > 0:
+        if self.frozen:
+            return
+        if self.scales:
+            self.span_s += max(dt, 0.0)
+        if fit is None or not fit.height_units > 0:
             return
         self.scales.append(self.camera_height_m / fit.height_units)
         self.pitches.append(fit.pitch_deg)
         self.heights.append(fit.height_units)
-        self.frozen = len(self.scales) >= self.n_freeze
+        self.frozen = len(self.scales) >= 3 and self.span_s >= self.s_freeze - 1e-9
 
     def _med(self, v: list[float]) -> float | None:
-        return float(np.median(v)) if len(v) >= self.n_min else None
+        return float(np.median(v)) if len(v) >= 3 and self.span_s >= self.s_min - 1e-9 else None
 
     @property
     def value(self) -> float | None:

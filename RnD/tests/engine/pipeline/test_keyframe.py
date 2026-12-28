@@ -103,7 +103,7 @@ def test_item_passed_or_out_of_view_is_dropped_and_the_source_is_kept() -> None:
 def _tracks(**cfg: Any) -> Any:
     from engine.worldtracks import tracks as wt
 
-    return wt.WorldTracks({"enabled": True, **cfg}, 0.6, 118.0)
+    return wt.WorldTracks({"enabled": True, **cfg}, 0.6, 65.0)
 
 
 def _meas(tid: int, fwd: float, right: float) -> dict[str, Any]:
@@ -142,7 +142,7 @@ def _call(k: int | None, n: int = N) -> Any:
     finally:
         test_run.N_FRAMES = saved
     if k is not None:
-        a[3] = {**a[3], "perception": {"keyframeEvery": k}}
+        a[3] = {**a[3], "perception": {**a[3].get("perception", {}), "keyframeEvery": k}}
     return a
 
 
@@ -167,7 +167,9 @@ def test_keyframe_every_one_is_the_default_pass() -> None:
 
     base = _call(None)
     one = _call(1)
-    assert "perception" not in base[3] or base[3]["perception"] == {"keyframeEvery": 1}
+    assert "perception" not in base[3] or {k: v for k, v in base[3]["perception"].items() if k != "refFrameS"} == {
+        "keyframeEvery": 1
+    }
     docs = []
     for a in (base, one):
         grids, times, names, config, settings, motion, depth, sounds, wcfg, sensors = a

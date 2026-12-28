@@ -71,3 +71,8 @@ test("lidarLine: the run panel line of the LiDAR score (v26.5.0 W3)", async () =
   assert.equal(lidarLine({ collision: "c2", near: { medAbsRel: 0.9, biasRel: 0.8, coverage: 1 }, scaled: { near: { medAbsRel: 0.1, biasRel: -0.04, coverage: 0.9 } }, used: { near: { lo: 0, hi: 5, medAbsRel: 0.05, biasRel: 0.01, coverage: 0.9 } } }),
     "LiDAR 0-5 m (as used, c2): rel err 5%, bias +1%, coverage 90%");
 });
+
+test("runLabel (v26.6.0): the frame schedule a run used", () => {
+  assert.equal(runLabel({ request: { start: 0, end: 60, fps: 6.07, frameTimes: [0, 1], frameTimesFrom: "a.timings.jsonl" } }), '0:00 – 1:00 · landscape · phone frames (6.07 fps)');
+  assert.equal(runLabel({ request: { start: 0, end: 60, fps: 2, frameTimes: [0, 1] } }), '0:00 – 1:00 · landscape · frame list (2 fps)');
+});

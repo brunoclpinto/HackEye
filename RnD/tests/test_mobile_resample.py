@@ -1,4 +1,4 @@
-"""v26.5.8 W3: the phone's antialiased input downscale; the GoPro letterbox stays bilinear, bit for bit."""
+"""v26.5.8 W3: the phone's antialiased input downscale; the generic letterbox default stays bilinear (the Lab always passes INTER_AREA)."""
 import cv2
 import numpy as np
 

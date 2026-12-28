@@ -2,6 +2,16 @@
 
 from __future__ import annotations
 
+NO_LENS_MESSAGE = (
+    "This recording carries no lens information (no header field of view / frame K): the field of view comes only from "
+    "the device's lens, so it cannot be analysed."
+)
+
+NO_IMU_MESSAGE = (
+    "This recording carries no IMU (no gyroscope / accelerometer in its telemetry): "
+    "a run needs the phone's own sensors, so it cannot be analysed."
+)
+
 
 class RunError(ValueError):
     """Bad request (maps to HTTP 4xx)."""

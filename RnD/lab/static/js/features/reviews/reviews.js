@@ -8,7 +8,7 @@
 // reverts the local change. Rows are patched in place; only run/filter/add/
 // delete/time changes re-render the whole list, so a focused note never loses
 // its caret.
-import { $, fmtTime, parseTime, toast, lastAtOrBefore, ROLE_COLOR, ROLES, eventRole, beepRepeats } from "../../util/index.js";
+import { $, fmtTime, parseTime, toast, lastAtOrBefore, ROLE_COLOR, ROLES, eventRole, beepRepeats, unspokenSpan } from "../../util/index.js";
 import { api } from "../../api.js";
 import { orderCandidates, fillFor } from "../../util/autofill.js";
 import { indexAudit, auditRow, badgeInfo, passes, summaryText, FILTERS } from "./audit.js";
@@ -303,6 +303,8 @@ export class Reviews {
     }
     top.append(this._toggles(a, (v) => this.toggleVerdict(ev, v)));
     const text = el("div", "rv-text" + (a?.verdict === "remove" ? " struck" : ""), ev.text);
+    const un = unspokenSpan(ev);
+    if (un) text.append(un);
     if (ev.predicted?.textNow) text.title = `Without prediction: ${ev.predicted.textNow}`;
     li.append(top, text);
     const showNote = (a && !a.auto) || this.expanded.has(rk);   // v26.2.14: an auto-counted ✓ shows its note box only when opened

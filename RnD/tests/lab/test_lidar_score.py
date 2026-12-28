@@ -10,11 +10,13 @@ from typing import Any
 
 import numpy as np
 import pytest
+
 from fastapi.testclient import TestClient
 
 from lab import analysis, recordings, server
 from lab.stages import lidar as stage
 
+STUB_HFOV = 70.0  # the stub recording's header field of view (the old lidar stage fallback was this same 70.0)
 RUN = "0123456789ab"
 T0 = 100.0  # firstFrameHostT
 LW, LH = 32, 18
@@ -45,7 +47,7 @@ def _make(
     **npz: Any,
 ) -> Path:
     monkeypatch.setattr(analysis, "LAB_DIR", tmp_path)
-    rec: dict[str, Any] = {"id": "rec1", "lidar": None, "telemetry": None}
+    rec: dict[str, Any] = {"id": "rec1", "lidar": None, "telemetry": None, "headerDefaults": {"hfovDeg": STUB_HFOV}}
     if with_lidar:
         _lidar_file(tmp_path / "a.lidar.bin", lidar_depth)
         _telemetry(tmp_path / "a.telemetry.jsonl")
@@ -113,7 +115,7 @@ def test_range_depth_is_converted_to_z(tmp_path: Path, monkeypatch: pytest.Monke
     from engine.student.labels import range_to_z
 
     z = np.full((1, 68, 120), 2.0, np.float32)
-    secant = 2.0 / range_to_z(np.full((68, 120), 2.0, np.float32), 1280, 720, 70.0)
+    secant = 2.0 / range_to_z(np.full((68, 120), 2.0, np.float32), 1280, 720, STUB_HFOV)
     rng = (z[0] * secant)[None]
     rng[:, ~np.isfinite(rng[0])] = np.nan
     _make(tmp_path, monkeypatch, lambda k: np.full((LH, LW), 2.0), rng, [0.0], kind=np.array("range"))

@@ -20,7 +20,7 @@ The user asked for it on 2026-11-29: "prepare an md file for xcode claude-agent 
 | `<name>.live.jsonl` | **optional** (HKA26.2) | Speech and beeps of the live workflow while recording (section 10). |
 
 - **Name:** `<Location>-<side>-iphone-<NNNN>`, for example `Chest-center-iphone-0001`.
-  - `Location` is one of `Chest` / `Head` / `Hand`, and `side` is one of `left` / `center` / `right`, as in the Lab's GoPro clips (`Chest-center-0004`).
+  - `Location` is one of `Chest` / `Head` / `Hand`, and `side` is one of `left` / `center` / `right`, as in the Lab's names (`Chest-left-iphone-0014`).
   - `NNNN` is a counter. The header (4.1) carries the same information and wins if they differ.
 - **Never split a recording into chapters.** The three files share one clock (section 3).
 - **Hand-over:** the user copies the files (Files app / Finder / `devicectl`, then SFTP) to the Linux machine at `~/media/hackeye/iphone/<name>/`. Keep the files of one recording together. Do not transcode the video.
@@ -195,7 +195,7 @@ then one record per depth frame:
 | Data | Lab use |
 |---|---|
 | Video | Analysis runs (seg, depth, collision, speech, map), review playback, reference builds, training frames. |
-| `K`, `lensCalibration`, `fieldOfViewDeg` | Lens model for the iPhone camera. The GoPro clips are fisheye; the iPhone wide is close to rectilinear, so the Lab needs this instead of its HERO5 presets. |
+| `K`, `lensCalibration`, `fieldOfViewDeg` | Lens model for the iPhone camera. The iPhone wide is close to rectilinear (the pinhole `K` the Lab builds its lens from). |
 | `imu` | Gait cadence and step check (scale), heading (gyro), camera tilt / horizon from gravity, a stationary-user signal. |
 | `gps` | Path-length scale check of the reference; walk map. |
 | `frame` exposure / ISO | Motion-blur and low-light flags. |

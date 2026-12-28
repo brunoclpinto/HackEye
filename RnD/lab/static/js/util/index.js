@@ -62,6 +62,13 @@ export function lastAtOrBefore(arr, t, key = (x) => x.t) {
   return ans;
 }
 
+/** v26.6.0: the tolerance (s) between an analysed frame's time and the presentation time of the same frame in the proxy video (the
+ *  phone's frame time vs the proxy's 30 fps grid differ by up to ~1 ms: a frame at 3.3335 s is shown at mediaTime 3.33333). Frames are >= 1/30 s apart. */
+export const FRAME_T_EPS = 0.002;
+
+/** Index of the analysed frame on screen at playhead `t`: the last one at or before `t` (+ FRAME_T_EPS), or -1. */
+export const frameAt = (arr, t, key = (x) => x.t) => lastAtOrBefore(arr, t + FRAME_T_EPS, key);
+
 /** Index of the first element with arr[i].t >= t (arr.length if none). */
 export function firstAtOrAfter(arr, t, key = (x) => x.t) {
   let lo = 0, hi = arr.length;
@@ -89,4 +96,19 @@ export function beepRepeats(ev, tones) {
   if (ts.length < 2) return { n: ts.length, intervalS: null };
   const gaps = ts.slice(1).map((t, i) => t - ts[i]).sort((a, b) => a - b);
   return { n: ts.length, intervalS: gaps[Math.floor(gaps.length / 2)] };
+}
+
+/** v26.6.0: the part of a speech event that was NOT spoken (noCut continuation, `merged: true`), or "". `text` is what was spoken; only
+ *  it goes to speechSynthesis. The review rows and the App-vs-Lab lists show this part greyed after the text. */
+export function unspokenOf(ev) {
+  return typeof ev?.unspoken === "string" ? ev.unspoken : "";
+}
+
+/** The greyed `unspoken` span for an event (null when the event has none). */
+export function unspokenSpan(ev) {
+  const u = unspokenOf(ev);
+  if (!u) return null;
+  const sp = document.createElement("span");
+  sp.className = "unspoken"; sp.textContent = ` ${u}`; sp.title = "not spoken (noCut)";
+  return sp;
 }

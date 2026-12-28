@@ -1,24 +1,12 @@
 """Characterisation tests for engine.depthscale (v26.3.0 p2-08): anchors.py and scale.py.
 
-Every expected literal at the bottom of this file was printed by the legacy ``collision`` functions
-(``_DepthAnchor``, ``_InitialAnchor``, ``_ground_anchor``, ``_PlaneFit``, ``_plane_fit``, ``_PlaneAnchor``,
-``_DepthScale``, ``_item_depth_m``, ``_ground_depth_distance``) in the hackeye-rnd image on the pre-move code,
-by running the same helper functions (``_anchor_run`` ... ``_ground_distance_run``) with the legacy names.
-After the move the legacy names are the engine objects, so the literals are pinned.
-
-The inputs come from tests/fixtures/chest0004_review10.npz (window w0: grids and DA2 metric depth maps, read
-straight from the npz) and from synthetic data. The collision config is read straight from
-common/config/collision.json. The engine modules are imported inside each test function.
-"""
+(v26.6.2: the tests on GoPro fixtures were removed.)"""
 
 from __future__ import annotations
 
 import dataclasses
-import functools
 import importlib
-import json
 import math
-from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -27,9 +15,7 @@ import numpy.typing as npt
 import pytest
 
 import collision
-from common_paths import find_common_dir
 
-FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "chest0004_review10"
 FRAME_INDICES = list(range(0, 144, 6))
 ITEM_FRAMES = [24, 60, 96, 132]
 
@@ -82,147 +68,8 @@ class Setup:
     surf_lut: npt.NDArray[np.bool_]
 
 
-@functools.cache
-def _setup() -> Setup:
-    from engine.core.geom import focal_px
-    from engine.core.settings import resolve_settings
-
-    config: dict[str, Any] = json.loads((find_common_dir() / "config" / "collision.json").read_text())
-    meta = json.loads(FIXTURE.with_suffix(".json").read_text())
-    s = meta["settings"]
-    settings = resolve_settings(
-        config,
-        s["mount"],
-        s["hfovDeg"],
-        s["cameraHeightM"],
-        s["stepLengthM"],
-        projection=s.get("projection"),
-        distance_source=s.get("distanceSource", "ground"),
-        user_height_m=s.get("userHeightM"),
-        camera_location=s.get("cameraLocation"),
-        camera_side=s.get("cameraSide"),
-        object_distance=s.get("objectDistance"),
-        use_horizon=s.get("useHorizon"),
-    )
-    ids = collision.resolve_class_ids(config, meta["classNames"])
-    z = np.load(FIXTURE.with_suffix(".npz"))
-    grids, depth, times = z["w0_grids"], z["w0_depth"], z["w0_t"]
-    gh, gw = int(grids.shape[1]), int(grids.shape[2])
-    lut = np.zeros(256, dtype=bool)
-    for ids_arr in ids.surface_groups.values():
-        lut[np.asarray(ids_arr)] = True
-    frames = [
-        Frame(
-            i,
-            float(times[i]),
-            grids[i],
-            depth[i],
-            collision.walking_region(grids[i], ids, config),
-            settings.horizon_default,
-        )
-        for i in FRAME_INDICES + ITEM_FRAMES
-    ]
-    return Setup(
-        config,
-        settings,
-        ids,
-        focal_px(gw, settings.hfov_deg),
-        gh,
-        gw,
-        float(config["tracking"]["motionMinRowsBelowHorizon"]),
-        float(settings.horizon_default),
-        frames,
-        lut,
-    )
-
-
-def _frame_items(fr: Frame) -> list[Any]:
-    from engine.core.groundgeom import frame_geometry, walking_axis_offset_m
-
-    st = _setup()
-    geo = frame_geometry(
-        st.gh,
-        st.gw,
-        fr.horizon,
-        st.settings.camera_height_m,
-        st.f,
-        st.settings.hfov_deg,
-        st.config["geometry"]["laneHalfWidthM"],
-        fr.region,
-        st.config["roles"]["boundaryMarginPx"],
-        st.settings.projection,
-        walking_axis_offset_m(st.settings),
-        False,
-    )
-    items: list[Any] = collision.detect_items(fr.grid, st.ids, geo, st.config, None)
-    return items
-
-
 def _fit_tuple(fit: Any) -> Digest:
     return None if fit is None else [fit.height_units, fit.pitch_deg, fit.inliers, fit.fraction]
-
-
-def _anchor_run(m: Any) -> Digest:
-    """ground_anchor / plane_fit on the fixture frames, and the three anchor objects fed with them."""
-    st = _setup()
-    dist = st.config["distance"]
-    per_frame = m.DepthAnchor(dist)
-    initial = m.InitialAnchor(dist)
-    plane = m.PlaneAnchor(dist, st.settings.camera_height_m)
-    out: list[Digest] = []
-    prev_t = 0.0
-    for fr in st.frames[: len(FRAME_INDICES)]:
-        dt = max(0.0, fr.t - prev_t)
-        prev_t = fr.t
-        raw, cells = m.ground_anchor(
-            fr.region, fr.dmap, st.anchor_horizon, st.settings.camera_height_m, st.gh, st.gw, st.f, st.anchor_rows
-        )
-        fit = m.plane_fit(
-            fr.region,
-            fr.dmap,
-            st.anchor_horizon,
-            st.gh,
-            st.gw,
-            st.f,
-            st.anchor_rows,
-            st.settings.hfov_deg,
-            st.settings.projection,
-            dist,
-        )
-        fit_rect = m.plane_fit(
-            fr.region,
-            fr.dmap,
-            st.anchor_horizon,
-            st.gh,
-            st.gw,
-            st.f,
-            st.anchor_rows,
-            st.settings.hfov_deg,
-            "rectilinear",
-            dist,
-        )
-        per_frame.update(fr.t, dt, raw, cells)
-        initial.update(fr.t, dt, raw, cells)
-        plane.update(fit)
-        out.append(
-            {
-                "i": fr.index,
-                "ground": [raw, cells],
-                "fit": _fit_tuple(fit),
-                "fitRect": _fit_tuple(fit_rect),
-                "perFrame": per_frame.value,
-                "initial": [initial.value, initial.frozen, len(initial.ratios)],
-                "plane": [
-                    plane.value,
-                    plane.pitch_deg,
-                    plane.height_units,
-                    plane.frozen,
-                    len(plane.scales),
-                    _fit_tuple(plane.fit),
-                ],
-            }
-        )
-    return out
 
 
 def _anchor_sequences(m: Any) -> Digest:
@@ -252,18 +99,20 @@ def _anchor_sequences(m: Any) -> Digest:
     d = m.DepthAnchor({})
     defaults = [d.min_cells, d.tau_s, d.hold_s, d.log_a, d.last_t]
 
-    ini = m.InitialAnchor({"anchorMinCells": 100, "initialAnchorFrames": 5, "initialAnchorMinFrames": 2})
+    # v26.6.11: seconds, one frame per 0.1 s
+    ini = m.InitialAnchor({"anchorMinCells": 100, "initialAnchorS": 0.5, "initialAnchorMinS": 0.2})
     ini_vals: list[Digest] = []
-    for raw, cells in [(1.0, 200), (4.0, 50), (2.0, 200), (8.0, 200), (3.0, 200), (5.0, 200), (100.0, 200)]:
-        ini.update(0.0, 0.1, raw, cells)
+    ini_seq = [(1.0, 200), (4.0, 50), (2.0, 200), (8.0, 200), (3.0, 200), (5.0, 200), (100.0, 200)]
+    for k, (raw, cells) in enumerate(ini_seq):
+        ini.update(0.1 * k, 0.1, raw, cells)
         ini_vals.append([ini.value, ini.frozen, list(ini.ratios)])
     ini.reset()
     after_reset = [ini.value, ini.frozen, list(ini.ratios)]
-    ini_clamped = m.InitialAnchor({"initialAnchorFrames": 2, "initialAnchorMinFrames": 9})
+    ini_clamped = m.InitialAnchor({"initialAnchorS": 0.2, "initialAnchorMinS": 0.9})
     ini_default = m.InitialAnchor({})
-    cfgs = [ini_clamped.n_freeze, ini_clamped.n_min, ini_default.n_freeze, ini_default.n_min, ini_default.min_cells]
+    cfgs = [ini_clamped.s_freeze, ini_clamped.s_min, ini_default.s_freeze, ini_default.s_min, ini_default.min_cells]
 
-    pa = m.PlaneAnchor({"initialAnchorFrames": 4, "initialAnchorMinFrames": 2}, 1.3)
+    pa = m.PlaneAnchor({"initialAnchorS": 0.5, "initialAnchorMinS": 0.3}, 1.3)
     plane_vals: list[Digest] = []
     for fit in [
         m.PlaneFit(0.2, 4.0, 400, 0.9),
@@ -274,12 +123,12 @@ def _anchor_sequences(m: Any) -> Digest:
         m.PlaneFit(0.21, 3.0, 410, 0.95),
         m.PlaneFit(0.5, 9.0, 410, 0.95),
     ]:
-        pa.update(fit)
+        pa.update(fit, 0.1)
         plane_vals.append([pa.value, pa.pitch_deg, pa.height_units, pa.frozen, list(pa.scales), _fit_tuple(pa.fit)])
     pa.reset()
     plane_reset = [pa.value, pa.pitch_deg, pa.height_units, pa.frozen, pa.scales, pa.pitches, pa.heights, pa.fit]
     pd = m.PlaneAnchor({}, 1.45)
-    plane_defaults = [pd.camera_height_m, pd.n_freeze, pd.n_min]
+    plane_defaults = [pd.camera_height_m, pd.s_freeze, pd.s_min]
     return {
         "perFrame": per_frame,
         "tau0": tau0,
@@ -293,23 +142,15 @@ def _anchor_sequences(m: Any) -> Digest:
     }
 
 
-def _synthetic_plane(
-    projection: str, outliers: int, seed: int = 7, hfov: float = 118.0
-) -> tuple[Any, Any, float, float]:
-    """(region, dmap, f, horizon) of a tilted ground plane (c=1.3, a=0.05, b=0.12) seen through ``projection``."""
+def _synthetic_plane(outliers: int, seed: int = 7, hfov: float = 65.0) -> tuple[Any, Any, float, float]:
+    """(region, dmap, f, horizon) of a tilted ground plane (c=1.3, a=0.05, b=0.12) seen through the pinhole lens."""
     gh, gw = 135, 240
-    f = gw / math.radians(hfov) if projection == "fisheye" else (gw / 2.0) / math.tan(math.radians(hfov) / 2.0)
+    f = (gw / 2.0) / math.tan(math.radians(hfov) / 2.0)
     mask = np.zeros((gh, gw), dtype=bool)
     mask[70:, 40:200] = True
     rows, cols = np.mgrid[0:gh, 0:gw]
     px, py = cols + 0.5 - gw / 2.0, rows + 0.5 - gh / 2.0
-    if projection == "fisheye":
-        r = np.hypot(px, py)
-        theta = r / f
-        sin_over_r = np.where(r > 0, np.sin(theta) / np.maximum(r, 1e-12), 0.0)
-        xn, yn = sin_over_r * px / np.cos(theta), sin_over_r * py / np.cos(theta)
-    else:
-        xn, yn = px / f, py / f
+    xn, yn = px / f, py / f
     a, b, c = 0.05, 0.12, 1.3
     with np.errstate(divide="ignore", invalid="ignore"):
         z = c / (yn - a * xn - b)
@@ -327,25 +168,20 @@ def _synthetic_plane(
 def _plane_run(m: Any) -> Digest:
     dist: dict[str, Any] = {"anchorMinCells": 150}
     out: dict[str, Any] = {}
-    for proj in ("rectilinear", "fisheye"):
-        for outliers in (0, 600, 6000):
-            region, dmap, f, hz = _synthetic_plane(proj, outliers)
-            fit = m.plane_fit(region, dmap, hz, 135, 240, f, 8.0, 118.0, proj, dist)
-            again = m.plane_fit(region, dmap, hz, 135, 240, f, 8.0, 118.0, proj, dist)
-            out[f"{proj}-{outliers}"] = [_fit_tuple(fit), _fit_tuple(again)]
-    region, dmap, f, hz = _synthetic_plane("rectilinear", 600)
-    out["noRegion"] = _fit_tuple(m.plane_fit(None, dmap, hz, 135, 240, f, 8.0, 118.0, "rectilinear", dist))
-    out["tooFewCells"] = _fit_tuple(
-        m.plane_fit(region, dmap, hz, 135, 240, f, 8.0, 118.0, "rectilinear", {"anchorMinCells": 20000})
-    )
-    out["minRowsAll"] = _fit_tuple(m.plane_fit(region, dmap, hz, 135, 240, f, 200.0, 118.0, "rectilinear", dist))
+    for outliers in (0, 600, 6000):
+        region, dmap, f, hz = _synthetic_plane(outliers)
+        fit = m.plane_fit(region, dmap, hz, 135, 240, f, 8.0, 65.0, dist)
+        again = m.plane_fit(region, dmap, hz, 135, 240, f, 8.0, 65.0, dist)
+        out[f"rectilinear-{outliers}"] = [_fit_tuple(fit), _fit_tuple(again)]
+    region, dmap, f, hz = _synthetic_plane(600)
+    out["noRegion"] = _fit_tuple(m.plane_fit(None, dmap, hz, 135, 240, f, 8.0, 65.0, dist))
+    out["tooFewCells"] = _fit_tuple(m.plane_fit(region, dmap, hz, 135, 240, f, 8.0, 65.0, {"anchorMinCells": 20000}))
+    out["minRowsAll"] = _fit_tuple(m.plane_fit(region, dmap, hz, 135, 240, f, 200.0, 65.0, dist))
     out["strictFraction"] = _fit_tuple(
-        m.plane_fit(
-            region, dmap, hz, 135, 240, f, 8.0, 118.0, "rectilinear", {**dist, "planeMinInlierFraction": 0.9999}
-        )
+        m.plane_fit(region, dmap, hz, 135, 240, f, 8.0, 65.0, {**dist, "planeMinInlierFraction": 0.9999})
     )
     out["tightNormal"] = _fit_tuple(
-        m.plane_fit(region, dmap, hz, 135, 240, f, 8.0, 118.0, "rectilinear", {**dist, "planeMaxNormalDeg": 1.0})
+        m.plane_fit(region, dmap, hz, 135, 240, f, 8.0, 65.0, {**dist, "planeMaxNormalDeg": 1.0})
     )
     out["fewTrials"] = _fit_tuple(
         m.plane_fit(
@@ -356,14 +192,11 @@ def _plane_run(m: Any) -> Digest:
             240,
             f,
             8.0,
-            118.0,
-            "rectilinear",
+            65.0,
             {**dist, "planeRansacTrials": 2, "planeRansacTol": 0.005},
         )
     )
-    out["nanDepth"] = _fit_tuple(
-        m.plane_fit(region, np.full_like(dmap, np.nan), hz, 135, 240, f, 8.0, 118.0, "rectilinear", dist)
-    )
+    out["nanDepth"] = _fit_tuple(m.plane_fit(region, np.full_like(dmap, np.nan), hz, 135, 240, f, 8.0, 65.0, dist))
     out["groundAnchorSynthetic"] = list(m.ground_anchor(region, dmap, hz, 1.3, 135, 240, f, 8.0))
     out["groundAnchorNoRegion"] = list(m.ground_anchor(None, dmap, hz, 1.3, 135, 240, f, 8.0))
     out["groundAnchorNoRows"] = list(m.ground_anchor(region, dmap, hz, 1.3, 135, 240, f, 500.0))
@@ -454,128 +287,6 @@ def _scale_run(m: Any) -> Digest:
     }
 
 
-def _item_depth_run(m: Any) -> Digest:
-    st = _setup()
-    out: list[Digest] = []
-    for fr in st.frames[len(FRAME_INDICES) :]:
-        items = _frame_items(fr)
-        rows: list[Digest] = []
-        for it in items:
-            rows.append(
-                [
-                    it.class_name,
-                    it.group,
-                    it.base_row,
-                    it.base_col,
-                    m.item_depth_m(it, fr.dmap, st.gh, st.gw, 0.25),
-                    m.item_depth_m(it, fr.dmap, st.gh, st.gw, 1.0),
-                    m.item_depth_m(it, fr.dmap, st.gh, st.gw, 0.01),
-                    m.item_depth_m(it, np.asarray(fr.dmap, dtype=np.float32)[::2, ::3], st.gh, st.gw, 0.25),
-                ]
-            )
-        out.append([fr.index, rows])
-    # explicit cells and edge cases
-    fr = st.frames[len(FRAME_INDICES)]
-    items = _frame_items(fr)
-    edge: dict[str, Digest] = {"nItems": len(items)}
-    it0 = items[0]
-    cells = (np.array([100, 101, 102, 130]), np.array([10, 11, 12, 239]))
-    edge["cells"] = m.item_depth_m(dataclasses.replace(it0, depth_cells=cells), fr.dmap, st.gh, st.gw, 0.5)
-    edge["emptyCells"] = m.item_depth_m(
-        dataclasses.replace(it0, depth_cells=(np.array([], dtype=int), np.array([], dtype=int))),
-        fr.dmap,
-        st.gh,
-        st.gw,
-        0.5,
-    )
-    mask = np.zeros((4, 5), dtype=bool)
-    mask[1:4, 2:5] = True
-    shaped = dataclasses.replace(it0, depth_cells=None, shape=(mask, 100, 60))
-    edge["shape"] = m.item_depth_m(shaped, fr.dmap, st.gh, st.gw, 0.4)
-    edge["noValid"] = m.item_depth_m(shaped, np.zeros((68, 120), dtype=np.float32), st.gh, st.gw, 0.4)
-    nanmap = np.full((68, 120), np.nan, dtype=np.float32)
-    nanmap[40:, :] = np.arange(120, dtype=np.float32)[None, :] % 7 - 1.0
-    edge["nanMap"] = m.item_depth_m(shaped, nanmap, st.gh, st.gw, 1.0)
-    edge["emptyMask"] = m.item_depth_m(
-        dataclasses.replace(it0, depth_cells=None, shape=(np.zeros((3, 3), dtype=bool), 0, 0)),
-        fr.dmap,
-        st.gh,
-        st.gw,
-        0.5,
-    )
-    return {"frames": out, "edge": edge}
-
-
-def _ground_distance_run(m: Any) -> Digest:
-    from engine.core.distfuse import settings as dist_settings
-    from engine.core.groundgeom import Geometry
-    from engine.core.types import Track
-
-    st = _setup()
-    cfg = dist_settings(st.config["distance"])
-    geo = Geometry(st.gh, st.gw, st.settings.hfov_deg, st.settings.projection, st.settings.camera_height_m)
-    reps: dict[str, dict[str, Any]] = {
-        "flat": {"ref": 1.0, "sigmaRows": 0.5},
-        "curve": {"ref": 1.1, "sigmaRows": 1.5, "curve": [[3.0, 1.0], [8.0, 0.95], [12.0, 0.8], [16.0, 0.5]]},
-    }
-    out: list[Digest] = []
-    detail: list[Digest] = []
-    for fr in st.frames[len(FRAME_INDICES) :]:
-        for rep_name, rep in reps.items():
-            for mode in ("depth", "ground-contact", "ground+depth"):
-                for contact_s_delta in (None, 0.02):
-                    rows: list[Digest] = []
-                    for it in _frame_items(fr):
-                        d_raw = m.item_depth_m(it, fr.dmap, st.gh, st.gw, 0.25)
-                        if d_raw is None:
-                            continue
-                        w = dataclasses.replace(it, depth_m=d_raw)
-                        tr = Track.__new__(Track)
-                        tr.contact_s = None if contact_s_delta is None else it.contact_y + contact_s_delta
-                        d = m.ground_depth_distance(w, tr, fr.grid, st.surf_lut, fr.horizon, geo, st.gh, rep, cfg, mode)
-                        rows.append([it.class_name, d_raw, d, w.raw_depth_m, w.ground_m, w.dist_source])
-                        if (
-                            fr.index == ITEM_FRAMES[0]
-                            and rep_name == "curve"
-                            and mode == "ground+depth"
-                            and contact_s_delta is None
-                        ):
-                            detail.append(rows[-1])
-                    out.append(
-                        [
-                            fr.index,
-                            rep_name,
-                            mode,
-                            contact_s_delta,
-                            len(rows),
-                            sum(r[2] for r in rows),
-                            sum(r[3] for r in rows),
-                            sum(r[4] is not None for r in rows),
-                            ",".join(r[5] for r in rows),
-                            rows[0] if rows else None,
-                            rows[-1] if rows else None,
-                        ]
-                    )
-    edge: dict[str, Digest] = {}
-    fr = st.frames[len(FRAME_INDICES)]
-    base = next(i for i in _frame_items(fr) if i.base_row >= 0)
-    tr = Track.__new__(Track)
-    tr.contact_s = None
-    overrides: dict[str, dict[str, Any]] = {
-        "clipped": {"clipped": True},
-        "noBase": {"base_col": -1},
-        "lastRow": {"base_row": st.gh - 1},
-        "horizonAbove": {"contact_y": 0.2, "base_row": 20},
-    }
-    for name, kw in overrides.items():
-        w = dataclasses.replace(base, depth_m=6.0, **kw)
-        d = m.ground_depth_distance(
-            w, tr, fr.grid, st.surf_lut, fr.horizon, geo, st.gh, reps["curve"], cfg, "ground+depth"
-        )
-        edge[name] = [d, w.raw_depth_m, w.ground_m, w.dist_source]
-    return {"digests": out, "detail": detail, "edge": edge}
-
-
 NAMES = [
     "DepthAnchor",
     "InitialAnchor",
@@ -647,57 +358,6 @@ def test_plane_fit_fields() -> None:
     assert fit != PlaneFit(0.25, 5.0, 400, 0.8)
 
 
-def test_attribute_lists() -> None:
-    from engine.depthscale.anchors import DepthAnchor, InitialAnchor, PlaneAnchor
-    from engine.depthscale.scale import DepthScale
-
-    dist = _setup().config["distance"]
-    ego = _setup().config["ego"]
-    assert list(vars(DepthAnchor(dist))) == EXP_ATTRS["DepthAnchor"]
-    assert list(vars(InitialAnchor(dist))) == EXP_ATTRS["InitialAnchor"]
-    assert list(vars(PlaneAnchor(dist, 1.3))) == EXP_ATTRS["PlaneAnchor"]
-    assert list(vars(DepthScale(ego, dist))) == EXP_ATTRS["DepthScale"]
-    for cls, props in EXP_PROPERTIES.items():
-        owner = {
-            "DepthAnchor": DepthAnchor,
-            "InitialAnchor": InitialAnchor,
-            "PlaneAnchor": PlaneAnchor,
-            "DepthScale": DepthScale,
-        }[cls]
-        assert sorted(k for k, v in vars(owner).items() if isinstance(v, property)) == props, cls
-
-
-def test_config_values_read_by_constructors() -> None:
-    from engine.depthscale.anchors import DepthAnchor, InitialAnchor, PlaneAnchor
-    from engine.depthscale.scale import DepthScale
-
-    dist = _setup().config["distance"]
-    ego = _setup().config["ego"]
-    a = DepthAnchor(dist)
-    assert [a.min_cells, a.tau_s, a.hold_s, a.log_a, a.last_t] == EXP_CONFIG["DepthAnchor"]
-    i = InitialAnchor(dist)
-    assert [i.min_cells, i.n_freeze, i.n_min] == EXP_CONFIG["InitialAnchor"]
-    p = PlaneAnchor(dist, 1.3)
-    assert [p.camera_height_m, p.n_freeze, p.n_min] == EXP_CONFIG["PlaneAnchor"]
-    s = DepthScale(ego, dist)
-    assert [
-        s.window_s,
-        s.min_samples,
-        s.tau_min_s,
-        s.tau_s,
-        s.max_rate,
-        s.lo,
-        s.hi,
-        s.max_bearing,
-        s.min_speed,
-    ] == EXP_CONFIG["DepthScale"]
-
-
-def test_anchors_on_fixture_frames() -> None:
-    got = _anchor_run(_engine())
-    _close(got, EXP_ANCHOR_RUN)
-
-
 def test_anchor_update_sequences() -> None:
     _close(_anchor_sequences(_engine()), EXP_ANCHOR_SEQUENCES)
 
@@ -706,7 +366,7 @@ def test_plane_fit_synthetic_and_deterministic() -> None:
     got = _plane_run(_engine())
     _close(got, EXP_PLANE_RUN)
     # the synthetic planes were fitted twice (`fit`, `again`): RANSAC is seeded per call, so both runs are equal
-    twice = [k for k in got if k.startswith(("fisheye-", "rectilinear-"))]
+    twice = [k for k in got if k.startswith("rectilinear-")]
     assert twice
     for key in twice:
         first, second = got[key]
@@ -715,17 +375,6 @@ def test_plane_fit_synthetic_and_deterministic() -> None:
 
 def test_depth_scale_sequences() -> None:
     _close(_scale_run(_engine()), EXP_SCALE_RUN)
-
-
-def test_item_depth_m_on_fixture_items() -> None:
-    got = _item_depth_run(_engine())
-    _close(got, EXP_ITEM_DEPTH)
-
-
-def test_ground_depth_distance_fields_written() -> None:
-    got = _ground_distance_run(_engine())
-    assert len(got["digests"]) == 48
-    _close(got, EXP_GROUND_DISTANCE)
 
 
 # --- characterisation literals (printed by the legacy code) ---
@@ -1071,19 +720,19 @@ EXP_ANCHOR_SEQUENCES: Any = {
     "initial": [
         [None, None, [1.0]],
         [None, None, [1.0]],
-        [1.5, None, [1.0, 2.0]],
+        [None, None, [1.0, 2.0]],
         [2.0, None, [1.0, 2.0, 8.0]],
         [2.5, None, [1.0, 2.0, 8.0, 3.0]],
         [3.0, 3.0, [1.0, 2.0, 8.0, 3.0, 5.0]],
         [3.0, 3.0, [1.0, 2.0, 8.0, 3.0, 5.0]],
     ],
     "afterReset": [None, None, []],
-    "initialCfg": [2, 2, 6, 3, 150],
+    "initialCfg": [0.2, 0.2, 1.65, 0.65, 150],
     "plane": [
         [None, None, None, False, [6.5], [0.2, 4.0, 400, 0.9]],
         [None, None, None, False, [6.5], None],
         [None, None, None, False, [6.5], [-1.0, 1.0, 400, 0.9]],
-        [5.85, 5.0, 0.225, False, [6.5, 5.2], [0.25, 6.0, 380, 0.8]],
+        [None, None, None, False, [6.5, 5.2], [0.25, 6.0, 380, 0.8]],
         [5.2, 5.0, 0.25, False, [6.5, 5.2, 4.333333333333334], [0.3, 5.0, 390, 0.7]],
         [
             5.695238095238095,
@@ -1103,28 +752,19 @@ EXP_ANCHOR_SEQUENCES: Any = {
         ],
     ],
     "planeReset": [None, None, None, False, [], [], [], None],
-    "planeDefaults": [1.45, 6, 3],
+    "planeDefaults": [1.45, 1.65, 0.65],
 }
 
 EXP_PLANE_RUN: Any = {
     "rectilinear-0": [
-        [1.2891565959068434, -6.834219054016239, 9159, 0.9540625],
-        [1.2891565959068434, -6.834219054016239, 9159, 0.9540625],
+        [1.2892779694071543, -6.8334172382720215, 6560, 0.6833333333333333],
+        [1.2892779694071543, -6.8334172382720215, 6560, 0.6833333333333333],
     ],
     "rectilinear-600": [
-        [1.2891576216278147, -6.834194420429211, 8625, 0.8984375],
-        [1.2891576216278147, -6.834194420429211, 8625, 0.8984375],
+        [1.2892713293506404, -6.83346311599712, 6177, 0.6434375],
+        [1.2892713293506404, -6.83346311599712, 6177, 0.6434375],
     ],
     "rectilinear-6000": [None, None],
-    "fisheye-0": [
-        [1.2891656554939825, -6.834102694874043, 8341, 0.8688541666666667],
-        [1.2891656554939825, -6.834102694874043, 8341, 0.8688541666666667],
-    ],
-    "fisheye-600": [
-        [1.2891642761085778, -6.834119763602333, 7841, 0.8167708333333333],
-        [1.2891642761085778, -6.834119763602333, 7841, 0.8167708333333333],
-    ],
-    "fisheye-6000": [None, None],
     "noRegion": None,
     "tooFewCells": None,
     "minRowsAll": None,
@@ -1132,7 +772,7 @@ EXP_PLANE_RUN: Any = {
     "tightNormal": None,
     "fewTrials": None,
     "nanDepth": None,
-    "groundAnchorSynthetic": [0.7593957637491848, 9600],
+    "groundAnchorSynthetic": [0.4279071311426076, 9600],
     "groundAnchorNoRegion": [None, 0],
     "groundAnchorNoRows": [None, 0],
     "groundAnchorNan": [None, 0],
@@ -1985,8 +1625,8 @@ EXP_GROUND_DISTANCE: Any = {
 
 EXP_ATTRS: Any = {
     "DepthAnchor": ["min_cells", "tau_s", "hold_s", "log_a", "last_t"],
-    "InitialAnchor": ["min_cells", "n_freeze", "n_min", "ratios", "frozen", "_run"],
-    "PlaneAnchor": ["camera_height_m", "n_freeze", "n_min", "scales", "pitches", "heights", "frozen", "fit"],
+    "InitialAnchor": ["min_cells", "s_freeze", "s_min", "ratios", "t0", "frozen", "_run"],
+    "PlaneAnchor": ["camera_height_m", "s_freeze", "s_min", "span_s", "scales", "pitches", "heights", "frozen", "fit"],
     "DepthScale": [
         "window_s",
         "min_samples",
@@ -2014,8 +1654,8 @@ EXP_PROPERTIES: Any = {
 
 EXP_CONFIG: Any = {
     "DepthAnchor": [150, 0.4, 2.0, None, -math.inf],
-    "InitialAnchor": [150, 6, 3],
-    "PlaneAnchor": [1.3, 6, 3],
+    "InitialAnchor": [150, 1.65, 0.65],
+    "PlaneAnchor": [1.3, 1.65, 0.65],
     "DepthScale": [20.0, 30, 3.0, 40.0, 0.25, 0.3, 5.0, 40.0, 0.5],
 }
 

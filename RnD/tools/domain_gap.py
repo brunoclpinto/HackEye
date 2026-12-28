@@ -1,8 +1,7 @@
-"""Domain gap of the phone footage (v26.5.8 W3): flat-ground recall against LiDAR and class statistics against the GoPro fixtures.
+"""Domain gap of the phone footage (v26.5.8 W3): flat-ground recall against LiDAR.
 
     python tools/domain_gap.py flat RUN OUT.npz          # LiDAR-flat masks of every grid frame (half LiDAR resolution)
     python tools/domain_gap.py recall RUN FLAT.npz       # class shares of the LiDAR-flat pixels (all / lane band 2-4 m) + ground recall
-    python tools/domain_gap.py gopro                     # class shares and flat-ground-ish shares of the GoPro fixture grids
 
 Run inside the rnd container. ``flat`` reads the recording's ``.lidar.bin`` (``tools/lidar_flat.py``)."""
 from __future__ import annotations
@@ -73,36 +72,9 @@ def cmd_recall(run_id, flat_path):
             print(f"   {names[k]:24s} {c[k] / c.sum() * 100:5.1f}%")
 
 
-def cmd_gopro():
-    """Class shares in the lower 45% of the frame (the ground band): GoPro fixture grids (4929, Chest-0002 / 0004) vs the phone's run and fixtures."""
-    fx = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
-    names = json.load(open(fx / "chest0004_review11.json"))["classNames"]
-    sets: dict[str, np.ndarray] = {}
-    for p in sorted(fx.glob("*.npz")):
-        z = np.load(p)
-        keys = [k for k in z.files if k.endswith("_grids")]
-        if not keys:
-            continue
-        fam = "iphone" if p.stem.startswith("iphone0014") else "gopro"
-        c = sets.setdefault(fam, np.zeros(48))
-        for k in keys:
-            g = z[k][:, int(135 * 0.55):]
-            c += np.bincount(g.ravel().astype(int).clip(0, 47), minlength=48)[:48]
-    for fam, c in sets.items():
-        print(fam, f"{int(c.sum())} ground-band cells; ground {c[list(GROUND)].sum() / c.sum():.3f} void {c[list(VOID)].sum() / c.sum():.3f}")
-    allc = np.zeros(48)
-    for fam, c in sets.items():
-        allc += c
-    print(f"{'class':24s}" + "".join(f"{f:>9s}" for f in sets))
-    for k in np.argsort(-allc)[:14]:
-        print(f"{names[k]:24s}" + "".join(f"{sets[f][k] / sets[f].sum() * 100:8.1f}%" for f in sets))
-
-
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "flat":
         cmd_flat(sys.argv[2], sys.argv[3])
     elif cmd == "recall":
         cmd_recall(sys.argv[2], sys.argv[3])
-    elif cmd == "gopro":
-        cmd_gopro()

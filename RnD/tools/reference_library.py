@@ -3,7 +3,7 @@
     docker exec rnd-lab-1 python /rnd/tools/reference_library.py --gait [recording ...]
 
 ``--gait`` recomputes ``metrics.pose.gait`` of every library copy in place (CPU only, no rebuild): the recording's accelerometer
-(``sensors_for``: GoPro GPMF or the iPhone host IMU) over the run range, the library copy's ``reference.json`` (path, duration) and its c1 ``collision.json``
+(``sensors_for``: the phone's host IMU) over the run range, the library copy's ``reference.json`` (path, duration) and its c1 ``collision.json``
 (user height, camera height). The library is ``HACKEYE_REFERENCE_DIR`` (default ``/media/reference``)."""
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ from lab.stages import reference as stage  # noqa: E402
 
 
 def _sensors(rec: str):  # type: ignore[no-untyped-def]
-    """The recording's telemetry on its time line through the Lab (``sensors_for``): GoPro GPMF, or the host IMU of an
-    iPhone / folder recording (v26.5.2). None when the recording or its telemetry is gone."""
+    """The recording's telemetry on its time line through the Lab (``sensors_for``): the host IMU of a
+    phone recording (v26.5.2). None when the recording or its telemetry is gone."""
     try:
         return recordings.sensors_for(rec)
     except Exception as exc:  # noqa: BLE001

@@ -81,7 +81,6 @@ class StaticMap(BlockedMixin):
         config: dict[str, Any],
         settings: Any,
         lat_off: float,
-        projection: str,
         source: str,
         lane_half: float,
         step_len: float,
@@ -94,10 +93,9 @@ class StaticMap(BlockedMixin):
         k_lens = getattr(settings, "lens", None)  # v26.5.1: a calibrated lens (source K) reaches the map observer
         wsettings = {
             "hfovDeg": settings.hfov_deg,
-            **({"lens": k_lens.to_dict("K")} if k_lens is not None and projection != "fisheye" else {}),
+            **({"lens": k_lens.to_dict("K")} if k_lens is not None else {}),
             "cameraHeightM": settings.camera_height_m,
             "lateralOffsetM": lat_off,
-            "projection": projection,
             "distanceSource": source,
             "objectDistance": obj_mode,
             "useHorizon": bool(getattr(settings, "use_horizon", True)),
@@ -162,7 +160,9 @@ class StaticMap(BlockedMixin):
         # v26.2.14: the obstacle kind needs one obstacle this wide ...
         self.obs_min_w = float(ocfg.get("minWidthM", 0.0))
         # ... seen in this many of the recent frames
-        self.obs_min_w_frames = int(ocfg.get("minWidthFrames", 2))
+        self.obs_min_w_s = float(
+            ocfg.get("minWidthS", 0.3)
+        )  # v26.6.11: seconds between the first and the last wide frame (was minWidthFrames 2)
         # (t, lateral extent m of the frame's obstacle-class bases within reach)
         self.obs_widths: list[tuple[float, float]] = []
         self.obs_reach = float(ocfg.get("aheadM", 6.5))

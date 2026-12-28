@@ -1,5 +1,5 @@
 """v26.5.3: the memory rules (near hold, side hold, people beside the path) through the whole pass. They are gated to a
-mobile rig: a GoPro stream (no host IMU) is byte-identical whether they are configured on, off or "mobile"."""
+mobile rig: a stream without a host IMU is byte-identical whether they are configured on, off or "mobile"."""
 
 from __future__ import annotations
 
@@ -25,20 +25,12 @@ def _run(mobile: bool, enabled: Any) -> dict[str, Any]:
     for k in ("nearHold", "sideHold", "peopleBeside"):
         config["roles"][k]["enabled"] = enabled
     config["depth"]["mobile"]["objectFactor"] = 1.0
-    args = (*args[:4], dataclasses.replace(args[4], hfov_deg=69.0, projection="rectilinear"), *args[5:])
+    args = (*args[:4], dataclasses.replace(args[4], hfov_deg=69.0), *args[5:])
     if mobile:
         kw["sensors"] = _wf._mobile(kw["sensors"])
     doc, _ev = Pipeline().run(*args, **kw)
     out: dict[str, Any] = _tp._canon(doc)
     return out
-
-
-def test_a_gopro_stream_is_identical_with_the_rules_mobile_off_and_has_no_new_keys() -> None:
-    default = _run(False, "mobile")
-    off = _run(False, False)
-    assert default == off
-    assert "hold" not in default and "people" not in default
-    assert not any(h.get("held") for f in default["frames"] for h in f["hazards"])
 
 
 def test_a_phone_stream_with_the_rules_on_writes_the_reports() -> None:

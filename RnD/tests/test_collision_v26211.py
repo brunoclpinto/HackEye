@@ -127,6 +127,7 @@ def _run_src(items, sm, wt):
     tracks = {it.track_id: col._Track(it.track_id, it.group, it.class_name, col.Box(0.4, 0.5, 0.5, 0.6), 0.0, 0.0, it.distance_m, 0.0) for it in items}
     for tr in tracks.values():
         tr.present_run = 5
+        tr.present_t0 = 0.0
     counts = {"map": 0, "track": 0, "image": 0}
     col._map_source(items, tracks, sm, wt, CONFIG["source"], 10.0, 0.7, 1.2, counts)
     return counts
@@ -169,6 +170,7 @@ def test_the_image_safety_net_v26211():
     young = _item(5, "none", 0, "pole", dist=9.0)
     tracks = {5: col._Track(5, "static", "pole", col.Box(0.4, 0.5, 0.5, 0.6), 0.0, 0.0, 9.0, 0.0)}
     tracks[5].present_run = 1
+    tracks[5].present_t0 = 10.0
     col._map_source([young], tracks, _stub_map((7.0, 0.0, 1, 4, 0.2)), _WT(), CONFIG["source"], 10.0, 0.7, 1.2, {"map": 0, "track": 0, "image": 0})
     assert young.srcsel == "image" and young.distance_m == 9.0
 
@@ -194,62 +196,6 @@ def test_map_region_on_a_real_grid_v26211():
     assert sm.region(_item(1, "none", 0, "pole"), 2.0, 13) is None          # fewer cells than the minimum: the image stays
 
 
-# -- whole passes ------------------------------------------------------------------------------------------
-def _pass(**ov):
-    import copy
-    from tests.worldtracks_fixtures import run_window
-    cfg = copy.deepcopy(CONFIG)
-    cfg["personSplit"]["enabled"] = False
-    for k, v in ov.items():
-        a, b = k.split("__")
-        cfg[a][b] = v
-    return run_window("chest0002_crosswalk", 0, None, cfg)
-
-
-def test_image_mode_without_prediction_is_the_old_pass_v26211():
-    import copy
-    from tests.worldtracks_fixtures import run_window
-    cfg = copy.deepcopy(CONFIG)
-    cfg["personSplit"]["enabled"] = False
-    cfg["speech"]["predictive"]["enabled"] = False
-    _, doc, ev = run_window("chest0002_crosswalk", 0, None, cfg)
-    old = copy.deepcopy(cfg)
-    del old["source"], old["speech"]["predictive"]                       # a config of v26.2.10 has neither key
-    _, doc0, ev0 = run_window("chest0002_crosswalk", 0, None, old)
-    assert ev == ev0 and doc == doc0
-    assert "sourceMode" not in doc["settings"] and not any("source" in h and h["source"] == "track" for f in doc["frames"] for h in f["hazards"])
-
-
-def test_map_mode_pass_labels_every_item_with_its_source_v26211():
-    _, doc, ev = _pass(source__mode="map")
-    assert doc["settings"]["sourceMode"] == "map"
-    srcs = {h.get("source") for f in doc["frames"] for h in f["hazards"] if not h.get("ghost") and not h.get("lanePart")}
-    assert srcs <= {"map", "track", "image"} and "image" in srcs
-    c = doc["settings"]["sourceCounts"]
-    assert sum(c.values()) > 0
-
-
-def test_predictive_events_carry_both_values_v26211():
-    _, doc, ev = _pass()
-    sp = [e for e in ev["events"] if e["type"] == "speech" and "predicted" in e]
-    assert doc["settings"]["predictive"]["phrases"] >= len(sp) > 0
-    assert all({"dt", "textNow"} <= set(e["predicted"]) for e in sp)
-    assert any(e["text"] != e["predicted"]["textNow"] for e in sp)
-
-
-def _events_hash(**ov) -> str:
-    import copy
-    import hashlib
-    import json
-    from tests.worldtracks_fixtures import run_window
-    cfg = copy.deepcopy(CONFIG)
-    for k, v in ov.items():
-        a, b = k.split("__")
-        cfg[a][b] = v
-    _, _, ev = run_window("chest0004_review7", 0, "depth", cfg)
-    return hashlib.sha256(json.dumps(ev["events"], sort_keys=True).encode()).hexdigest()
-
-
 # Goldens of the v26.2.11 defaults on chest0004_review7 (window 0, depth). Every older golden is pinned with predictive off (tests/conftest.py),
 # so none of them moved; these two pin the new behaviour.
 # image + predictive on (each item timed to the end of its own mention): the phrases carry the positions at the end of the phrase (+ the `predicted` block); see CONTRACTS 7.11c
@@ -258,7 +204,3 @@ GOLDEN_IMAGE_PREDICTIVE = "740080162bfc9f4f12b04d3a337f7c71ca0eec10dee3cd1056bf6
 GOLDEN_MAP_PREDICTIVE = "83a44100559be16006563302cb0d757e9f8e5122cb2f677255e46fcbb992def5"   # v26.2.12 re-pin (was 608ea76d...): speech rate 1.25 as above
 
 
-def test_goldens_of_the_new_defaults_v26211():
-    h = (_events_hash(), _events_hash(source__mode="map"))
-    assert h[0] == GOLDEN_IMAGE_PREDICTIVE, h[0]
-    assert h[1] == GOLDEN_MAP_PREDICTIVE, h[1]

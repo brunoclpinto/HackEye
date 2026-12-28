@@ -14,13 +14,14 @@ import pytest
 
 import groundfuse
 import worldmap
+from tests.phone_lens import PHONE_HFOV_DEG
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 NAMES = ["flat sidewalk", "building", "pole", "person", "nature sky"]
 SW, BLD, POLE, PERSON, SKY = range(5)
-GH, GW, HFOV, CAM_H, HORIZON = 135, 240, 118.0, 1.28, 0.45
+GH, GW, HFOV, CAM_H, HORIZON = 135, 240, PHONE_HFOV_DEG, 1.28, 0.45
 REL = 1e-12
 
 
@@ -29,7 +30,6 @@ def _settings() -> dict[str, Any]:
         "hfovDeg": HFOV,
         "cameraHeightM": CAM_H,
         "lateralOffsetM": 0.0,
-        "projection": "fisheye",
         "distanceSource": "depth",
         "objectDistance": "depth",
     }
@@ -43,7 +43,7 @@ def _make(**over: Any) -> Any:
 
 def _scene(wall_m: float = 8.0) -> tuple[NDArray[Any], NDArray[Any], dict[str, Any]]:
     """Sidewalk up to a facade, plus a pole and a person standing on the sidewalk (lens-rendered, perfect z-depth)."""
-    geo = groundfuse.Geometry(GH, GW, HFOV, "fisheye", CAM_H)
+    geo = groundfuse.Geometry(GH, GW, HFOV, CAM_H)
     rows, cols = np.mgrid[0:GH, 0:GW]
     fwd, _ = groundfuse.ground_point(geo, rows + 0.5, cols + 0.5, HORIZON)
     z = groundfuse.ground_z(geo, rows + 0.5, cols + 0.5, HORIZON)
@@ -119,7 +119,6 @@ ATTRS_AFTER_INIT: list[str] = [
     "face_lut",
     "face_scale_occ",
     "face_thick_m",
-    "fisheye",
     "fwd",
     "gap_k",
     "gap_tab",
@@ -136,7 +135,6 @@ ATTRS_AFTER_INIT: list[str] = [
     "join_frac",
     "kind",
     "lat_off",
-    "lens",
     "max_range",
     "min_fwd",
     "object_mode",
@@ -163,35 +161,35 @@ ATTRS_AFTER_INIT: list[str] = [
 GEOMETRY_DIGEST: dict[str, Any] = {
     "obs": {"shape": (200, 200), "dtype": "uint8"},
     "w": {"shape": (200, 200), "dtype": "float32"},
-    "counts": {0: 9308, 1: 775, 2: 3, 255: 29914},
-    "w_sum": 7296.043032795191,
-    "w_nonzero": 10086,
-    "seen": 10086,
+    "counts": {0: 3164, 1: 419, 2: 2, 255: 36415},
+    "w_sum": 2496.0324127078056,
+    "w_nonzero": 3585,
+    "seen": 3585,
     "bases_n": 244,
-    "bases_first": (49, 40, 8.16793681700556, -6.640724844906912),
-    "bases_last": (100, 43, 3.19059157371521, -2.6030914553895577),
-    "dist_sum": 1936.642524310183,
-    "lat_sum": -10.8681583285816,
+    "bases_first": (49, 40, 7.996906220623604, -3.3661261879441047),
+    "bases_last": (100, 43, 6.026844831090075, -2.464977324464513),
+    "dist_sum": 1929.1629018768008,
+    "lat_sum": -10.05324085271792,
     "contact_n": 226,
-    "contact_first": (8.285069465637207, 7.929149737229531),
-    "contact_last": (8.072607040405273, 7.844641263420814),
+    "contact_first": (8.109528541564941, 7.975486381846549),
+    "contact_last": (8.109528541564941, 7.975486381846549),
 }
 
 COLLISION_DIGEST: dict[str, Any] = {
     "obs": {"shape": (200, 200), "dtype": "uint8"},
     "w": {"shape": (200, 200), "dtype": "float32"},
-    "counts": {0: 4430, 1: 750, 2: 2, 255: 34818},
-    "w_sum": 4301.873222947121,
-    "w_nonzero": 5182,
-    "seen": 5182,
+    "counts": {0: 3235, 1: 422, 2: 2, 255: 36341},
+    "w_sum": 2520.7690247893333,
+    "w_nonzero": 3659,
+    "seen": 3659,
     "bases_n": 244,
-    "bases_first": (49, 40, 8.511061668395996, -9.38417026637207),
-    "bases_last": (100, 43, 3.19059157371521, -3.3851480090928554),
-    "dist_sum": 2014.6979112625122,
-    "lat_sum": -13.716751167408447,
+    "bases_first": (49, 40, 8.109528541564941, -3.422699894237889),
+    "bases_last": (100, 43, 6.069395065307617, -2.464977324464513),
+    "dist_sum": 1970.5644302368164,
+    "lat_sum": -10.053240852717977,
     "contact_n": 226,
-    "contact_first": (8.285069465637207, 7.929149737229531),
-    "contact_last": (8.072607040405273, 7.844641263420814),
+    "contact_first": (8.109528541564941, 7.975486381846549),
+    "contact_last": (8.109528541564941, 7.975486381846549),
 }
 
 
@@ -212,8 +210,9 @@ def test_observe_objects_and_face_samples_on_the_lens_geometry() -> None:
     from engine.worldmap import observer
 
     base = worldmap.load_config()
-    cfg = {**base, "lateralModel": "geometry"}
-    ob = observer.Observer(cfg, _settings(), worldmap.class_kinds(base, NAMES), GH, GW, None, NAMES)
+    ob = observer.Observer(
+        base, {**_settings(), "groundGeometry": "tilt"}, worldmap.class_kinds(base, NAMES), GH, GW, None, NAMES
+    )
     assert ob.geometry
     _check(_digest(ob), GEOMETRY_DIGEST)
 
@@ -221,7 +220,7 @@ def test_observe_objects_and_face_samples_on_the_lens_geometry() -> None:
 def test_observe_objects_and_face_samples_on_the_pinhole_formulas() -> None:
     from engine.worldmap import observer
 
-    cfg = {**worldmap.load_config(), "lateralModel": "collision", "faceGroundContact": False}
+    cfg = {**worldmap.load_config(), "faceGroundContact": False}
     ob = observer.Observer(cfg, _settings(), worldmap.class_kinds(cfg, NAMES), GH, GW, None, NAMES)
     assert not ob.geometry
     _check(_digest(ob), COLLISION_DIGEST)

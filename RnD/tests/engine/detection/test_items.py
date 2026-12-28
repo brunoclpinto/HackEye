@@ -33,19 +33,6 @@ _CFG["geometry"]["dangerConeFromM"] = None
 _IMAGE_CFG: dict[str, Any] = copy.deepcopy(_CFG)
 _IMAGE_CFG["roles"]["staticSource"] = "image"  # the lane part is the image rule (the map replaces it by default)
 
-# (key, fixture, frame, depth map given, staticSource image)
-SCENARIOS: list[tuple[str, str, int, bool, bool]] = (
-    [(f"c4_{i}", "chest0004_review7", i, False, False) for i in (10, 40, 50, 70, 90, 110)]
-    + [(f"a4_{i}", "4929_review4", i, False, False) for i in (15, 45, 75, 105, 135, 165)]
-    + [(f"cw_{i}", "chest0002_crosswalk", i, False, False) for i in (15, 45, 90, 120, 135, 165)]
-    + [
-        ("c4_9_dm", "chest0004_review7", 9, True, False),
-        ("a4_150_dm", "4929_review4", 150, True, False),
-        ("cw_48_dm", "chest0002_crosswalk", 48, True, False),
-    ]
-    + [(f"c4_{i}_img", "chest0004_review7", i, False, True) for i in (1, 21, 60, 70)]
-    + [(f"a4_{i}_img", "4929_review4", i, False, True) for i in (0, 5)]
-)
 
 _CACHE: dict[str, tuple[dict[str, Any], Any, Any]] = {}
 
@@ -61,7 +48,6 @@ def _setup(name: str) -> tuple[dict[str, Any], Any, Any]:
             s["hfovDeg"],
             s["cameraHeightM"],
             s["stepLengthM"],
-            projection=s.get("projection"),
             distance_source=s.get("distanceSource", "ground"),
             user_height_m=s.get("userHeightM"),
             camera_location=s.get("cameraLocation"),
@@ -93,9 +79,7 @@ def _frame(name: str, i: int, cfg: dict[str, Any], with_depth: bool) -> tuple[np
         cfg["geometry"]["laneHalfWidthM"],
         region,
         cfg["roles"]["boundaryMarginPx"],
-        getattr(settings, "projection", "rectilinear"),
         collision._walking_axis_offset_m(settings),
-        False,
     )
     dmap = np.asarray(depth[i]).astype(np.float32) if with_depth else None
     return grid, ids, geo, dmap
@@ -154,13 +138,6 @@ def _check(got: dict[str, Any], exp: dict[str, Any]) -> None:
             assert got[k] == pytest.approx(v, rel=1e-12, abs=1e-12), k
         else:
             assert got[k] == v, k
-
-
-def _scenario(key: str, detect: Callable[..., list[Any]]) -> dict[str, Any]:
-    _, name, i, with_depth, image = next(s for s in SCENARIOS if s[0] == key)
-    cfg = _IMAGE_CFG if image else _CFG
-    grid, ids, geo, dmap = _frame(name, i, cfg, with_depth)
-    return _digest(detect(grid, ids, geo, cfg, dmap))
 
 
 EXP: dict[str, dict[str, Any]] = {
@@ -583,33 +560,6 @@ def test_facade_identity() -> None:
     assert set(pkg.__all__) >= {"detect_items", "split_people", "tree_trunk", "lane_part_item"}
 
 
-@pytest.mark.parametrize("key", [s[0] for s in SCENARIOS])
-def test_detect_items_digest(key: str) -> None:
-    from engine.detection.items import detect_items
-
-    _check(_scenario(key, detect_items), EXP[key])
-
-
-def test_detect_items_without_depth_map_equals_none() -> None:
-    from engine.detection.items import detect_items
-
-    grid, ids, geo, _ = _frame("chest0004_review7", 40, _CFG, False)
-    a = detect_items(grid, ids, geo, _CFG)
-    b = detect_items(grid, ids, geo, _CFG, None)
-    assert _digest(a) == _digest(b)
-
-
-def test_detect_items_is_repeatable_and_leaves_the_grid_alone() -> None:
-    from engine.detection.items import detect_items
-
-    grid, ids, geo, _ = _frame("4929_review4", 75, _CFG, False)
-    before = grid.copy()
-    a = _digest(detect_items(grid, ids, geo, _CFG))
-    b = _digest(detect_items(grid, ids, geo, _CFG))
-    assert a == b
-    assert np.array_equal(grid, before)
-
-
 def _components(
     grid: npt.NDArray[np.int64], ids: Any, geo: Any, cls: str
 ) -> list[tuple[npt.NDArray[np.bool_], int, int, Any]]:
@@ -639,26 +589,6 @@ def _split_digest(res: list[Any] | None) -> Any:
     return [(int(r.size), int(r.sum()), int(c.sum()), int(m.sum()), c0, r0) for r, c, m, c0, r0 in res]
 
 
-def _split_all(frame_key: str, split: Callable[..., Any], with_depth: bool, with_full: bool) -> list[Any]:
-    _, name, i, _, _ = next(s for s in SCENARIOS if s[0] == frame_key)
-    grid, ids, geo, dmap = _frame(name, i, _CFG, True)
-    min_pixels = _CFG["minComponentFraction"] * geo.gw * geo.gh
-    out = []
-    for comp, r0, c0, full in _components(grid, ids, geo, "person"):
-        res = split(
-            comp,
-            r0,
-            c0,
-            geo,
-            _CFG["personSplit"],
-            dmap if with_depth else None,
-            min_pixels,
-            full if with_full else None,
-        )
-        out.append(_split_digest(res))
-    return out
-
-
 SPLIT_EXP: dict[tuple[str, bool], Any] = {
     ("c4_9_dm", False): [None, None],
     ("c4_9_dm", True): [[(42, 2747, 4598, 42, 107, 60), (38, 2425, 4377, 38, 107, 60)], None],
@@ -670,26 +600,6 @@ SPLIT_EXP: dict[tuple[str, bool], Any] = {
         None,
     ],
 }
-
-
-@pytest.mark.parametrize("frame_key", ["c4_9_dm", "a4_150_dm", "cw_48_dm"])
-@pytest.mark.parametrize("with_depth", [False, True])
-def test_split_people_with_full(frame_key: str, with_depth: bool) -> None:
-    from engine.detection.items import split_people
-
-    assert _split_all(frame_key, split_people, with_depth, True) == SPLIT_EXP[(frame_key, with_depth)]
-
-
-def test_split_people_latent_nameerror_without_full() -> None:
-    """latent defect, audit 5.8: ``hgt`` is only assigned when ``full`` is given, so a wide one without it raises."""
-    from engine.detection.items import split_people
-
-    _, name, i, _, _ = next(s for s in SCENARIOS if s[0] == SPLIT_NAMEERROR[0])
-    grid, ids, geo, dmap = _frame(name, i, _CFG, True)
-    min_pixels = _CFG["minComponentFraction"] * geo.gw * geo.gh
-    comp, r0, c0, _ = _components(grid, ids, geo, "person")[SPLIT_NAMEERROR[1]]
-    with pytest.raises(NameError):
-        split_people(comp, r0, c0, geo, _CFG["personSplit"], dmap, min_pixels, None)
 
 
 SPLIT_NAMEERROR: tuple[str, int] = ("c4_9_dm", 0)
@@ -739,25 +649,6 @@ def test_tree_trunk_config_defaults_and_empty_component() -> None:
 
 
 TREE_EXP_DEFAULTS: list[bool] = [True, False, False]
-
-
-def _lane_pair(key: str) -> list[tuple[Any, Any, Any, Any, Any]]:
-    """(geo, main, part-from-detect, rr, cc) for every lane part detect_items produced on the scenario frame."""
-    from engine.detection.items import detect_items
-
-    _, name, i, with_depth, image = next(s for s in SCENARIOS if s[0] == key)
-    cfg = _IMAGE_CFG if image else _CFG
-    grid, ids, geo, dmap = _frame(name, i, cfg, with_depth)
-    items = detect_items(grid, ids, geo, cfg, dmap)
-    out = []
-    for j, it in enumerate(items):
-        if it.lane_part:
-            main = items[j - 1]
-            assert main.shape is not None
-            mask, c0, r0 = main.shape
-            rr, cc = np.nonzero(mask)
-            out.append((geo, main, it, rr + r0, cc + c0))
-    return out
 
 
 LANE_EXP: dict[str, Any] = {
@@ -812,62 +703,3 @@ LANE_EXP: dict[str, Any] = {
         ],
     },
 }
-
-
-@pytest.mark.parametrize("key", ["c4_1_img", "c4_21_img", "c4_60_img", "c4_70_img", "a4_0_img", "a4_5_img"])
-def test_lane_part_item_follows_its_main_item_and_shares_arrays(key: str) -> None:
-    from engine.detection.items import lane_part_item
-
-    pairs = _lane_pair(key)
-    assert len(pairs) == LANE_EXP[key]["count"]
-    got = []
-    for geo, main, part, rr, cc in pairs:
-        again = lane_part_item(main, rr, cc, geo, _IMAGE_CFG)
-        assert again is not None
-        assert _digest([again]) == _digest([part])
-        assert again.lane_part is True and main.lane_part is False
-        # replace(): a shallow copy, the arrays are shared with the main item
-        assert again.shape is main.shape and again.bbox is main.bbox and again.full_ref is main.full_ref
-        assert again.depth_cells is not None and main.depth_cells is None
-        assert again.base_row == part.base_row and again.base_col == part.base_col
-        got.append(
-            (
-                again.lane_part_weak,
-                again.base_row,
-                again.base_col,
-                int(again.depth_cells[0].size),
-                again.lane_cover,
-                again.distance_m,
-                again.lateral_m,
-                again.bearing,
-                again.clock,
-                again.clipped,
-            )
-        )
-    assert len(got) == len(LANE_EXP[key]["parts"])
-    for g, e in zip(got, LANE_EXP[key]["parts"], strict=False):
-        assert [g[0], g[1], g[2], g[3], g[8], g[9]] == [e[0], e[1], e[2], e[3], e[8], e[9]]
-        assert list(g[4:8]) == pytest.approx(list(e[4:8]), rel=1e-12, abs=1e-12)
-
-
-def test_lane_part_item_none_cases() -> None:
-    from engine.detection.items import lane_part_item
-
-    geo, main, _, rr, cc = _lane_pair("c4_60_img")[0]
-    wide = copy.deepcopy(_IMAGE_CFG)
-    wide["roles"]["laneBaseMinColumns"] = 10_000
-    assert lane_part_item(main, rr, cc, geo, wide) is None
-    short = copy.deepcopy(_IMAGE_CFG)
-    short["geometry"]["maxRangeM"] = 0.01
-    assert lane_part_item(main, rr, cc, geo, short) is None
-    assert (lane_part_item(main, rr[:0], cc[:0], geo, _IMAGE_CFG) is None) is True
-
-
-def test_no_lane_parts_with_the_default_map_source() -> None:
-    from engine.detection.items import detect_items
-
-    grid, ids, geo, _ = _frame("chest0004_review7", 60, _CFG, False)
-    assert _CFG["roles"]["staticSource"] == "map"
-    assert not [i for i in detect_items(grid, ids, geo, _CFG) if i.lane_part]
-    grid, ids, geo, _ = _frame("chest0004_review7", 60, _IMAGE_CFG, False)
-    assert [i for i in detect_items(grid, ids, geo, _IMAGE_CFG) if i.lane_part]

@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from engine.pipeline import keyframe
+from engine.pipeline.live import CausalRunner, setup_mode
 from engine.pipeline.stages import STAGES, finish, setup
 from engine.pipeline.state import FrameState
 
@@ -24,6 +25,7 @@ def run_collision(
     progress: Any = None,
     sensors: Any = None,
     lidar: Any = None,
+    sensor_cutoff_t: Any = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Per-frame hazards and the speech/tone event list. ``motion`` = {"t","dx","dy"} arrays or None.
 
@@ -39,6 +41,9 @@ def run_collision(
     ``depth["anchor"] == "plane-lidar"`` (v26.5.21, ``hkm``): resolved at setup to "plane" when a mobile rig reads a LiDAR (``lidar`` given and
     ``depth.lidar.mode`` not "off"), else to "none" (plain metric metres, no plane fit / tracking, no gravity needed).
 
+    ``sensor_cutoff_t`` (v26.6.0, ``ego.setup`` "causal" only): None, or one value per frame = the newest sensor sample (video clock) the
+    frame may read (the phone's timings sidecar: frame start); None = frame t + ``ego.setupSensorLeadS``.
+
     ``sounds`` (v26.1.16): the Lab's sound profile ({"kinds": {...}, "speechRate"}, see ``resolve_sounds``) or None = the defaults of
     ``collision.json`` ``tones``; it sets the pitch, duration and repeat interval of the tone events.
 
@@ -53,6 +58,23 @@ def run_collision(
     frame) is anchored every frame on the ground under our feet (``_DepthAnchor``) and levelled by walking
     (``_DepthScale``, ground k until its first estimate); with no anchor ``depthM`` is null. It is always reported as ``depthM``; it drives the distances only when
     ``settings.distance_source`` is "depth"."""
+    if setup_mode(config, motion) == "causal":  # v26.6.0: the series from the samples so far (the phone's workflow)
+        return CausalRunner().run(
+            grids,
+            times,
+            class_names,
+            config,
+            settings,
+            motion,
+            depth,
+            window,
+            sounds,
+            worldmap_config,
+            progress,
+            sensors,
+            lidar,
+            sensor_cutoff_t,
+        )
     s = setup(
         grids,
         times,

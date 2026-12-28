@@ -30,7 +30,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -390,7 +390,6 @@ def slice_inputs(src: Source, t0: float, t1: float, class_names: list[str], soun
                 "hfov_deg": st["hfovDeg"],
                 "camera_height_m": st["cameraHeightM"],
                 "step_length_m": st["stepLengthM"],
-                "projection": st["projection"],
                 "distance_source": st["distanceSource"],
                 "user_height_m": st["userHeightM"],
                 "camera_location": st["cameraLocation"],
@@ -548,11 +547,11 @@ def pipeline_args(c: CaseInputs, device: dict[str, Any], mode: str) -> dict[str,
 
     cfg = config_for_mode(device, mode)
     info = c.info
-    settings = collision.resolve_settings(cfg, **info["settings"])
+    # the frozen corpus manifests still carry the v26.6.2 ``projection`` key (a pinhole always since v26.6.3)
+    settings = collision.resolve_settings(cfg, **{k: v for k, v in info["settings"].items() if k != "projection"})
     k_lens = collisions.source_lens(
         c.sensors,
         settings.hfov_deg,
-        settings.projection,
         c.grids.shape[2],
         c.grids.shape[1],
         header_hfov=info["headerHfovDeg"],
@@ -730,11 +729,13 @@ def write_model_frames(src: Source, times: npt.NDArray[Any], case: Path, n: int,
             # depth, as HkmDepth.predict does it (the net output is kept)
             camd = cam.at(t)
             img = hkm.prepare_input(rgb)
-            cond = mod.cond_features(float(camd["height_m"]), 0.0 if camd["pitch_deg"] is None else camd["pitch_deg"])
+            pitch = 0.0 if camd["pitch_deg"] is None else camd["pitch_deg"]
+            cond = mod.cond_features(float(cast("float", camd["height_m"])), pitch)
             x = torch.from_numpy(img).to(dmodel.device).permute(2, 0, 1).unsqueeze(0).float() / 255.0
             with torch.inference_mode():
                 out = dmodel.hkm.net(x, cond.reshape(1, -1).to(dmodel.device))
-            scale = hkm.canonical_scale(camd["fx"], camd["fy"], (rgb.shape[1], rgb.shape[0]))
+            fx, fy = cast("float", camd["fx"]), cast("float", camd["fy"])
+            scale = hkm.canonical_scale(fx, fy, (rgb.shape[1], rgb.shape[0]))
             net = out[0, 0].float().cpu().numpy().astype(np.float32)
             metres = (torch.exp(out[0, 0].float()) * scale).cpu().numpy().astype(np.float32)
             ref = dmodel.predict(rgb, **camd)[0]

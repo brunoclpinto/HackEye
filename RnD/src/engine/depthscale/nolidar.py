@@ -4,7 +4,7 @@
 A piecewise-linear multiplicative correction of an object's depth distance by that (uncorrected) distance: knots
 ``[[d, factor], ...]`` sorted by ``d``; below the first knot the first factor, beyond the last the last factor; empty =
 off. The no-LiDAR curve is read only by a mobile rig WITHOUT LiDAR (``stages.setup`` builds ``s.nl_curve`` only then);
-the far curve only by a LiDAR pass, beyond the fusion blend (``s.far_curve``). GoPro runs are untouched."""
+the far curve only by a LiDAR pass, beyond the fusion blend (``s.far_curve``)."""
 
 from __future__ import annotations
 

@@ -77,9 +77,9 @@ K_HFOV_TOL_DEG = 0.15  # without a header hfov: a settings hfov further from K's
 K_ASPECT_TOL = 0.02  # K's image aspect vs the grid's (grid height is rounded to whole cells)
 
 
-def source_lens(sens, hfov_deg, projection, grid_w, grid_h, window=None, header_hfov=None):
+def source_lens(sens, hfov_deg, grid_w, grid_h, window=None, header_hfov=None):
     """The ``engine.core.lens.Lens`` of a run's grid from the recording's telemetry ``K`` (``sens["lens"]``: the median K of
-    the written frames, in their pixels), or None (= the hfov-only lens: GoPro, no K, a fisheye run, a user hfov that
+    the written frames, in their pixels), or None (= the hfov-only lens: no K, a user hfov that
     is not the recording header's, or an image aspect that does not match the grid). ``header_hfov`` = the header's
     default hfov (``rec["headerDefaults"]["hfovDeg"]``, from the first frame's K): a settings hfov equal to it was not
     typed by the user, so the median K applies; any other value is a user choice and the hfov-only lens stays. Without
@@ -89,10 +89,9 @@ def source_lens(sens, hfov_deg, projection, grid_w, grid_h, window=None, header_
     ``profiles.grid_columns``), so the full-frame lens scales to ``grid_w`` x ``grid_h``. ``window`` ({x0, y0, w, h} in K
     pixels) maps K through a cropped view instead (``Lens.scaled_to``)."""
     from engine.core.lens import Lens
-    from engine.core.settings import resolve_projection
 
     k = (sens or {}).get("lens")
-    if not k or resolve_projection(projection, float(hfov_deg)) == "fisheye":
+    if not k:
         return None
     try:
         lens = Lens.from_K(k["fx"], k["fy"], k["cx"], k["cy"], k["w"], k["h"])
@@ -123,7 +122,7 @@ def lens_of(doc):
 
 
 def range_to_z(range_map, src_w, src_h, hfov_deg, lens=None):
-    """Planar z of a ray-range map: the calibrated lens' rays, else the hfov-only equidistant lens of ``engine.student``."""
+    """Planar z of a ray-range map: the calibrated lens' rays, else the hfov-only pinhole lens of ``engine.student``."""
     if lens is not None:
         return lens.range_to_z(range_map)
     from engine.student.labels import range_to_z as _legacy

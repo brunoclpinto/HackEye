@@ -9,7 +9,7 @@ import { fromRecordingKeys } from "../../util/recinfo.js";
 /** Fills the Camera location select and the height placeholder (the name is kept: bootstrap calls it). The mount and HFOV/lens are not form inputs any more. */
 export function fillMountSelect() {
   const loc = $("#locSel");
-  loc.replaceChildren(new Option("Legacy mount", ""));
+  loc.replaceChildren(new Option("Default camera", ""));
   for (const [k, v] of Object.entries(S.config?.body?.cameraLocations ?? {})) loc.add(new Option(v.label ?? k, k));
   const dh = S.config?.body?.defaultUserHeightM;
   $("#userHeightInput").placeholder = dh != null ? `${dh} (default)` : "default";
@@ -31,7 +31,10 @@ function updateSettingPlaceholders() {
     `Camera ${fmt(r.cameraHeightM)} m high, step about ${fmt(r.stepLengthM)} m (a GPS-measured step replaces it), horizon ${fmt(r.horizon)}, side offset ${fmt(r.lateralOffsetM)} m` +
     (stale ? " (save to refresh)" : "") + "." +
     (expert.length ? ` Expert override from the API: ${expert.join(", ")}.` : "") +
-    ` Lens ${r.projection ?? "auto"}, HFOV ${fmt(r.hfovDeg) ?? "?"} deg (read-only, from the recording header or the lens K, otherwise defaults).`;
+    (r.imuMissing ? " This recording carries no IMU (no gyroscope / accelerometer): it cannot be analysed." : "") +
+    (r.lensMissing
+      ? " This recording carries no lens information (no header field of view / frame K): it cannot be analysed."
+      : ` HFOV ${fmt(r.hfovDeg)} deg (read-only, from the recording header or the lens K).`);
 }
 
 async function loadSettings() {
@@ -99,24 +102,35 @@ function settingsFromForm() {
   const num = (id) => { const v = $(id).value.trim(); return v === "" ? null : Number(v); };
   return {
     // not form inputs any more (v26.5.15): the stored values go back unchanged
-    mount: S.settings?.mount ?? S.config?.defaultMount,
+    mount: S.settings?.mount ?? S.config?.defaultCamera?.mount,
     userHeightM: num("#userHeightInput"),
     cameraLocation: $("#locSel").value || null,
     cameraSide: $("#sideSel").value,
     orientation: $("#orientSel").value,
-    hfovDeg: S.settings?.hfovDeg ?? null,
     // v26.5.12: the typed camera height / step length left the form; stored expert overrides (fixtures) are kept as they are
     cameraHeightM: S.settings?.cameraHeightM ?? null,
     stepLengthM: S.settings?.stepLengthM ?? null,
-    projection: S.settings?.projection ?? "auto",
+    projection: S.settings?.projection === "rectilinear" ? "rectilinear" : "auto",   // v26.6.3: "fisheye" is a 422 (an old saved value goes back as auto)
     distanceSource: $("#distSel").value,
     objectDistance: $("#objDistSel").value,
     useHorizon: $("#horizonSel").value === "true",
   };
 }
-async function putSettings() {
-  S.settings = await api(`/api/recordings/${encodeURIComponent(S.rec.id)}/settings`, { method: "PUT", body: settingsFromForm() });
-  applySettingsToForm();
+// Saves are serialised: each change (height, location, side) saves the whole form, and parallel PUTs let an older one land last
+// (the server keeps the last to arrive) while its response also rewrote the form with the older values. One PUT at a time, the body
+// built when it is sent, and only the last queued save writes its answer back into the form.
+let saveChain = Promise.resolve();
+let savesQueued = 0;
+window.__labSettings = { idle: () => savesQueued === 0 }; // E2E hook (CONTRACTS 13): true when no settings save is queued or in flight
+function putSettings() {
+  savesQueued++;
+  const run = saveChain.then(async () => {
+    const saved = await api(`/api/recordings/${encodeURIComponent(S.rec.id)}/settings`, { method: "PUT", body: settingsFromForm() });
+    S.settings = saved;
+    if (savesQueued === 1) applySettingsToForm();
+  }).finally(() => { savesQueued--; });
+  saveChain = run.catch(() => {});
+  return run;
 }
 
 /** The Config overrides input: undefined (empty), the parsed object, or null (invalid: the message is shown under it). */
@@ -127,7 +141,7 @@ function readOverrides() {
   const bad = (m) => { err.textContent = m; err.hidden = false; return null; };
   let v;
   try { v = JSON.parse(raw); } catch (e) { return bad(`Overrides are not valid JSON: ${e.message}`); }
-  if (!v || typeof v !== "object" || Array.isArray(v)) return bad('Overrides must be an object like {"collision": {"distance.itemLens": "off"}}');
+  if (!v || typeof v !== "object" || Array.isArray(v)) return bad('Overrides must be an object like {"collision": {"distance.anchorHorizon": "estimated"}}');
   return v;
 }
 

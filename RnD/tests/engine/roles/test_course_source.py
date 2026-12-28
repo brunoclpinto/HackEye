@@ -3,14 +3,8 @@ its trusted world track (the previous frame's, because the world-track step runs
 
 from __future__ import annotations
 
-import copy
-import importlib
-import json
 from typing import Any
 
-import pytest
-
-import collision
 from engine.core.types import Item
 from engine.pipeline.glue import world_courses
 from engine.roles.roles import assign_role, course, fast_warning, on_collision_course
@@ -113,28 +107,3 @@ def test_world_courses_glue() -> None:
     out = world_courses(rows)
     assert out == {7: (2.0, -0.5, True), 8: (2.0, -0.5, True), 9: (4.0, -0.4, False)}
     assert world_courses(None) == {}
-
-
-def _tiny(config: dict[str, Any]) -> dict[str, Any]:
-    run_window = importlib.import_module("tests.worldtracks_fixtures").run_window
-
-    for name, i in (("chest0004_review7", 0), ("4929_review4", 0)):
-        _meta, doc, _ev = run_window(name, i, None, config)
-        if any(h["group"] == "moving" for f in doc["frames"] for h in f["hazards"]):
-            return doc  # type: ignore[no-any-return]
-    pytest.skip("no fixture window with a mover")
-
-
-def test_tiny_run_world_source_marks_hazards_and_image_is_unchanged() -> None:
-    base = collision.load_config()
-    assert base["roles"]["courseSource"] == "image"
-    doc_img = _tiny(base)
-    assert "courseSource" not in json.dumps(doc_img["frames"])  # 0 drift: nothing new is written
-    cfg = copy.deepcopy(base)
-    cfg["roles"]["courseSource"] = "world"
-    doc_w = _tiny(cfg)
-    srcs = [h["courseSource"] for f in doc_w["frames"] for h in f["hazards"] if "courseSource" in h]
-    assert srcs and set(srcs) <= {"world", "image"}
-    assert all(h["group"] == "moving" for f in doc_w["frames"] for h in f["hazards"] if "courseSource" in h)
-    # the first frame has no previous world track: image
-    assert all("courseSource" not in h or h["courseSource"] == "image" for h in doc_w["frames"][0]["hazards"])

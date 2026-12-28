@@ -1,6 +1,6 @@
 """v26.5.20 (W3): the decision tables of the sensor-case x depth-profile matrix (``matrix.py`` jobs) against the hindsight truth.
 
-    python tools/ab/report.py --rows current,da2-refit,hkm-depth,hkm-depth-plane --cases N,L,G,I,LG,LI,GI,LGI --ref da2-refit --out /debug/lab/sensor_ab/m20/report
+    python tools/ab/report.py --rows current,da2-refit,hkm-depth,hkm-depth-plane --cases N,L,G,LG --ref da2-refit --out /debug/lab/sensor_ab/m20/report
 
 Per case and group of recordings (``loro`` = 0014 + 0018 + 0019, each scored with its leave-one-out profile; ``0021`` = the held-out recording) one
 table, rows = profiles: hindsight distance error (all / near field T < 6 m / per band of T, static vs mover), the paired difference vs the reference
@@ -175,7 +175,7 @@ def row_cells(st: dict[str, Any]) -> list[str]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--rows", default="current,da2-refit,hkm-depth,hkm-depth-plane")
-    ap.add_argument("--cases", default="N,L,G,I,LG,LI,GI,LGI")
+    ap.add_argument("--cases", default="N,L,G,LG")
     ap.add_argument("--ref", default="da2-refit")
     ap.add_argument("--out", default="/debug/lab/sensor_ab/m20/report")
     ap.add_argument("--jobs", default=str(mx.OUT))

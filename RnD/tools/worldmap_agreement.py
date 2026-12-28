@@ -36,6 +36,11 @@ VARIANTS = {
     "no-confront": {"conflictFactor": 1.0, "voteCap": 0.0},
     "no-facts": {"gapCloseM": 0.5, "faceThicknessM": 0.3},
     "no-align": {"poseAlign": False},
+    # v26.6.8: the ARKit position in the map's pose (needs the run's hazards ego poseX / poseY = an ARKit recording)
+    "arkit": {"poseFrom": "arkit", "alignWithArkit": "small"},
+    "arkit-off": {"poseFrom": "arkit", "alignWithArkit": "off"},
+    "arkit-full": {"poseFrom": "arkit", "alignWithArkit": "full"},   # the alignment as without ARKit
+    "speed-off": {"alignWithArkit": "off"},
 }
 
 

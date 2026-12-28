@@ -3,6 +3,8 @@
 Per-frame items are followed across frames: track velocities (closing speed, sideways speed, bearing rate), the greedy
 frame-to-frame matcher, and the coasting of movers that left the image. Imports only `engine.core.*`, numpy and its own modules.
 
+> **v26.6.4:** every run is a phone's, so the `"mobile"` mode strings of the config are plain `true` (the frozen device config keeps the strings; they read as on) and the non-phone branches are gone; the "mobile rigs only" wording below is the history of when each rule shipped.
+
 **Fields written** (`engine.core.types.FIELD_WRITERS`): owns `Item.track_id`, `Item.closing`, `Item.settled`, `Item.role_run`, `Item.closing_raw`, `Item.prox_run`, `Item.present_run`, `Item.coasting`, `Item.unstable`, `Item.jumped`, `Track.id`, `Track.group`, `Track.class_name`, `Track.box`, `Track.last_t`, `Track.first_t`, `Track.last_distance`, `Track.last_lateral`, `Track.history`, `Track.closing`, `Track.contact_s`, `Track.present_run`, `Track.role`, `Track.role_run`, `Track.dhist`, `Track.lane_part`, `Track.prox_run`, `Track.context_seen`, `Track.d_prev`, `Track.d_prev_t`, `Track.df_prev`, `Track.df_prev_t`, `Track.jump_t`, `Track.under_last`, `Track.under_fired`; also writes `Item.distance_m`, `Item.lateral_m`, `Item.bearing`, `Item.clock`, `Item.pan`, `Item.clipped`, `Item.speak`, `Item.shape`, `Item.clock_q`, `Item.clock_text`, `Item.map_cells`, `Item.map_world`, `Item.image_dl`, `Item.srcsel`, `Item.full_ref`.
 
 ## API
@@ -40,7 +42,7 @@ would shadow the submodule `engine.tracking.match`), nor are `coast` / `velocity
 - `coast.enabled`, `seconds`, `vehicleSeconds`, `histSeconds`, `minPoints`, `minSpanSeconds`, `maxSpeedMps`, `maxRangeM`,
   `rematchRadiusM` (all optional with defaults) -- `Coast`.
 
-- **v26.5.3** (`roles.nearHold`, `roles.sideHold`, `roles.peopleBeside`; `"mobile"` = mobile rigs only, GoPro 0 drift): `Coast(cfg, hold)` with `hold` = `{side, near, edgeDeg, edgeFrac, nearM, minSpeedMps, maxPersonMps, maxMps, minAgeS}` (side / near seconds, None = off) and `observe(item, t, world, view=(groundVisibleFromM, leftEdgeDeg, rightEdgeDeg))`; `NearHold(cfg, mobile)`. `Item.held` (`""` | `"near"` | `"side"`). `lab/CONTRACTS.md` 7.3f.
+- **v26.5.3** (`roles.nearHold`, `roles.sideHold`, `roles.peopleBeside`; `"mobile"` = mobile rigs only): `Coast(cfg, hold)` with `hold` = `{side, near, edgeDeg, edgeFrac, nearM, minSpeedMps, maxPersonMps, maxMps, minAgeS}` (side / near seconds, None = off) and `observe(item, t, world, view=(groundVisibleFromM, leftEdgeDeg, rightEdgeDeg))`; `NearHold(cfg, mobile)`. `Item.held` (`""` | `"near"` | `"side"`). `lab/CONTRACTS.md` 7.3f.
 
 ## Invariants
 
@@ -73,7 +75,7 @@ The rules below used to be sections of the Lab contract. Section references (`§
 - **Pan-compensated person match (v26.1.16, review 8, 27.3 s).** `_match` gets the scene shift since the previous frame from the heading change (`−Δheading / hfov`, normalised x, capped ±0.25). For **people** (`classes.people`) and a shift of at least `tracking.panMatchMinShift` (0.04, a turn of ~5° per frame) the IoU is also taken against the track's box moved by that shift. At 27.2 s the head turned 9° in one frame: a person 5.7 m away jumped a full box width, lost its track three times in 0.5 s (age 0, no motion, confirmation restarting) and was announced 1.2 s late. The same hard pan makes the ego speed **unsettled** for `roles.panSettleSeconds` (1 s): a head turn throws the cadence off (2.09 against 1.2 m/s around 27 s), so the person read "standing" while crossing; now they get the plain phrase ("person at 11:45 in 8") at once. Poles, buildings and vehicles are not compensated (they are re-found by the ground gate; compensating them reshuffled the speech of reviews 3–7).
 - A track survives `maxMissedSeconds` without a match. It keeps its contact **rows** (not distances) over `historySeconds`; a clipped detection clears the history.
 - **Closing speed:** the (negative) slope of the distances obtained by re-projecting *all* history rows through the **current** smoothed horizon (so horizon wobble cannot fake motion). Points less than `motionMinRowsBelowHorizon` rows below the horizon are left out; it needs ≥ 3 points, ≥ `motionMinSeconds` of history and the latest point included; otherwise `None`. `closingMps` = raw closing × `k`.
-- Per track: `present_run` (consecutive frames matched) and `role_run` (consecutive frames holding the same role). A track is `settled` after `MIN_TRACK_AGE_S` (v26.1.15: always during the first `WARMUP_S` of a run; `confirmFrames` = 2 still applies).
+- Per track: `present_run` (consecutive frames matched) and `role_run` (consecutive frames holding the same role); v26.6.11: the confirmation counts seconds (`role_s` / `prox_s` / `present_s` from `role_t0` / `prox_t0` / `present_t0`, `roles.confirmS`). A track is `settled` after `MIN_TRACK_AGE_S` (v26.1.15: always during the first `WARMUP_S` of a run; `confirmS` = 2 still applies).
 
 
 ### 7.4 Items — coasting movers

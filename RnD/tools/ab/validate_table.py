@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-CASES = ["N", "L", "G", "I", "LG", "LI", "GI", "LGI"]
+CASES = ["N", "L", "G", "LG"]  # v26.6.4: the IMU-loss cases are gone (a run needs the IMU)
 
 
 def f(x: Any) -> str:

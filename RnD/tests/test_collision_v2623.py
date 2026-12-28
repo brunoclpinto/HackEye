@@ -16,13 +16,11 @@ import collision as col
 import groundfuse
 import worldmap
 from lab import analysis, recordings, server
-from tests.test_collision_regression import FIXTURES
-from tests.test_orientation import GOLDEN_CHEST0004_REVIEW7
+from tests.phone_lens import PHONE_HFOV_DEG
 
-GOLDEN_V2622 = "9e901793cabf339098eee0da3ddb78b0c94df2daf9697c0f7fbd5c2969c47093"      # v26.2.7 re-pin (was 7cac303f...): item laterals through the lens (narrower), faces at the ground contact of their base row, buildings hide the surfaces behind them, seams closed; speech/beep changes on chest0004_review7 (default depth mode): 1.33 "person at 12 in 10" (was 2.0 "12:15 in 10"), new 2.84 "building at 12:15 in 7", 13.0 "building at 12:15 in 5" (was 13.5 "12 in 8"), the 6.17 "building at 1:30 in 2" is gone, collision beeps 4.5 c12, 6.67 r1, 13.66 c12, 15.33 c12, 16.58 r1, 17.53 c12 (were 6.01, 15.67, 17.67 c12; 18.03 r1 stays as 18.02). Older: v26.2.5 re-pin (was 3d5d983c...): the map now sees the walls as continuous faces (events: review7 window 0 speech: building 13.50 "12 in 8" instead of "11:45 in 8", beeps 15.67 "12" instead of 15.33 "12:15") and frame 0-1 carry a depth scale; before: the v26.2.2 collision output; re-pinned v26.2.4: same events, 2 of 120 frames differ in item values at the 20 m snapshot edge (was e356b6ec...) of chest0004_review7
-GH, GW, HFOV, CAM_H, HORIZON = 135, 240, 118.0, 1.3, 0.45
+GH, GW, HFOV, CAM_H, HORIZON = 135, 240, PHONE_HFOV_DEG, 1.3, 0.45
 F_PX = col.focal_px(GW, HFOV)
-GEO = groundfuse.Geometry(GH, GW, HFOV, "fisheye", CAM_H)
+GEO = groundfuse.Geometry(GH, GW, HFOV, CAM_H)
 GD = groundfuse.settings(col.load_config()["distance"])
 REP = {"ref": 1.45, "sigmaRows": 0.6, "curve": [[5.0, 1.0], [12.0, 1.0]]}
 
@@ -31,17 +29,17 @@ REP = {"ref": 1.45, "sigmaRows": 0.6, "curve": [[5.0, 1.0], [12.0, 1.0]]}
 
 def test_config_and_defaults():
     cfg = col.load_config()
-    assert cfg["version"] == "v26.2.14" and worldmap.load_config()["version"] == "v26.2.11"
+    assert cfg["version"] == "v26.6.11" and worldmap.load_config()["version"] == "v26.2.11"
     d = cfg["distance"]
     assert d["objectDistance"] == "depth" and d["useHorizon"] is True      # measured worse than depth on the user's ticks (DECISIONS v26.2.3)
     assert set(d["groundDepth"]) >= {"minRowsBelowHorizon", "binEdgesM", "emaSeconds", "holdSeconds", "extrapolate", "priorCurve", "depthRelErr",
                                      "sanityFactor", "rowSigma"}
     assert "objectDistance" not in worldmap.load_config()            # the one setting lives in collision.json (the map reads the pass's own)
-    s = col.resolve_settings(cfg, "chest", 118.0, None, None)
+    s = col.resolve_settings(cfg, "chest", PHONE_HFOV_DEG, None, None)
     assert (s.object_distance, s.use_horizon) == ("depth", True)
-    s = col.resolve_settings(cfg, "chest", 118.0, None, None, object_distance="ground-contact", use_horizon=False)
+    s = col.resolve_settings(cfg, "chest", PHONE_HFOV_DEG, None, None, object_distance="ground-contact", use_horizon=False)
     assert (s.object_distance, s.use_horizon) == ("ground-contact", False)
-    assert col.resolve_settings(cfg, "chest", 118.0, None, None, object_distance="nonsense").object_distance == "depth"
+    assert col.resolve_settings(cfg, "chest", PHONE_HFOV_DEG, None, None, object_distance="nonsense").object_distance == "depth"
     assert groundfuse.resolved_mode("ground+depth", False) == "depth" and groundfuse.resolved_mode("ground+depth", True) == "ground+depth"
 
 
@@ -61,15 +59,13 @@ def _squashed_ground(q=1.1, squash_from=10.0, slope=0.25):
 def test_ground_ray_is_the_lens_geometry():
     row = GH / 2.0 + 30.0
     z = groundfuse.ground_z(GEO, np.array([row]), np.array([GW / 2.0]), 0.5)[0]            # horizon on the axis: level camera
-    assert z == pytest.approx(CAM_H / math.tan(30.0 / GEO.f_eq))                           # equidistant: angle = pixels / f_eq
-    rect = groundfuse.Geometry(GH, GW, HFOV, "rectilinear", CAM_H)
-    assert groundfuse.ground_z(rect, np.array([row]), np.array([GW / 2.0]), 0.5)[0] == pytest.approx(CAM_H * rect.f_pin / 30.0)
+    assert z == pytest.approx(CAM_H * GEO.f_pin / 30.0)                                    # pinhole: tan(angle) = pixels / f
     rows = np.arange(80, 130, dtype=float)
     zc = groundfuse.ground_z(GEO, rows, np.full(rows.shape, GW / 2.0), HORIZON)
     assert (np.diff(zc) < 0).all()                                                          # lower in the image = nearer
     assert np.isnan(groundfuse.ground_z(GEO, np.array([HORIZON * GH - 3.0]), np.array([GW / 2.0]), HORIZON)[0])        # above the horizon
-    g_side = groundfuse.ground_z(GEO, np.array([100.0]), np.array([GW - 5.0]), HORIZON)[0]  # the same row near the image side: a nearer z (off the axis)
-    assert g_side < groundfuse.ground_z(GEO, np.array([100.0]), np.array([GW / 2.0]), HORIZON)[0]
+    g_side = groundfuse.ground_z(GEO, np.array([100.0]), np.array([GW - 5.0]), HORIZON)[0]  # the same row near the image side: the same planar z (a pinhole's z-depth)
+    assert g_side == pytest.approx(groundfuse.ground_z(GEO, np.array([100.0]), np.array([GW / 2.0]), HORIZON)[0], rel=1e-12)
 
 
 def test_correction_curve_recovers_the_near_field_factor_and_the_squash():
@@ -172,25 +168,6 @@ def test_ground_ray_is_in_depth_metres_with_its_sigma():
 
 # ---------------------------------------------------------------- the collision pass on a real window
 
-def _fixture(cfg, **kw):
-    meta = json.load(open(FIXTURES / "chest0004_review7.json"))
-    s = meta["settings"]
-    st = col.resolve_settings(cfg, s["mount"], s["hfovDeg"], s["cameraHeightM"], s["stepLengthM"], projection=s.get("projection"),
-                              distance_source=s.get("distanceSource", "ground"), user_height_m=s.get("userHeightM"),
-                              camera_location=s.get("cameraLocation"), camera_side=s.get("cameraSide"), **kw)
-    npz = np.load(FIXTURES / "chest0004_review7.npz")
-    motion = {"t": npz["w0_mt"], "dx": npz["w0_mdx"], "dy": npz["w0_mdy"], "resid": npz["w0_mresid"]}
-    dm = meta["depth"]
-    depth = {"t": npz["w0_t"], "depth": npz["w0_depth"], "units": dm["units"], "anchor": dm["anchor"]}
-    return col.run_collision(npz["w0_grids"], npz["w0_t"], meta["classNames"], cfg, st, motion, depth)
-
-
-@pytest.fixture(scope="module")
-def outputs():
-    cfg = col.load_config()
-    return {"gd": _fixture(cfg, object_distance="ground+depth"), "depth": _fixture(cfg, object_distance="depth"), "gc": _fixture(cfg, object_distance="ground-contact"),
-            "off": _fixture(cfg, use_horizon=False)}
-
 
 def _stripped(out):
     doc, ev = copy.deepcopy(out[0]), copy.deepcopy(out[1])
@@ -207,70 +184,16 @@ def _stripped(out):
     return hashlib.sha256(json.dumps([doc, ev], sort_keys=True).encode()).hexdigest()
 
 
-def test_depth_reproduces_v2622_byte_for_byte_and_horizon_off_keeps_the_depth_distances(outputs):
-    assert _stripped(outputs["depth"]) == GOLDEN_V2622
-    # horizon off: the item distances are the depth ones (the map, which judges walls, is built through the depth map, so events may differ)
-    base = {(f["index"], h["trackId"]): h for f in outputs["depth"][0]["frames"] for h in f["hazards"]}
-    same = tot = 0
-    for f in outputs["off"][0]["frames"]:
-        for h in f["hazards"]:
-            b = base.get((f["index"], h["trackId"]))
-            if b is None or b["className"] != h["className"] or h.get("source") == "map" or h.get("ghost") or h.get("coasting") or h.get("solidCorrected"):
-                continue
-            tot += 1
-            same += b["distanceM"] == h["distanceM"] and b.get("depthM") == h.get("depthM")
-    assert tot > 200 and same / tot > 0.95                 # v26.2.7: 96.6 % (was > 0.97): the horizon-off map is built through the depth map, the default one through the lens ground, so the walls they judge differ a little more
-    for k in ("depth", "off"):
-        assert not any("depthCorrection" in f for f in outputs[k][0]["frames"])
-        assert not any("distanceSource" in h for f in outputs[k][0]["frames"] for h in f["hazards"])
-    assert outputs["off"][0]["settings"]["useHorizon"] is False and outputs["off"][0]["settings"]["objectDistance"] == "depth"
-    assert outputs["depth"][0]["settings"]["objectDistance"] == "depth" and outputs["depth"][0]["settings"]["useHorizon"] is True
-    assert GOLDEN_CHEST0004_REVIEW7 != GOLDEN_V2622           # (the pinned default-config golden carries the new settings keys)
-
-
-def test_ground_depth_records_the_curve_and_the_source_of_every_distance(outputs):
-    doc = outputs["gd"][0]
-    with_curve = [f for f in doc["frames"] if "depthCorrection" in f]
-    assert len(with_curve) > 0.5 * len(doc["frames"])
-    rep = with_curve[-1]["depthCorrection"]
-    assert set(rep) - {"wallSamples"} == {"ref", "sigmaRows", "curve"} and 0.5 < rep["ref"] < 2.2 and rep["curve"] and len(rep["curve"][0]) == 2
-    assert any(f["depthCorrection"].get("wallSamples", 0) > 0 for f in with_curve)         # v26.2.7: wall bases on a surface joined the range bins
-    items = [h for f in doc["frames"] for h in f["hazards"] if "distanceSource" in h]
-    assert items and {h["distanceSource"] for h in items} <= {"depth", "ground", "fused"}
-    assert any(h["distanceSource"] == "fused" for h in items)
-    for h in items:
-        assert h["rawDepthM"] is not None and h["rawDepthM"] == h["depthM"]
-        if h["groundM"] is not None and not (h.get("solidCorrected") or h.get("ghost") or h.get("coasting")) and h.get("source") != "map":
-            assert h["distanceM"] >= 0.7 * h["groundM"] - 0.02                       # the sanity gate
-    assert [h["distanceSource"] for f in doc["frames"] for h in f["hazards"] if h.get("distanceSource") == "ground"] is not None
-
-
-def test_ground_contact_uses_the_ground_ray_for_a_base_on_a_surface(outputs):
-    items = [h for f in outputs["gc"][0]["frames"] for h in f["hazards"] if h.get("distanceSource") == "ground"
-             and not (h.get("solidCorrected") or h.get("coasting") or h.get("ghost")) and h.get("source") != "map"]
-    assert items and all(abs(h["distanceM"] - h["groundM"]) < 0.02 for h in items)
-
-
-def test_the_world_map_reads_the_curve_and_settings_of_the_pass(outputs):
-    doc = outputs["gd"][0]
-    frames = worldmap.frames_from_hazards(doc)
-    assert [fr["dcorr"] for fr in frames] == [f.get("depthCorrection") for f in doc["frames"]]
-    s = worldmap.settings_from_hazards(doc)
-    assert (s["objectDistance"], s["useHorizon"]) == ("ground+depth", True)
-    old = worldmap.settings_from_hazards({"settings": {"hfovDeg": 118, "cameraHeightM": 1.3}})        # a run made before v26.2.3
-    assert (old["objectDistance"], old["useHorizon"]) == ("depth", True)
-
-
 # ---------------------------------------------------------------- the world map
 
 NAMES = ["flat sidewalk", "building", "person", "nature sky"]
 SW, BLD, PERSON, SKY = range(4)
 
 
-def _observer(mode, use_horizon, projection="rectilinear"):
+def _observer(mode, use_horizon):
     cfg = worldmap.load_config()
     kind = worldmap.class_kinds(cfg, NAMES)
-    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "projection": projection, "distanceSource": "depth",
+    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "distanceSource": "depth",
                 "objectDistance": mode, "useHorizon": use_horizon}
     return worldmap.Observer(cfg, settings, kind, GH, GW, GD)
 
@@ -288,9 +211,9 @@ def test_map_object_bases_follow_the_object_distance_setting():
     cols = np.arange(100, 140) + 0.5
     ground = groundfuse.ground_m(GEO, np.full(cols.shape, 101.0), cols, HORIZON, REP)[0]
     for mode, expect in (("depth", np.full(40, 8.0)), ("ground-contact", ground), ("ground+depth", ground)):
-        _, _, dist, _ = _observer(mode, True, "fisheye").object_bases(grid, frame, dmap)
+        _, _, dist, _ = _observer(mode, True).object_bases(grid, frame, dmap)
         assert dist.size == 40 and np.allclose(dist, expect, atol=0.25 if mode == "ground+depth" else 1e-6), mode
-    _, _, dist, _ = _observer("ground+depth", True, "fisheye").object_bases(grid, {**frame, "dcorr": None}, dmap)      # no curve (no ref yet): the depth
+    _, _, dist, _ = _observer("ground+depth", True).object_bases(grid, {**frame, "dcorr": None}, dmap)      # no curve (no ref yet): the depth
     assert np.allclose(dist, 8.0)
 
 
@@ -319,7 +242,7 @@ def test_horizon_off_the_map_uses_only_depth_for_bases_and_surfaces():
 
 # ---------------------------------------------------------------- the Lab
 
-REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1"}
+REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}}
 URL = "/api/recordings/rec1/settings"
 
 

@@ -7,8 +7,9 @@ import numpy as np
 import pytest
 
 from lab import analysis, recordings
+from tests.phone_lens import PHONE_HFOV_DEG
 
-REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1"}
+REC = {"id": "rec1", "duration": 100.0, "width": 320, "height": 180, "fps": 10.0, "chapters": [], "name": "rec1", "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}}
 RUN = "0123456789ab"
 
 

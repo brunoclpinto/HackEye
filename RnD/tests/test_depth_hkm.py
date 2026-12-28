@@ -6,6 +6,8 @@ from typing import Any
 
 import numpy as np
 import pytest
+
+from tests.phone_lens import PHONE_HFOV_DEG
 import torch
 
 import depth
@@ -131,6 +133,7 @@ def test_hkm_camera_k_height_and_pitch(monkeypatch):
         "grav_t": t,
     }
     monkeypatch.setattr(recordings, "sensors_for", lambda rid: sens)
+    monkeypatch.setattr(recordings, "get_recording", lambda rid: {"id": rid, "headerDefaults": {"hfovDeg": PHONE_HFOV_DEG}})
     cam = depthcond.HkmCamera(_rec())
     a = cam.at(0.9)  # nearest K = frame 1, scaled 4000 / 1920
     assert a["fx"] == pytest.approx(1600.0 * 4000 / 1920) and a["fy"] == pytest.approx(1610.0 * 4000 / 1920)

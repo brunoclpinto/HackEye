@@ -1,13 +1,13 @@
 # engine/student -- the perception student (v26.4.2, milestone v26.4 stage 1)
 
-One network on the production input (1280x736 landscape / 736x1280 portrait, raw fisheye frame) with two heads: the app's
+One network on the production input (1280x736 landscape / 736x1280 portrait, raw frame) with two heads: the app's
 48-class segmentation and a metric ray-range depth head. It is meant to replace "M-1280 seg + DA2-small" on the phone; the
 depth teacher is the v26.4 reference, not DA2. Plan: `docs/plans/v26.4.2.md`. May import numpy, scipy, cv2, torch, ultralytics, PIL,
 `engine.core` and `engine.reference` (`BOUNDARIES.toml [models.student]`). The Lab runs it through `engine.infer.student` (v26.4.3).
 
 **Fields written:** none.
 
-TODO (v26.5.2): `labels.py` (`range_to_z`, `source_plane`, the rectified-view maps) keep the hfov / equidistant lens; the Lab converts a calibrated run's ranges with `Lens.range_to_z` instead (`lab.collisions.range_to_z`).
+TODO (v26.5.2): `labels.py` (`range_to_z`, `source_plane`, the rectified-view maps) keep the hfov-only pinhole lens when no `lens` is given; the Lab converts a calibrated run's ranges with `Lens.range_to_z` instead (`lab.collisions.range_to_z`).
 
 ## API
 
@@ -15,7 +15,7 @@ TODO (v26.5.2): `labels.py` (`range_to_z`, `source_plane`, the rectified-view ma
 |---|---|---|
 | `model.py` | `Student`, `DepthHead`, `load_base`, `load_student`, `save_weights`, `make_tiny_base` | `Student(base)` wraps an Ultralytics `SemanticSegmentationModel` (backbone + neck + `SemanticSegment`): it runs the layers itself, keeps P2 (layer 2, stride 4), P3 (layer 16, stride 8), P4 (layer 13, stride 16); the seg path is the unchanged Ultralytics head (logits `(B, 48, H/8, W/8)`, eval == `base(x)` exactly), the `DepthHead` (FPN over P4 -> P3 -> P2, `softplus` + 0.05, initialised to 8 m) gives metres `(B, 1, H/4, W/4)`. `param_groups(lr_backbone, lr_seg, lr_depth)`, `freeze_base`, `teacher()` (frozen copy). Checkpoints are `{"state", "depthWidth"}` on top of the teacher checkpoint's architecture |
 | `losses.py` | `depth_loss`, `silog_l1_terms`, `seg_distill_loss`, `seg_gt_loss` | depth: scale-invariant log loss (`lam` 0.5) + L1 on the log range, valid pixels, optional per-pixel weight; seg: KL(teacher\|\|student) at T=1 + CE on the teacher argmax, CE on curated masks (ignore 255, logits bilinearly upsampled) |
-| `labels.py` | `letterbox_geometry`, `source_to_rect`, `source_plane`, `build_range_map`, `apply_range_map`, `View`, `landscape_view`, `portrait_view`, `portrait_x0s`, `render_view`, `sample_grid`, `range_to_cm` / `cm_to_range`, `range_to_z` (ray range -> planar z through the equidistant lens, used when the collision pass loads a student `depth.npz`), `band_index`, `band_weights`, `merge_lut` | pure geometry and label maths: the reference's rectified range grid mapped onto the landscape input through the equidistant lens (nearest pixel, invalid outside the rectified crop / source / content, beyond 25 m, no value); portrait windows as an isotropic affine view of the landscape input (a view pixel keeps the ray of the landscape pixel it shows); inverse-frequency range-band weights (mean 1 over valid pixels, capped 10x, empty band 0); the 124 -> 48 class merge |
+| `labels.py` | `letterbox_geometry`, `source_to_rect`, `source_plane`, `build_range_map`, `apply_range_map`, `View`, `landscape_view`, `portrait_view`, `portrait_x0s`, `render_view`, `sample_grid`, `range_to_cm` / `cm_to_range`, `range_to_z` (ray range -> planar z through the pinhole lens, used when the collision pass loads a student `depth.npz`), `band_index`, `band_weights`, `merge_lut` | pure geometry and label maths: the reference's rectified range grid mapped onto the landscape input through the pinhole lens (nearest pixel, invalid outside the rectified crop / source / content, beyond 25 m, no value); portrait windows as an isotropic affine view of the landscape input (a view pixel keeps the ray of the landscape pixel it shows); inverse-frequency range-band weights (mean 1 over valid pixels, capped 10x, empty band 0); the 124 -> 48 class merge |
 | `data.py` | `StudentDataset`, `OrientedBatchSampler`, `read_index`, `views_of` | the on-disk cache and its torch `Dataset` (`ds[(i, view)]`, view = `landscape` / `portrait-left` / `-center` / `-right`); batches share one orientation |
 
 ## Dataset cache (HackEye-Models `learned/student/build_dataset.py`, `/student/<name>/`)

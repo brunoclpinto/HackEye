@@ -19,9 +19,19 @@ __all__ = [
     "check_overrides",
     "is_pending",
     "load_config",
+    "mode_on",
     "validate_overrides",
     "value_kind",
 ]
+
+
+def mode_on(value: Any) -> bool:
+    """A config switch: ``True`` / ``False``, or the string ``"mobile"`` / ``"auto"`` / ``"on"`` / ``"true"`` (= on;
+    the strings
+    of the frozen device config, from the time the rules were phone-only: every run is a phone's since v26.6.4)."""
+    if isinstance(value, str):
+        return value.lower() in ("mobile", "auto", "on", "true")
+    return bool(value)
 
 
 class OverrideError(ValueError):
@@ -74,9 +84,7 @@ PENDING_KEYS = {
     "collision": {
         "source.mode": ("image", "map"),
         "speech.predictive.enabled": (True, False),
-        "ego.headingSource": ("auto", "imu", "gyro", "flow"),
-        "horizon.source": ("image", "gravity", "fused"),
-        "ego.cadenceSource": ("auto", "imu", "image"),
+        "ego.headingSource": ("auto", "imu", "gyro"),
     },
     "worldmap": {},
 }

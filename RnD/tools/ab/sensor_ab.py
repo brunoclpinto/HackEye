@@ -1,7 +1,7 @@
 """v26.5.15: the sensor-loss A/B harness (generalises ``gender_ab.py``).
 
-The truth is each phone run's default collision run c1 (LiDAR + GPS + IMU). A *case* is a set of simulated sensor losses
-(``ego.simulate.drop``): L (LiDAR), G (GPS), I (IMU), LG, LI, GI, LGI. A variant = one case + optional ``--overrides`` (correction
+The truth is each phone run's default collision run c1 (LiDAR + GPS + IMU; the IMU is never dropped). A *case* is a set of simulated sensor losses
+(``ego.simulate.drop``): L (LiDAR), G (GPS), LG (v26.6.4: the IMU-loss cases I, LI, GI, LGI are gone). A variant = one case + optional ``--overrides`` (correction
 candidates, collision config dotted keys). Every variant runs through ``offline_pass.scratch`` (nothing is written into the Lab store).
 
 Run it in the Lab container::
@@ -56,7 +56,7 @@ def default_runs(runs_dir: Path = RUNS_DIR) -> dict[str, str]:
             and d.get("status") == "done"
             and rq.get("depth") == "hkm"
             and not rq.get("depthCond")
-            and float(rq.get("start", 0)) == 0.0
+            and float(rq.get("start", 0)) <= 1.0  # full length; a frame-list run (v26.6.0) starts at its first frame
             and (rj.parent / "collisions" / "c1" / "hazards.json").exists()
         ):
             key = str(d.get("createdAt", ""))
@@ -66,8 +66,8 @@ def default_runs(runs_dir: Path = RUNS_DIR) -> dict[str, str]:
 
 
 RUNS = default_runs()
-CASES = ["L", "G", "I", "LG", "LI", "GI", "LGI"]
-LETTER = {"L": "lidar", "G": "gps", "I": "imu"}
+CASES = ["L", "G", "LG"]
+LETTER = {"L": "lidar", "G": "gps"}
 BINS = ((0, 3), (3, 6), (6, 10), (10, 20))
 MAX_TRUTH_M = 20.0
 MATCH_S = 0.7
@@ -83,8 +83,8 @@ def case_drop(case: str) -> list[str]:
         return []
     bad = [c for c in case if c not in LETTER]
     if bad or not case:
-        raise ValueError(f"bad case {case!r}: letters L, G, I")
-    return [LETTER[c] for c in "LGI" if c in case]
+        raise ValueError(f"bad case {case!r}: letters L, G")
+    return [LETTER[c] for c in "LG" if c in case]
 
 
 def case_overrides(case: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -545,8 +545,12 @@ def main() -> None:
                     help="object pairing: track = frame + track id (v26.5.15); geom = per frame same class + bearing + box overlap (v26.5.17)")
     ap.add_argument("--runs", default=None, help="v26.5.19: variant runs {rec: run id} (JSON or a file): the cases use those runs' stored "
                     "depth, the truth stays the default runs' c1")
+    ap.add_argument("--extra-runs", default=None, help="v26.6.9: more truth runs {rec number: run id} (JSON), e.g. the ARKit walks "
+                    "0024 / 0025 / 0026 (the default set is the four GPS-only walks); pass them in --recs")
     ap.add_argument("--truth", default=None, help="the truth collision id (default: the latest finished collision of each run)")
     a = ap.parse_args()
+    if a.extra_runs:
+        RUNS.update({str(k): str(v) for k, v in json.loads(a.extra_runs).items()})
     set_pair(a.pair)
     set_runs(load_runs(a.runs))
     extra = json.loads(a.overrides)

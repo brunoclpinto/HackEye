@@ -16,6 +16,12 @@ if TYPE_CHECKING:
 __all__ = ["BlockedMixin"]
 
 
+def _wide_span(widths: list[tuple[float, float]], min_w: float) -> float:
+    """v26.6.11: seconds from the first to the last frame with an obstacle width >= ``min_w`` (0 with < 2)."""
+    ts = [t for t, w in widths if w >= min_w - 1e-9]
+    return ts[-1] - ts[0] if len(ts) >= 2 else 0.0
+
+
 class BlockedMixin:
     """Mixin of ``StaticMap``: the lane-blocked test and the free-direction search. No ``__init__``; the bare
     annotations below only describe the attributes ``blocked_ahead`` reads from ``self``."""
@@ -30,7 +36,7 @@ class BlockedMixin:
     rotate_to_walk: Callable[[Any, Any], tuple[Any, Any]]
     min_conf: Any
     obs_widths: Any
-    obs_min_w_frames: Any
+    obs_min_w_s: Any
     _names: Any
     _blk: Any
     recent_obstacle_points: Callable[[], tuple[npt.NDArray[Any], npt.NDArray[Any]]]
@@ -145,12 +151,10 @@ class BlockedMixin:
         }
         # v26.2.14 (``blocked.obstacle.minWidthM``, review 11, 87.67 s: "not at all, it's a small obstacle"): the
         # obstacle kind is only SAID when one obstacle was seen at least this wide (the lateral extent of the frame's
-        # obstacle bases) in >= ``minWidthFrames`` of the recent frames
+        # obstacle bases) in >= ``minWidthS`` seconds (first to last wide frame) of the recent frames
         min_w = getattr(self, "obs_min_w", 0.0)
         out["wideOk"] = (
-            kind != "obstacle"
-            or min_w <= 0
-            or sum(1 for _, w in self.obs_widths if w >= min_w - 1e-9) >= self.obs_min_w_frames
+            kind != "obstacle" or min_w <= 0 or _wide_span(self.obs_widths, min_w) >= self.obs_min_w_s - 1e-9
         )
         # the solid map cells and the obstacle evidence, grown by freeHalfWidthM: what a free ray must not touch
         solid = solid_lut[self.classes] & conf_ok

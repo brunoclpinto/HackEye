@@ -14,10 +14,11 @@ import numpy as np
 import pytest
 
 import collision
+from tests.phone_lens import PHONE_HFOV_DEG
 
 GH = 40
 GW = 64
-HFOV_DEG = 118.0
+HFOV_DEG = PHONE_HFOV_DEG
 CAM_H = 1.4
 
 
@@ -42,23 +43,11 @@ def test_glue_names_are_the_legacy_objects() -> None:
     assert collision.LAST_WORLD_TRACKS_MS is glue.LAST_WORLD_TRACKS_MS
 
 
-def test_bottom_distance_fisheye_geometry() -> None:
-    from engine.core.groundgeom import Geometry
-    from engine.pipeline.glue import bottom_distance
-
-    geo = Geometry(GH, GW, HFOV_DEG, "fisheye", CAM_H)
-    f = _focal()
-    # the ground under the bottom row, through the lens; the camera height of the observer is used (not the argument)
-    assert bottom_distance(_observer(geo), 0.40, 1.6, GH, f) == pytest.approx(1.437140199684077, rel=1e-12, abs=1e-12)
-    assert bottom_distance(_observer(geo), 0.45, 1.6, GH, f) == pytest.approx(1.635573275886913, rel=1e-12, abs=1e-12)
-    assert bottom_distance(_observer(geo), 0.50, 1.6, GH, f) == pytest.approx(1.866320391027446, rel=1e-12, abs=1e-12)
-
-
 def test_bottom_distance_rectilinear_geometry() -> None:
     from engine.core.groundgeom import Geometry
     from engine.pipeline.glue import bottom_distance
 
-    geo = Geometry(GH, GW, 70.0, "rectilinear", CAM_H)
+    geo = Geometry(GH, GW, 70.0, CAM_H)
     got = bottom_distance(_observer(geo), 0.50, 1.6, GH, _focal())
     assert got == pytest.approx(3.1990515351023365, rel=1e-12, abs=1e-12)
 
@@ -67,13 +56,13 @@ def test_bottom_distance_flat_formula_without_geometry() -> None:
     from engine.core.groundgeom import Geometry
     from engine.pipeline.glue import bottom_distance
 
-    geo = Geometry(GH, GW, HFOV_DEG, "fisheye", CAM_H)
+    geo = Geometry(GH, GW, HFOV_DEG, CAM_H)
     f = _focal()
     # no geometry flag, or no observer: cam_h * f / ((1 - horizon) * gh), the argument camera height
     assert bottom_distance(_observer(geo, geometry=False), 0.45, 1.6, GH, f) == pytest.approx(
-        1.3983665315550495, rel=1e-12, abs=1e-12
+        3.6530864340188867, rel=1e-12, abs=1e-12
     )
-    assert bottom_distance(None, 0.45, 1.6, GH, f) == pytest.approx(1.3983665315550495, rel=1e-12, abs=1e-12)
+    assert bottom_distance(None, 0.45, 1.6, GH, f) == pytest.approx(3.6530864340188867, rel=1e-12, abs=1e-12)
 
 
 def test_bottom_distance_errors_and_non_finite_return_zero() -> None:
@@ -85,7 +74,7 @@ def test_bottom_distance_errors_and_non_finite_return_zero() -> None:
     # the horizon at 1.5 puts the bottom row above the horizon: not finite, 0.0
     from engine.core.groundgeom import Geometry
 
-    geo = Geometry(GH, GW, HFOV_DEG, "fisheye", CAM_H)
+    geo = Geometry(GH, GW, HFOV_DEG, CAM_H)
     assert bottom_distance(_observer(geo), 1.5, 1.6, GH, f) == 0.0
 
 

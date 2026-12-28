@@ -7,10 +7,11 @@ import pytest
 import collision
 import worldmap
 from collision import focal_px
+from tests.phone_lens import PHONE_HFOV_DEG
 
 NAMES = ["flat sidewalk", "building", "pole", "person", "nature sky"]
 SW, BLD, POLE, PERSON, SKY = range(5)
-GH, GW, HFOV, CAM_H, HORIZON = 135, 240, 118.0, 1.3, 0.45
+GH, GW, HFOV, CAM_H, HORIZON = 135, 240, PHONE_HFOV_DEG, 1.3, 0.45
 FPS = 6.0
 
 
@@ -44,7 +45,7 @@ def make_map(scene, seconds, speed=1.2, heading=0.0, stationary=False):
     grids = np.stack([render(scene, 0.0, 0.0 if stationary else speed * t, heading) for t in times])
     egos = [{"speedMps": 0.0 if stationary else speed, "headingDeg": heading, "stationary": stationary} for _ in times]
     frames = [{"horizon": HORIZON, "scale": 1.0, "depthScale": None, "ego": e} for e in egos]
-    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "projection": "rectilinear",
+    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0,
                 "distanceSource": "ground"}
     wm = worldmap.WorldMap(grids, times, NAMES, frames, settings, collision.load_config(), worldmap.load_config())
     return wm
@@ -126,7 +127,7 @@ def test_mover_is_not_mapped():
     o = wm.observer
     r, c = o.orow - 60, o.oc                          # 6 m ahead on the line of the person: no sidewalk invented under it
     assert snaps[-1][1][r, c] == worldmap.UNKNOWN
-    assert snaps[-1][1][o.orow - 30, o.oc] == SW      # the ground in front of it is mapped
+    assert snaps[-1][1][o.orow - 40, o.oc] == SW      # the ground in front of it is mapped (4 m: the 65 deg frame sees the ground from 3.3 m)
 
 
 def test_stationary_pose_does_not_drift():
@@ -179,7 +180,7 @@ def test_worldmap_endpoints(tmp_path, monkeypatch):
     d.mkdir(parents=True)
     wm = make_map(l_wall, 2.0)
     np.savez(d / "grids.npz", grids=wm.grids, t=wm.times, index=np.arange(wm.n, dtype=np.int32))
-    hazards = {"settings": {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0}, "projection": "rectilinear",
+    hazards = {"settings": {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0},
                "distanceSource": "ground", "frames": [{"t": float(t), "horizonY": HORIZON, "ego": f["ego"]} for t, f in zip(wm.times, wm.frames)]}
     (d / "collisions" / "c1").mkdir(parents=True)
     (d / "collisions" / "c1" / "hazards.json").write_text(json.dumps(hazards))
@@ -247,7 +248,7 @@ FACE_NAMES = ["flat sidewalk", "building", "pole", "person", "nature sky"]
 def _face_observer(**over):
     cfg = {**worldmap.load_config(), **over}
     kind = worldmap.class_kinds(cfg, FACE_NAMES)
-    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "projection": "rectilinear", "distanceSource": "depth",
+    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "distanceSource": "depth",
                 "objectDistance": "depth"}
     return worldmap.Observer(cfg, settings, kind, GH, GW, None, FACE_NAMES)
 
@@ -379,7 +380,7 @@ def test_a_current_wall_line_and_its_margin_are_not_cleared_by_the_ground_beside
 def test_a_face_clears_the_free_space_on_its_ray_even_where_no_ground_is_visible():
     cfg = {**worldmap.load_config(), "objectClearFactor": 0.0, "objectClearRays": 1}
     kind = worldmap.class_kinds(cfg, FACE_NAMES)
-    ob = worldmap.Observer(cfg, {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "projection": "rectilinear",
+    ob = worldmap.Observer(cfg, {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0,
                                  "distanceSource": "depth", "objectDistance": "depth"}, kind, GH, GW, None, FACE_NAMES)
     fu = worldmap.Fusion(cfg, kind, np.array([SW, BLD]), (0.0, 0.0))
     stale = np.full((ob.size, ob.size), worldmap.UNKNOWN, np.uint8)

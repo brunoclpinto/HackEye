@@ -1,7 +1,7 @@
 """v26.1.13 follow-up: a soft proximity sound for a person measured approaching nearby (the user's choice (c) of the beep question:
 "a different, softer sound for 'approaching person nearby' than for a collision course").
 
-Synthetic units for the rule, the sound events and the switch-over, then the review-6 block on ``4929_review6.{json,npz}``."""
+Synthetic units for the rule, the sound events and the switch-over."""
 
 from __future__ import annotations
 
@@ -11,8 +11,6 @@ import pytest
 import collision as col
 from tests.test_collision import CONFIG, _item, FPS
 from tests.test_collision import _rated
-from tests.test_collision_regression import _all, _near
-from tests.test_collision_v26113 import review6  # noqa: F401  (fixture)
 
 ROLES = CONFIG["roles"]
 TONES = CONFIG["tones"]
@@ -20,7 +18,7 @@ APPROACH = dict(moving=True, approaching=True, closing=1.5)
 
 
 def test_the_proximity_numbers():
-    assert CONFIG["version"] == "v26.2.14"                    # (the follow-up kept v26.1.13)
+    assert CONFIG["version"] == "v26.6.11"                    # (the follow-up kept v26.1.13)
     assert ROLES["proximitySteps"] == 5 and ROLES["proximityLateralM"] == 2.6
     p, snd = TONES["proximity"], TONES["sounds"]
     assert snd["proximity"]["pitchHz"] == 440 and snd["collision-center"]["pitchHz"] == 880
@@ -154,54 +152,3 @@ def test_without_a_proximity_stream_the_old_call_still_works():
     times = np.arange(5) / FPS
     tn, eps = col._tone_events([(None, set())] * 5, times, TONES)
     assert tn == [] and eps == []
-
-
-# --------------------------------------------------------------------------
-# Review 6 (4929 0-452 s): what each beep entry now produces
-# --------------------------------------------------------------------------
-
-def _beep_entries(meta):
-    return [a for a in meta["annotations"] if a["kind"] == "verdict" and a["event"]["type"] == "beeps"]
-
-
-def test_review6_the_person_beeps_come_back_as_soft_sounds_where_the_person_was_measured_approaching(review6):  # noqa: F811
-    meta, _, windows = review6
-    soft = _all(windows, "soft")
-    got = {t: [(round(b["t"], 1), b["clockText"]) for b in _near(soft, t, 1.5)] for t in (78.1615, 90.5072, 91.0816, 92.0651)}
-    assert all(got.values()), got                                                    # four of the six ticked person beeps are back
-    # v26.2.7 (re-pinned): the item laterals come through the lens, the soft sounds of 90.7 / 92.0 s ("1:15") are now 90.5 s "1" and 91.7 s "1:30"
-    assert got[78.1615] == [(78.2, "1")] and (90.5, "1") in got[90.5072] and (91.7, "1:30") in got[92.0651]
-    assert (90.5, "1") in got[91.0816]                                                 # ticked at 1:30
-    assert [b["t"] for b in _near(soft, 366.4915, 2.5)] == [] and [b["t"] for b in _near(soft, 48.8405, 2.5)] == []
-
-
-def test_review6_the_removed_beeps_180_7_and_191_5_stay_silent_203_8_and_376_0_come_back_soft(review6):  # noqa: F811
-    meta, _, windows = review6
-    soft, beeps = _all(windows, "soft"), _all(windows, "beeps")
-    # v26.2.7 (re-pinned, KNOWN): the person of 180.7 s was 3.0-3.6 m beside us on the pinhole lateral (outside the 2.6 m zone); the lens lateral is
-    # narrower (the item lateral caps were tuned on pinhole laterals), so it is a soft sound at 180.3 s ("1:15"), still no collision beep
-    assert [b["clockText"] for b in _near(soft, 180.6807, 2.5)] == ["1:15"] and not _near(beeps, 180.6807, 2.5)
-    assert not _near(soft, 191.4831, 2.5) and not _near(beeps, 191.4831, 2.5)       # a cyclist: spoken early, no soft sound
-    assert [b["clockText"] for b in _near(soft, 203.8288, 1.0)] == ["12:45"]    # accepted by choosing (c) (the id was 4984; ids shift)
-    assert [b["clockText"] for b in _near(soft, 376.001, 1.0)] == ["1"]
-    assert not _near(beeps, 203.8288, 2.5) and not _near(beeps, 376.001, 2.5)
-
-
-def test_review6_the_collision_beeps_are_the_cyclist_at_445_7_only_and_the_soft_sounds_are_person_only(review6):  # noqa: F811
-    _, _, windows = review6
-    assert [(round(b["t"], 1), b["text"]) for b in _all(windows, "beeps")] == [(445.7, "beeps · center · cyclist at 11:45 · 4 steps")]
-    soft = _all(windows, "soft")
-    assert soft and all(b["label"] == "person" and b["minSteps"] <= ROLES["proximitySteps"] + 0.5 for b in soft)
-    assert len(windows[0]["tones"]) == 2                                            # the collision tones: as in v26.1.13
-    # v26.2.7 (re-pinned): 90.7 / 92.0 s are 90.5 / 91.7 s, and two soft sounds join (180.3 s, 357.0 s: lens laterals inside the 2.6 m zone)
-    assert [round(b["t"], 1) for b in soft] == [78.2, 90.5, 91.7, 180.3, 203.8, 357.0, 376.0]
-
-
-def test_review6_every_soft_sound_has_a_measured_approaching_person_inside_the_zone(review6):  # noqa: F811
-    _, _, windows = review6
-    frames = {f["t"]: {h["trackId"]: h for h in f["hazards"]} for f in windows[0]["doc"]["frames"]}
-    for tone in windows[0]["softTones"]:
-        t0 = max(t for t in frames if t <= tone["t"] + 1e-9)
-        h = frames[t0].get(tone["trackId"])
-        assert h is None or (h["className"] == "person" and h["moving"] is True and abs(h["lateralM"]) <= ROLES["proximityLateralM"] + 0.2
-                             and h["stepsTo"] <= ROLES["proximitySteps"] + 0.5 and not h["collision"]), (tone, h)

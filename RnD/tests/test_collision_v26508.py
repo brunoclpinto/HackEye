@@ -82,7 +82,7 @@ def _mover(label, lateral, receding=True, moving=True, collision=False):
     (True, -2.7, True, False, False),        # the cyclist of 107.0 s: moving away, outside the lane
     (True, 0.2, True, False, True),          # ... in the lane ("person moving away at 12 in 10" stays)
     (True, -2.7, True, True, True),          # ... on a collision course
-    (False, -2.7, True, False, True),        # the rule is off (GoPro)
+    (False, -2.7, True, False, True),        # the rule is off
 ])
 def test_a_mover_moving_away_outside_the_lane_is_silent(on, lateral, receding, collision, said):
     p = _policy(silent_on=on)

@@ -2,15 +2,15 @@
 import math
 
 import numpy as np
-import pytest
 
 import collision
 import worldmap
 from collision import focal_px
+from tests.phone_lens import PHONE_HFOV_DEG
 
 NAMES = ["flat sidewalk", "building", "pole", "person", "nature sky", "flat road"]
 SW, BLD, POLE, PERSON, SKY, ROAD = range(6)
-GH, GW, HFOV, CAM_H, HORIZON = 135, 240, 118.0, 1.3, 0.45
+GH, GW, HFOV, CAM_H, HORIZON = 135, 240, PHONE_HFOV_DEG, 1.3, 0.45
 FPS = 6.0
 UNK = worldmap.UNKNOWN
 
@@ -46,14 +46,14 @@ def test_a_cell_behind_a_person_is_not_seen_and_keeps_its_votes_for_30_seconds()
     pose = (0.0, 0.0, 0.0)
     clear = _flat(SW)
     obs, w = ob.observe(clear, _frame(), None)
-    assert ob.seen[170:180, 95:105].all()
+    assert ob.seen[140:150, 95:105].all()
     fu.update(0.0, pose, obs, w, ob)
     person = clear.copy()
     person[70:135, 105:135] = PERSON                                          # a person standing in the middle of the view
     for k in range(1, 31 * 6):
         obs, w = ob.observe(person, _frame(), None)
         if k == 1:
-            hidden = ~ob.seen & (ob.fwd > 3.0) & (ob.fwd < 12.0) & (np.abs(ob.right) < 0.3)
+            hidden = ~ob.seen & (ob.fwd > 3.6) & (ob.fwd < 12.0) & (np.abs(ob.right) < 0.3)
             assert hidden.sum() > 50                                          # the cells right behind the person are not seen
         fu.update(float(k) / FPS, pose, obs, w, ob)
     cls, conf = fu.snapshot(30.0, pose, ob)
@@ -106,7 +106,7 @@ def test_nothing_is_observed_past_the_range_and_gap_closing_is_off():
 
 def _scene(wx, wy):
     cls = np.full(wx.shape, SW, np.uint8)
-    cls[(np.floor(wx / 1.5) + np.floor(wy / 1.5)) % 2 == 0] = ROAD                    # a checker board: structure everywhere
+    cls[(np.floor(wx / 2.0) + np.floor(wy / 2.0)) % 2 == 0] = ROAD                    # a checker board: structure everywhere
     return cls
 
 
@@ -131,7 +131,7 @@ def _walk(align: bool, err_deg: float, seconds=20.0):
     grids = np.stack([_render(0.0, 1.2 * t, 0.0) for t in times])
     egos = [{"speedMps": 1.2, "headingDeg": (err_deg if t > 3.0 else 0.0), "stationary": False} for t in times]
     frames = [{"horizon": HORIZON, "scale": 1.0, "depthScale": None, "ego": e} for e in egos]
-    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "projection": "rectilinear", "distanceSource": "ground"}
+    settings = {"hfovDeg": HFOV, "cameraHeightM": CAM_H, "lateralOffsetM": 0.0, "distanceSource": "ground"}
     wm = worldmap.WorldMap(grids, times, NAMES, frames, settings, collision.load_config(), _cfg(poseAlign=align))
     for i in range(n):
         wm.step(i)

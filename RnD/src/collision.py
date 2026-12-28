@@ -194,7 +194,6 @@ import numpy as np  # noqa: F401
 from common_paths import find_common_dir  # noqa: F401  (worldmap calls collision.find_common_dir)
 import faceedge  # noqa: F401  (kept: the legacy facade stays imported here)
 import groundfuse  # noqa: F401
-import sensors as sensor_lib  # noqa: F401
 import worldtracks  # noqa: F401
 from engine.core.clock import (  # noqa: F401
     bearing_deg,
@@ -223,7 +222,6 @@ from engine.core.types import (  # noqa: F401
 )
 from engine.core.log import WARNED as _WARNED, log as _log, warn_once as _warn_once  # noqa: F401
 from engine.core.settings import (  # noqa: F401
-    AUTO_FISHEYE_HFOV_DEG,
     DISTANCE_SOURCES,
     HORIZON_HOLD_S,
     MIN_TRACK_AGE_S,
@@ -231,7 +229,6 @@ from engine.core.settings import (  # noqa: F401
     SIDE_SIGN,
     WARMUP_S,
     CollisionSettings,
-    resolve_projection,
     resolve_settings,
     step_ratio,
 )
@@ -301,14 +298,13 @@ from engine.egosignals.cadence import (  # noqa: E402, F401
 )
 from engine.egosignals.series import (  # noqa: E402, F401
     IMU_STATIONARY_DEFAULT,
-    auto_stationary as _auto_stationary,
     gps_at as _gps_at,
-    motion_series as _motion_series,
+    flow_pan as _flow_pan,
     nearest as _nearest,
     sensor_heading as _sensor_heading,
     sensor_series as _sensor_series,
 )
-from engine.surface.horizon import HorizonGravity, estimate_horizon  # noqa: E402, F401
+from engine.surface.horizon import estimate_horizon  # noqa: E402, F401
 from engine.surface.region import smooth_bounds as _smooth_bounds, walking_region  # noqa: E402, F401
 from engine.surface.trackers import (  # noqa: E402, F401
     CrosswalkTracker as _CrosswalkTracker,
