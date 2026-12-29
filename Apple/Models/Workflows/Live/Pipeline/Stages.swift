@@ -28,11 +28,11 @@ public nonisolated enum Stages {
               writes: ["adopted", "group", "prev_group", "prev_left", "prev_right", "region"],
               configSection: "surfaces", fn: Stages.surfaceRegion),
         Stage(name: "surface_horizon",
-              reads: ["config", "first_t", "geo_cfg", "h_state", "horizon", "keyframe", "last_estimate_t", "prev_left", "prev_right", "raw", "raws", "region", "settings", "step", "t", "target", "warm", "win_bounds"],
-              writes: ["first_t", "h_state", "horizon", "last_estimate_t", "prev_left", "prev_right", "raw", "step", "target", "warm"],
+              reads: ["a_b", "config", "dt", "first_t", "geo_cfg", "h_state", "horizon", "keyframe", "last_estimate_t", "max_step", "prev_left", "prev_right", "raw", "raws", "ref_s", "region", "settings", "step", "t", "target", "warm", "win_bounds"],
+              writes: ["a_b", "first_t", "h_state", "horizon", "last_estimate_t", "max_step", "prev_left", "prev_right", "raw", "step", "target", "warm"],
               configSection: "geometry", fn: Stages.surfaceHorizon),
         Stage(name: "egosignals_lookup",
-              reads: ["_roll", "cad", "cadence", "ego_cfg", "ego_sens", "flow_hcum", "fused", "g_now", "gd_geo", "gd_on", "gps_scale", "h_state", "hcum", "hz_off", "hz_source", "i", "item_lens", "j", "lens", "mobile", "mser", "mt", "pitch_now", "roll_on", "roll_now", "sser", "stat", "stationary", "step_len0", "t", "walk_cadence", "walk_label", "walk_on", "walk_psi", "walk_src", "walk_valid", "walk_yaw"],
+              reads: ["_roll", "ar_cut", "ar_track", "ar_walk", "cad", "cadence", "ego_cfg", "ego_sens", "flow_hcum", "fused", "g_now", "gd_geo", "gd_on", "gps_scale", "h_state", "hcum", "hz_off", "i", "j", "lens", "mser", "mt", "pitch_now", "roll_on", "roll_now", "sser", "stat", "stationary", "step_len0", "t", "walk_cadence", "walk_base", "walk_on", "walk_psi", "walk_src", "walk_valid", "walk_yaw"],
               writes: ["_roll", "cad", "cadence", "ego_pose", "ego_sens", "flow_heading", "g_now", "ground_visible", "hcum", "heading", "horizon", "j", "mt", "pitch_now", "roll_now", "stat", "stationary", "step_len", "walk_cadence", "walk_src", "walk_yaw"],
               configSection: "ego", fn: Stages.egosignalsLookup),
         Stage(name: "surface_crosswalk",
@@ -40,15 +40,15 @@ public nonisolated enum Stages {
               writes: ["cw_change"],
               configSection: "surfaces", fn: Stages.surfaceCrosswalk),
         Stage(name: "detection",
-              reads: ["_roll", "a_cells", "a_hz", "a_raw", "anchor", "anchor_horizon", "anchor_rows", "config", "depth_maps", "depth_rays", "depth_rows_frac", "depth_t", "dist_cfg", "dmap", "dt", "f", "geo", "geo_cfg", "gh", "grid", "gw", "horizon", "ids", "items", "j", "k", "k_lens", "keyframe", "lane_half", "lat_off", "lens", "lens_all", "lid_scale", "lidar", "mobile", "obj_factor", "obj_lut", "plane", "projection", "region", "relative", "roles", "roll_on", "scale", "settings", "t", "tilt", "walk_yaw"],
+              reads: ["_roll", "a_cells", "a_hz", "a_raw", "anchor", "anchor_horizon", "anchor_rows", "config", "depth_maps", "depth_rows_frac", "depth_t", "dist_cfg", "dmap", "dt", "f", "geo", "geo_cfg", "gh", "grid", "gw", "horizon", "ids", "items", "j", "k", "k_lens", "keyframe", "lane_half", "lat_off", "lens", "lid_scale", "lidar", "obj_factor", "obj_lut", "plane", "region", "relative", "roles", "roll_on", "scale", "settings", "t", "tilt", "walk_yaw"],
               writes: ["a_cells", "a_hz", "a_raw", "dmap", "geo", "items", "j", "k", "lid_scale"],
               configSection: "geometry", fn: Stages.detection),
         Stage(name: "tracking",
-              reads: ["a_c", "a_t", "anchor", "d_s", "f", "flow_heading", "geo", "gh", "horizon", "hz_abs", "items", "k", "keyframe", "lat_off", "lid_scale", "matches", "min_span", "mobile", "mover", "next_id", "next_lane_part_id", "pan_deg_per_frac", "pan_shift", "people_classes", "prev_heading", "raw_closing", "relative", "settings", "t", "tid", "tr", "tracks", "trk", "warm"],
+              reads: ["a_c", "a_t", "anchor", "d_s", "dt", "f", "flow_heading", "geo", "gh", "horizon", "hz_abs", "items", "k", "keyframe", "lat_off", "lid_scale", "matches", "min_span", "mover", "next_id", "next_lane_part_id", "pan_deg_per_frac", "pan_shift", "people_classes", "prev_heading", "raw_closing", "ref_s", "relative", "settings", "t", "tid", "tr", "tracks", "trk", "warm"],
               writes: ["a_c", "a_t", "d_s", "last_hard_pan_t", "matches", "min_span", "next_id", "next_lane_part_id", "pan_shift", "prev_heading", "raw_closing", "tid", "tr", "tracks"],
               configSection: "tracking", fn: Stages.tracking),
         Stage(name: "depthscale",
-              reads: ["a_now", "anchor", "c_source", "corrector", "d_use", "dc_rep", "dmap", "ds", "dscale", "dt", "gait_check", "gcheck", "gd_cfg", "gd_geo", "gd_on", "gh", "grid", "horizon", "hsig", "item_lens", "items", "keyframe", "lat_off", "level", "level_prior", "lid_scale", "nl_curve", "far_curve", "far_reach", "obj_mode", "plane", "prior_c", "r", "raw_c", "region", "relative", "sc_total", "scale", "sig_rows", "smap", "source", "step_len", "tilt_features", "surf_lut", "t", "tr", "tracks", "trk", "walk_cadence", "walls", "wit", "y_l"],
+              reads: ["a_now", "anchor", "c_source", "corrector", "d_use", "dc_rep", "dmap", "ds", "dscale", "dt", "gait_check", "gcheck", "gd_cfg", "gd_geo", "gd_on", "gh", "grid", "horizon", "hsig", "items", "keyframe", "lat_off", "level", "level_prior", "lid_scale", "nl_curve", "far_curve", "far_reach", "obj_mode", "plane", "prior_c", "r", "raw_c", "region", "relative", "sc_total", "scale", "sig_rows", "smap", "source", "step_len", "tilt_features", "surf_lut", "t", "tr", "tracks", "trk", "walk_cadence", "walls", "wit"],
               writes: ["a_now", "c_source", "d_use", "dc_rep", "depth_scale_source", "ds", "level", "prior_c", "r", "raw_c", "sc_total", "sig_rows", "tr", "walls", "wit", "y_l"],
               configSection: "distance", fn: Stages.depthscale),
         Stage(name: "tracking_jump",
@@ -56,7 +56,7 @@ public nonisolated enum Stages {
               writes: ["d_before", "d_before_t", "tr"],
               configSection: "distance", fn: Stages.trackingJump),
         Stage(name: "egostate",
-              reads: ["a_now", "cadence", "config", "depth_distances", "depth_maps", "dt", "ego", "ego_cfg", "ego_hist", "ego_hist_t0", "ego_speed", "ego_win", "fused", "heading", "held_speed", "held_t", "i", "items", "keyframe", "last_hard_pan_t", "mover", "relative", "roles", "scale", "source", "stationary", "step_len", "t", "walk_cadence"],
+              reads: ["a_now", "ar_track", "cadence", "config", "depth_distances", "depth_maps", "dt", "ego", "ego_cfg", "ego_hist", "ego_hist_t0", "ego_speed", "ego_win", "fused", "heading", "held_speed", "held_t", "i", "items", "keyframe", "last_hard_pan_t", "mover", "ref_s", "relative", "roles", "scale", "source", "stationary", "step_len", "t", "walk_cadence"],
               writes: ["depth_distances", "ego_hist_t0", "ego_motion", "ego_settled", "ego_speed", "ego_win", "held_speed", "held_t", "turned"],
               configSection: "ego", fn: Stages.egostate),
         Stage(name: "keyframe_propagate",
@@ -68,7 +68,7 @@ public nonisolated enum Stages {
               writes: ["depth_scale_out"],
               configSection: nil, fn: Stages.depthscaleReport),
         Stage(name: "worldmap_step",
-              reads: ["anchor", "dc_rep", "depth_scale_out", "dmap", "ego_motion", "ego_sens", "ego_speed", "frame_in", "g", "grid", "heading", "horizon", "i", "items", "keyframe", "lid_scale", "map_mode", "map_ms", "mobile", "plane", "scale", "seen_now", "smap", "src_cfg", "src_counts", "stationary", "step_len", "t", "tracks", "walk_on", "walk_yaw", "wtracks"],
+              reads: ["anchor", "ar_track", "dc_rep", "depth_scale_out", "dmap", "ego_motion", "ego_pose", "ego_sens", "ego_speed", "frame_in", "g", "grid", "heading", "horizon", "i", "items", "keyframe", "lid_scale", "map_mode", "map_ms", "plane", "scale", "seen_now", "smap", "src_cfg", "src_counts", "stationary", "step_len", "t", "tracks", "walk_on", "walk_yaw", "wtracks"],
               writes: ["corridor_out", "frame_in", "g", "seen_now"],
               configSection: "source", fn: Stages.worldmapStep),
         Stage(name: "keyframe_hold",
@@ -80,7 +80,7 @@ public nonisolated enum Stages {
               writes: ["hold_pose", "real"],
               configSection: "coast", fn: Stages.trackingCoast),
         Stage(name: "motion_roles",
-              reads: ["along", "base", "c_rate", "decision", "ego", "ego_motion", "ego_settled", "ego_speed", "gait_check", "gh", "heading", "items", "keyframe", "labels", "lane_half", "lens", "lid_scale", "mobile", "mover", "parked_labels", "pb_on", "plane", "policy", "projection", "region", "roles", "settings", "smap", "source", "span", "src_cfg", "stationary", "step_len", "t", "tau", "thin_pole", "tr", "tracks", "tree_cfg_run", "trk", "under_min_w", "under_rows", "valid", "weak_lost", "wt_course", "wt_rows"],
+              reads: ["along", "base", "c_rate", "decision", "ego", "ego_motion", "ego_settled", "ego_speed", "gait_check", "gh", "heading", "items", "keyframe", "labels", "lane_half", "lens", "lid_scale", "mover", "parked_labels", "pb_on", "plane", "policy", "region", "roles", "settings", "smap", "source", "span", "src_cfg", "stationary", "step_len", "t", "tau", "thin_pole", "tr", "tracks", "tree_cfg_run", "trk", "under_min_w", "under_rows", "valid", "weak_lost", "wt_course", "wt_rows"],
               writes: ["along", "base", "c_rate", "span", "tau", "tr", "valid", "weak_lost"],
               configSection: "roles", fn: Stages.motionRoles),
         Stage(name: "tracking_jump_final",
@@ -104,7 +104,7 @@ public nonisolated enum Stages {
               writes: [],
               configSection: "surfaces", fn: Stages.trackingUnseen),
         Stage(name: "memory",
-              reads: ["dt", "ego_speed", "fused", "heading", "items", "one_pose", "smap", "stationary", "step_len", "t", "tracks", "walk_cadence", "world"],
+              reads: ["ar_track", "dt", "ego_speed", "fused", "heading", "items", "smap", "stationary", "step_len", "t", "tracks", "walk_cadence", "world"],
               writes: [],
               configSection: "memory", fn: Stages.memory),
         Stage(name: "worldtracks",
@@ -120,11 +120,11 @@ public nonisolated enum Stages {
               writes: ["blk", "blk_early", "blk_kind", "blk_last_t", "blk_open", "blk_pos", "blk_run", "blk_seen_t", "blk_start_t", "bx", "by", "speech", "surface_known", "th_", "txt", "w_now"],
               configSection: "speech", fn: Stages.speech),
         Stage(name: "sounds_beeps",
-              reads: ["beep_run", "beeping", "config", "follow", "follow_cfg", "frame_collision", "frame_proximity", "items", "near_soft", "policy", "roles", "t", "wfollow"],
-              writes: ["beep_run", "beeping", "near_soft"],
+              reads: ["beep_run", "beep_t0", "beeping", "config", "follow", "follow_cfg", "frame_collision", "frame_proximity", "items", "near_soft", "policy", "roles", "t", "wfollow"],
+              writes: ["beep_run", "beep_t0", "beeping", "near_soft"],
               configSection: "tones", fn: Stages.soundsBeeps),
         Stage(name: "output_frame",
-              reads: ["a_now", "anchor", "anchor_mode", "c_source", "cadence", "corridor_out", "dc_rep", "depth_maps", "depth_scale_out", "depth_scale_source", "ds", "ego_pose", "ego_sens", "ego_speed", "frames_out", "full_all", "gait_check", "geo", "geo_cfg", "gh", "ground_visible", "gw", "heading", "horizon", "hz_abs", "i", "items", "keyframe", "kf_every", "lane_half", "mobile", "path_change", "plane", "raw", "region", "relative", "roles", "scale", "smap", "speed_known", "stationary", "step_len", "t", "walk_on", "walk_src", "walk_yaw", "wt_out"],
+              reads: ["a_now", "anchor", "anchor_mode", "c_source", "cadence", "corridor_out", "dc_rep", "depth_maps", "depth_scale_out", "depth_scale_source", "ds", "ego_pose", "ego_sens", "ego_speed", "frames_out", "full_all", "gait_check", "geo", "geo_cfg", "gh", "ground_visible", "gw", "heading", "horizon", "hz_abs", "i", "items", "keyframe", "kf_every", "lane_half", "path_change", "plane", "raw", "region", "relative", "roles", "scale", "smap", "speed_known", "stationary", "step_len", "t", "walk_on", "walk_src", "walk_yaw", "wt_out"],
               writes: ["speed_known"],
               configSection: nil, fn: Stages.outputFrame),
     ]
@@ -157,8 +157,8 @@ public nonisolated enum Stages {
         if let k = s.kLens { s.kLens = lensFor(k, hfovDeg: s.settings.hfovDeg, projection: "rectilinear", w: s.gw, h: s.gh) }
         s.f = Geom.focalPx(Double(s.gw), s.settings.hfovDeg, s.kLens)
         let proj = s.settings.projection
-        let egoSensors = s.config["ego"]["sensors"].isNull ? true : s.config["ego"]["sensors"].truthy
-        let mob0 = s.sensors != nil && egoSensors && Egosignals.isMobile(s.sensors) && proj != "fisheye"
+        // v26.6.4: the sensors are always on (`ego.sensors` is gone)
+        let mob0 = s.sensors != nil && Egosignals.isMobile(s.sensors) && proj != "fisheye"
         let lidMode = s.config.section("depth").section("lidar")["mode"].string ?? "auto"
         let cnl = s.config.section("calibration").section("noLidar")
         s.settings = mobileHeightPrior(s.settings, mobile: mob0, lidarActive: s.lidarProvided && lidMode != "off",
@@ -184,7 +184,7 @@ public nonisolated enum Stages {
         s.stepWindowsS = 0.0
         s.stepInfo = nil
         s.gpsCfg = s.egoCfg.section("gps")
-        if s.sensors != nil, egoSensors, s.gpsCfg["enabled"].bool ?? true, s.gpsCfg["speedScale"].bool ?? false {
+        if s.sensors != nil, s.gpsCfg["enabled"].bool ?? true, s.gpsCfg["speedScale"].bool ?? false {
             s.gpsScale = GpsSpeedScale(s.gpsCfg)
         }
         s.distCfg = s.config["distance"]
@@ -194,7 +194,7 @@ public nonisolated enum Stages {
         s.depthRowsFrac = s.distCfg["depthLowestRowsFrac"].double ?? 0.25
         s.source = s.settings.distanceSource
         s.projection = s.settings.projection
-        s.depthRays = (s.distCfg["depthRayModel"].string ?? "lens") == "pinhole" ? "rectilinear" : s.projection
+        // v26.6.3: the depth rays are the pinhole's (`distance.depthRayModel` is gone; `depthRays` stays "rectilinear")
         s.lens = s.kLens ?? Lens.fromHfov(s.settings.hfovDeg, projection: s.projection == "fisheye" ? "fisheye" : "rectilinear",
                                          w: Double(s.gw), h: Double(s.gh))
         if let d = s.depth {
@@ -224,12 +224,7 @@ public nonisolated enum Stages {
         s.recalibrate = ["initial", "plane"].contains(s.anchorMode ?? "") && (s.distCfg["recalibrateOnPathChange"].bool ?? false)
         s.anchorRows = s.trk["motionMinRowsBelowHorizon"].double ?? 0
         s.gdCfg = Distfuse.settings(s.distCfg)
-        s.itemLensMode = s.distCfg["itemLens"].string ?? "depth"
-        s.lensAll = s.itemLensMode == "all" && s.source == "depth"
-        if s.projection == "fisheye", ["depth", "all"].contains(s.itemLensMode) {
-            s.itemLens = Geometry(gh: s.gh, gw: s.gw, hfovDeg: s.settings.hfovDeg, projection: s.projection,
-                                  camH: s.settings.cameraHeightM, lens: s.lens)
-        }
+        // v26.6.3: no fisheye item geometry (`distance.itemLens` is gone)
         s.objMode = Distfuse.resolvedMode(s.settings.objectDistance, s.settings.useHorizon)
         s.gdOn = s.source == "depth" && s.depth != nil && s.objMode != "depth"
         // the ground + depth fusion (Corrector, HorizonSigma: `distance.objectDistance` other than "depth") is off in
@@ -243,10 +238,6 @@ public nonisolated enum Stages {
         if let w = s.window { s.winBounds = (Double(w.c0) / Double(s.gw), Double(w.c0 + w.cols) / Double(s.gw)) }
         // the flow heading is the lens bearing of the image shift (a K lens); the hfov-only lens keeps dx * hfov
         s.flowLens = s.cellScale.on ? s.kLens : nil
-        // calibration.noImu: a phone whose sensors have no gyro / accelerometer arrays
-        let cni = s.config.section("calibration").section("noImu")
-        s.noImu = s.sensors != nil && egoSensors && Egosignals.isMobile(s.sensors) && s.projection != "fisheye"
-            && !((s.sensors?.has("gyro") ?? false) && (s.sensors?.has("accl") ?? false))
         egoSeries(s)
         // calibration.noGps (a phone without a GPS): both keys are null in the frozen config, so the prior stands.
         // engine.gait.nogps is ported with S4 if they are ever set.
@@ -255,7 +246,7 @@ public nonisolated enum Stages {
                      "calibration.noGps keys set: engine.gait.nogps is not ported yet")
         // the walking frame
         s.walkOn = false
-        s.mobile = s.sensors != nil && egoSensors && Egosignals.isMobile(s.sensors) && s.projection != "fisheye"
+        s.mobile = s.sensors != nil && Egosignals.isMobile(s.sensors) && s.projection != "fisheye"
         let hzc = s.config.section("horizon")
         s.hzAbs = s.sser != nil && s.mobile && s.lens.model == .pinhole && (hzc["mobileSource"].string ?? "absolute") == "absolute"
         s.tilt = s.mobile && s.lens.model == .pinhole && s.source == "depth" && (hzc["mobileTilt"].bool ?? true)
@@ -300,7 +291,12 @@ public nonisolated enum Stages {
                      "distance.planeTrack (a plane anchor without LiDAR) is not ported")
         walkingFrame(s)
         s.poseSource = s.egoCfg["poseSource"].string ?? "legacy"
-        precondition(s.poseSource == "legacy", "ego.poseSource fused is not ported (the frozen config is legacy)")
+        precondition(PoseSourceRule.supported.contains(s.poseSource), "ego.poseSource \(s.poseSource) is not ported (legacy, arkit, auto)")
+        // v26.6.8: decided once from the poses of the setup's sensors (batch: the whole recording; the live runner
+        // re-decides from the poses it has at setup)
+        let arp = s.sensors?.count("arpose") ?? 0
+        let arn = s.sensors?.vector("arpose_tracking").filter { $0 == 0 }.count ?? 0
+        s.poseEffective = PoseSourceRule.useARKit(poseSource: s.poseSource, ego: s.egoCfg, poses: arp, normal: arn) ? "arkit" : "legacy"
         s.ego = Ego()
         s.surface = SurfaceTracker(s.config["surfaces"])
         s.crosswalk = CrosswalkTracker(s.config["crosswalk"])
@@ -327,7 +323,6 @@ public nonisolated enum Stages {
         s.coast = Coast(s.config.section("coast"), hold: coastHold)
         s.holdSurf = s.hold.on ? WorldmapKinds.classKinds(s.worldmapConfig, s.classNames).map { $0 == WorldmapKinds.surface } : nil
         // v26.2.11: the world memory and the world tracks use the online map's corrected pose
-        let op = s.egoCfg["onePose"]
         s.wtracks = WorldTracks(s.config.section("worldTracks"), laneHalfM: s.laneHalf, hfovDeg: s.settings.hfovDeg, lens: s.kLens)
         s.wtOn = s.wtracks.on
         let wt = s.wtracks!
@@ -349,7 +344,7 @@ public nonisolated enum Stages {
         s.underRows = s.config["surfaces"]["passUnderRows"].int ?? 6
         s.underGoneS = s.config["surfaces"]["passUnderGoneSeconds"].double ?? 1.5
         s.underMinW = s.config["surfaces"]["passUnderMinWidth"].double ?? 0.15
-        s.onePose = op.string == "auto" || op == .null ? s.sser != nil : (op.string == "on" || op.bool == true)
+        s.onePose = s.sser != nil  // v26.6.4: one pose always on (`ego.onePose` is gone)
         // v26.2.1: the online world map the static rules read (roles.staticSource "map")
         s.smap = nil
         if (s.roles["staticSource"].string ?? "image") == "map" && s.n > 0 {
@@ -397,16 +392,9 @@ public nonisolated enum Stages {
         s.horizon = s.settings.horizonDefault
         s.hState = s.horizon  // the image horizon's own state (the gravity horizon never feeds back into it)
         s.hzCfg = s.config.section("horizon")
-        s.hzSource = s.sser != nil ? (s.hzCfg["source"].string ?? "image") : "image"
-        if s.hzAbs { s.hzSource = "absolute" }
-        if s.hzAbs {
-            s.hzOff = HorizonAbsolute(cfg: s.hzCfg, lens: s.lens)
-        } else if s.hzSource != "image" {
-            var hc = s.hzCfg
-            hc["horizonValidRange"] = s.geoCfg["horizonValidRange"]
-            s.hzOff = HorizonGravity(cfg: hc, gh: s.gh, gw: s.gw, hfovDeg: s.settings.hfovDeg, projection: s.projection,
-                                     lens: s.lens)
-        }
+        // v26.6.4: only the absolute horizon (`horizon.source` / `gravityWeight` / `levelTauS` are gone)
+        s.hzSource = s.hzAbs ? "absolute" : "image"
+        if s.hzAbs { s.hzOff = HorizonAbsolute(cfg: s.hzCfg, lens: s.lens) }
         s.raws = []
         s.lastEstimateT = -.infinity
         s.firstT = nil
@@ -415,6 +403,8 @@ public nonisolated enum Stages {
         s.lastHardPanT = -.infinity  // the last frame with a hard camera pan
         s.prevHeading = nil
         s.heldSpeed = nil
+        s.refS = s.config.section("perception")["refFrameS"].double ?? 0.33  // v26.6.11 (Swift default = the config value)
+        s.beepT0 = nil
         s.heldT = -.infinity
         s.egoHist = []
         s.egoHistT0 = nil
@@ -467,9 +457,11 @@ public nonisolated enum Stages {
         f.raw = f.region.flatMap { SurfaceHorizon.estimateHorizon(left: $0.left, right: $0.right, config: s.config,
                                                                   bounds: s.winBounds) }
         if let r = f.region {
-            r.left = SurfaceRegion.smoothBounds(s.prevLeft, r.left)
+            let aB = Clock.emaWeight(0.5, f.dt, s.refS)  // v26.6.11: smooth_bounds' default weight 0.5 per reference interval
+            f.aB = aB
+            r.left = SurfaceRegion.smoothBounds(s.prevLeft, r.left, alpha: aB)
             s.prevLeft = r.left
-            r.right = SurfaceRegion.smoothBounds(s.prevRight, r.right)
+            r.right = SurfaceRegion.smoothBounds(s.prevRight, r.right, alpha: aB)
             s.prevRight = r.right
         }
         s.firstT = s.firstT ?? f.t
@@ -487,9 +479,11 @@ public nonisolated enum Stages {
         } else {
             let target = f.raw ?? s.settings.horizonDefault
             f.target = target
-            let step = (s.geoCfg["horizonEma"].double ?? 0.05) * (target - s.horizon)
+            let step = Clock.emaWeight(s.geoCfg["horizonEma"].double ?? 0.05, f.dt, s.refS) * (target - s.horizon)
             f.step = step
-            let mx = s.geoCfg["horizonMaxStep"].double ?? 0.004
+            // v26.6.11: `horizonMaxStep` is per reference interval
+            let mx = (s.geoCfg["horizonMaxStep"].double ?? 0.004) * (f.dt > 0 && s.refS > 0 ? f.dt / s.refS : 1.0)
+            f.maxStep = mx
             s.horizon += max(-mx, min(mx, step))
         }
         s.hState = s.horizon
@@ -505,54 +499,26 @@ public nonisolated enum Stages {
     // py: engine/pipeline/stages.py:setup (the motion / sensor series)
     /// `gpsStep`: false skips the GPS step length (a whole-run median, live leaves the step to the GPS speed scale).
     static func egoSeries(_ s: RunState, gpsStep: Bool = true) {
-        let egoSensors = s.config["ego"]["sensors"].isNull ? true : s.config["ego"]["sensors"].truthy
-        let cni = s.config.section("calibration").section("noImu")
-        var egoM = s.egoCfg
-        var cniSt = JSONObject()
-        for (k, v) in cni.section("stationary").items ?? [] where !v.isNull { cniSt[k] = v }
-        if s.noImu, !cniSt.keys.isEmpty {
-            egoM["stationary"] = s.egoCfg.section("stationary").merged(.object(cniSt))
-        }
-        if s.noImu, !cni["horizonEma"].isNull || !cni["horizonMaxStep"].isNull {
-            for k in ["horizonEma", "horizonMaxStep"] where !cni[k].isNull { s.geoCfg[k] = cni[k] }
-        }
-        s.mser = Egosignals.motionSeries(s.motion, hfovDeg: s.settings.hfovDeg, egoCfg: egoM, lens: s.flowLens)
-        if s.noImu, var m = s.mser,
-           (cni["flowHeadingGain"].double ?? 1.0) != 1.0 || (cni["flowHeadingTauS"].double ?? 0.0) > 0.0 {
-            m.hcum = Egosignals.flowHeadingFilter(m.mt, m.hcum, cni)
-            s.mser = m
-        }
+        let egoM = s.egoCfg
+        s.mser = Egosignals.motionSeries(s.motion, hfovDeg: s.settings.hfovDeg, egoCfg: egoM, lens: s.flowLens,
+                                       cadenceCache: s.cadenceCache)
         // degrees of flow heading per image width of shift
         s.panDegPerFrac = s.flowLens.map { degrees($0.w / $0.fx) } ?? s.settings.hfovDeg
         s.flowHcum = s.mser?.hcum
-        s.sser = egoSensors && s.sensors != nil
-            ? Egosignals.sensorSeries(s.sensors, s.mser, s.times, s.egoCfg, hfovDeg: s.settings.hfovDeg) : nil
+        s.sser = s.sensors != nil
+            ? Egosignals.sensorSeries(s.sensors, s.mser, s.times, s.egoCfg, hfovDeg: s.settings.hfovDeg,
+                                       cadenceCache: s.cadenceCache) : nil
         s.headingSource = "flow"
         s.cadenceSource = "image"
         s.stationarySource = "image"
         if var ss = s.sser {
             s.mtS = ss.mt
-            s.cSrc = s.egoCfg["cadenceSource"].string ?? "auto"
-            s.stSrc = s.egoCfg["stationarySource"].string ?? "auto"
             s.hSrc = s.egoCfg["headingSource"].string ?? "auto"
-            s.flowStat = s.mser?.stat
-            let useImuCad = ["auto", "imu"].contains(s.cSrc) || s.mser == nil
-            s.cadS = useImuCad ? ss.cad : s.mser?.cad
-            s.cadenceSource = useImuCad ? "imu" : "image"
-            if s.flowStat == nil || s.stSrc == "imu" {
-                (s.statS, s.stationarySource) = (ss.statImu, "imu")
-            } else if s.stSrc == "image" {
-                s.statS = s.flowStat
-            } else if s.stSrc == "both" {
-                s.statS = zip(s.flowStat!, ss.statImu).map { $0 && $1 }
-                s.stationarySource = "both"
-            } else if s.stSrc == "either" {
-                s.statS = zip(s.flowStat!, ss.statImu).map { $0 || $1 }
-                s.stationarySource = "either"
-            } else {
-                let (st, name) = Egosignals.autoStationary(s.flowStat, ss.statImu)
-                (s.statS, s.stationarySource) = (st, name)
-            }
+            // v26.6.4: the cadence and the stationary state are the IMU's (`ego.cadenceSource` / `stationarySource` and the
+            // flow stationary estimate are gone)
+            s.cadS = ss.cad
+            s.cadenceSource = "imu"
+            (s.statS, s.stationarySource) = (ss.statImu, "imu")
             Egosignals.sensorHeading(&ss, s.statS, s.egoCfg)
             let hAuto = ["auto", "imu", "gyro", "device"].contains(s.hSrc)
             if hAuto, ss.headingDev != nil, Egosignals.headingDevice(s.hSrc, s.egoCfg) {
@@ -581,18 +547,6 @@ public nonisolated enum Stages {
                     s.stepInfo = g
                 }
             }
-        }
-        // calibration.noImu.gpsStep: a phone without IMU arrays but with a GPS: the step length from the image cadence
-        if gpsStep, s.noImu, s.sser == nil, let m = s.mser, cni["gpsStep"].bool ?? false, let sens = s.sensors, egoSensors,
-           Egosignals.isMobile(sens), s.projection != "fisheye", (s.slCfg["source"].string ?? "auto") == "auto",
-           !s.settings.stepLengthUser,
-           let g = Imu.gpsStepLength(sens, mt: m.mt, cadence: m.cad, stationary: m.stat, s.egoCfg.section("gps").merged(s.slCfg)) {
-            s.gst = g
-            s.stepLen = g.stepM
-            s.stepLen0 = g.stepM
-            s.gpsScale = nil
-            (s.stepSource, s.stepWindowsS) = ("gps", pyRound(g.windowsS, 1))
-            s.stepInfo = g
         }
     }
 
@@ -678,7 +632,7 @@ public nonisolated enum Stages {
         f.walkCadence = f.stationary ? nil : f.cadence  // a standing user's bob is not a gait
         if s.sser != nil, s.rollOn {
             f.roll = radians(f.egoSens.rollCorrectDeg ?? 0.0)
-            for g in [s.itemLens, s.gdOn ? s.gdGeo : nil] { g?.roll = f.roll ?? 0 }
+            if s.gdOn { s.gdGeo?.roll = f.roll ?? 0 }
         }
         if let gs = s.gpsScale, s.sser != nil {
             f.gNow = f.egoSens.gps
@@ -707,7 +661,7 @@ public nonisolated enum Stages {
             cameraHeightM: s.tilt ? cameraHeightM(s) : s.settings.cameraHeightM * (f.k ?? 1.0),
             f: s.f, hfovDeg: s.settings.hfovDeg, laneHalfM: s.laneHalf, region: f.region,
             marginPx: s.roles["boundaryMarginPx"].int ?? 0, projection: s.projection, lateralOffsetM: s.latOff,
-            lensGround: s.lensAll, cam: s.lens, walkYawDeg: f.walkYaw, tilt: s.tilt, coneFromM: cone)
+            lensGround: false, cam: s.lens, walkYawDeg: f.walkYaw, tilt: s.tilt, coneFromM: cone)
         if s.tilt && s.rollOn, let lg = geo.lens { lg.roll = f.roll ?? 0.0 }  // the tilted geometry undoes the roll
         return geo
     }
@@ -845,11 +799,12 @@ public nonisolated enum Stages {
                                                trk["motionMinRowsBelowHorizon"].double ?? 0, f.minSpan!)
             tr.closing = f.rawClosing.map { $0 * f.k! }  // same units as the distances
             tr.presentRun += 1
+            if tr.presentT0 == nil { tr.presentT0 = f.t }  // v26.6.11: the confirmation counts seconds, not frames
             // the distance, lateral and steps are read from a per-track smoothed contact row
             if it.clipped {
                 tr.contactS = nil
             } else {
-                let aC = trk["contactEma"].double ?? 0.5
+                let aC = Clock.emaWeight(trk["contactEma"].double ?? 0.5, f.dt, s.refS)  // v26.6.11: the same smoothing in time
                 f.aC = aC
                 tr.contactS = tr.contactS.map { aC * it.contactY + (1 - aC) * $0 } ?? it.contactY
                 f.dS = GroundGeom.groundDist(f.geo!, tr.contactS!, Double(it.baseCol))
@@ -868,7 +823,8 @@ public nonisolated enum Stages {
             }
             (it.trackId, it.closingRaw, it.closing) = (f.tid!, f.rawClosing, tr.closing)
             it.presentRun = tr.presentRun
-            // during the start warm-up the 2-frame confirmation is the only gate
+            it.presentS = f.t - tr.presentT0!
+            // during the start warm-up the confirmation (`roles.confirmS`) is the only gate
             it.settled = !(f.warm ?? false) || f.t - tr.firstT >= EngineSettings.minTrackAgeS - 1e-9
         }
     }
@@ -916,10 +872,7 @@ public nonisolated enum Stages {
             if let fc = s.farCurve, f.lidScale != nil, !it.lanePart { dUse *= NoLidar.farFactor(fc, dUse, s.farReach) }
             f.dUse = dUse
             // metric now: no ground scale; the lateral keeps its bearing at the new distance
-            if let il = s.itemLens, it.baseCol >= 0 {
-                f.yL = tr.contactS ?? it.contactY
-                it.lateralM = GroundGeom.lateralAt(il, f.yL! * Double(s.gh), Double(it.baseCol) + 0.5, dUse, s.horizon) + s.latOff
-            } else if it.distanceM > 0 {
+            if it.distanceM > 0 {
                 it.lateralM = (it.lateralM - s.latOff) * (dUse / it.distanceM) + s.latOff
             }
             (it.distanceM, it.fromDepth) = (dUse, true)
@@ -981,7 +934,7 @@ public nonisolated enum Stages {
         let vmax = s.egoCfg["speedMaxMps"].double ?? 6.0
         s.ego.updateSpeed(f.keyframe ? (f.items ?? []).filter {
             RolePredicates.speedWitness($0) && 0.0 <= $0.closingRaw! && $0.closingRaw! <= vmax
-        }.map { $0.closingRaw! } : [], f.t, s.egoCfg)
+        }.map { $0.closingRaw! } : [], f.t, s.egoCfg, dt: f.dt, refS: s.refS)
         s.scale.update(f.t, f.walkCadence, s.ego.speed, f.dt)
         // ego speed in the units of the distances: walking cadence x step length (held for cadenceWindowSeconds)
         f.depthDistances = s.source == "depth" && s.depthMaps != nil && (!s.relative || f.aNow != nil)
@@ -1038,7 +991,7 @@ public nonisolated enum Stages {
             f.depthScaleOut = s.relative ? pyRound(ds * f.aNow!, 4) : ds
         }
         if f.depthScaleOut == nil, s.depthMaps != nil, s.plane, let fit = s.anchor?.fit, fit.heightUnits > 0 {
-            // the plane anchor is usable from initialAnchorMinFrames valid fits; until then the frame's own fit
+            // the plane anchor is usable from initialAnchorMinS seconds (3 valid fits); until then the frame's own fit
             if let lv = f.level, lv != 0 { f.depthScaleOut = pyRound(s.settings.cameraHeightM / fit.heightUnits * lv, 4) }
         }
     }
@@ -1101,6 +1054,7 @@ public nonisolated enum Stages {
             tr.lastT = f.t
             tr.presentRun += f.keyframe ? 1 : 0  // counted on keyframes
             g.presentRun = tr.presentRun
+            g.presentS = tr.presentT0.map { f.t - $0 } ?? 0.0
             out.append(g)
         }
         f.items = out
@@ -1338,10 +1292,16 @@ public nonisolated enum Stages {
             if f.stationary && !(it.group == "moving" && it.moving == true && it.collision) {
                 it.role = "none"; it.urgency = "none"; it.collision = false; it.summaryOk = false; it.proximity = false
             }
-            if it.role == "feature" && it.laneHit && !it.alongPath { tr.featureFrames += f.keyframe ? 1 : 0 }
+            if it.role == "feature" && it.laneHit && !it.alongPath {
+                tr.featureFrames += f.keyframe ? 1 : 0  // it crosses the lane: what a surface change may be backed by
+                if f.keyframe {  // v26.6.11: ... counted in seconds (the sum of the gaps between its frames, a gap capped at 1 s)
+                    if let last = tr.featureLastT { tr.featureS += min(f.t - last, 1.0) }
+                    tr.featureLastT = f.t
+                }
+            }
             if it.group == "feature" && (it.className == "curb" || it.className == "crosswalk") && it.laneHit
                 && it.contactY * Double(s.gh) > Double(s.gh - s.underRows) && it.bbox[2] - it.bbox[0] >= s.underMinW
-                && tr.featureFrames >= s.policy.confirm {
+                && tr.featureS >= s.policy.confirmS - 1e-9 {
                 tr.underLast = f.t  // contact in the bottom rows inside the lane: under our feet
             }
         }
@@ -1392,6 +1352,8 @@ public nonisolated enum Stages {
                 f.tr = tr
                 it.roleRun = tr.role == it.role ? tr.roleRun : 1
                 it.proxRun = it.proximity ? tr.proxRun : 0
+                it.roleS = tr.role == it.role && tr.roleT0 != nil ? f.t - tr.roleT0! : 0.0
+                it.proxS = it.proximity && tr.proxT0 != nil ? f.t - tr.proxT0! : -1.0
                 seen.insert(it.trackId)
             }
             return
@@ -1400,18 +1362,22 @@ public nonisolated enum Stages {
         for it in items {
             guard let tr = s.tracks[it.trackId] else { continue }
             f.tr = tr
+            if tr.role != it.role || tr.roleT0 == nil { tr.roleT0 = f.t }  // v26.6.11: the role run starts now
             tr.roleRun = tr.role == it.role ? tr.roleRun + 1 : 1
             tr.role = it.role
             tr.contextSeen = tr.contextSeen || it.role == "context"
             it.roleRun = tr.roleRun
+            it.roleS = f.t - tr.roleT0!
+            if !it.proximity { tr.proxT0 = nil } else if tr.proxT0 == nil { tr.proxT0 = f.t }
             tr.proxRun = it.proximity ? tr.proxRun + 1 : 0
             it.proxRun = tr.proxRun
+            it.proxS = tr.proxT0.map { f.t - $0 } ?? -1.0
             seen.insert(it.trackId)
             if it.jumped {
                 s.coast.hist[it.trackId] = nil  // the glitch is not a position to extrapolate from
             } else {
                 s.coast.observe(it, f.t, s.world, view: s.sideOn || s.hold.on ? (f.groundVisible, lensRange.0, lensRange.1) : nil)
-                if s.hold.on { s.hold.observe(it, f.t, holdPose(s), f.groundVisible, s.policy.confirm) }
+                if s.hold.on { s.hold.observe(it, f.t, holdPose(s), f.groundVisible, s.policy.confirmS) }
             }
         }
     }
@@ -1422,7 +1388,7 @@ public nonisolated enum Stages {
         for it in f.items ?? [] where it.group == "static" {
             guard let tr = s.tracks[it.trackId] else { continue }
             f.tr = tr
-            if smap.keeps(it) && it.settled && it.roleRun >= s.policy.confirm && !f.stationary {  // a confirmed danger only
+            if smap.keeps(it) && it.settled && it.roleS >= s.policy.confirmS - 1e-9 && !f.stationary {  // a confirmed danger only
                 if it.mapWorld == nil { smap.locate(it) }
                 tr.ghostSrc = it
                 tr.ghostT0 = it.ghost ? (tr.ghostT0 ?? f.t) : nil
@@ -1437,6 +1403,7 @@ public nonisolated enum Stages {
         let seen = f.seenTracks ?? []
         for (tid, tr) in s.tracks.items where !seen.contains(tid) {
             tr.role = "none"; tr.roleRun = 0; tr.presentRun = 0; tr.proxRun = 0
+            tr.roleT0 = nil; tr.presentT0 = nil; tr.proxT0 = nil
             if let ul = tr.underLast, !tr.underFired, f.t - ul <= s.underGoneS + 1e-9 {
                 tr.underFired = true  // a curb / crosswalk edge went under the user and out of view
                 s.surface.noteEvidence(f.t)
@@ -1635,7 +1602,7 @@ public nonisolated enum Stages {
             if blk != nil { s.blkSeenT = f.t }
             if let blk, !s.blkOpen, blk["wideOk"].bool ?? true,
                (s.policy.takeT == f.t && freeWaitFirst(s) == nil)
-                || (freeReady(s, f, f.t - s.blkStartT) && s.blkRun >= (s.blkCfg["confirmFrames"].int ?? 2)
+                || (freeReady(s, f, f.t - s.blkStartT) && f.t - s.blkStartT >= (s.blkCfg["confirmS"].double ?? 0.15) - 1e-9  // v26.6.11: seconds
                     && f.t - s.blkLastT >= (s.blkCfg["cooldownS"].double ?? 5.0) && s.policy.gapOk(f.t, priority: true)) {
                 blockagePoint(s, f, blk)
                 if newSpot(s, f) {
@@ -1671,7 +1638,7 @@ public nonisolated enum Stages {
         let items = f.items ?? []
         let maxSteps = s.config["tones"]["maxSteps"].double ?? (s.roles["dangerSteps"].double ?? 0)
         var beeping = items.filter {
-            $0.role == "danger" && $0.collision && $0.settled && $0.roleRun >= s.policy.confirm && $0.steps <= maxSteps
+            $0.role == "danger" && $0.collision && $0.settled && $0.roleS >= s.policy.confirmS - 1e-9 && $0.steps <= maxSteps
         }
         if s.wfollow.on {  // a wall due a beep, real or quiet, is a wall event
             for it in beeping where s.wfollow.classes.contains(it.className) && s.wfollow.candidate(f.t, it) {
@@ -1690,10 +1657,11 @@ public nonisolated enum Stages {
         }
         f.beeping = beeping
         s.beepRun = beeping.isEmpty ? 0 : s.beepRun + 1
-        if s.beepRun >= 2 { s.policy.lastBeepT = f.t }
+        s.beepT0 = beeping.isEmpty ? nil : (s.beepT0 ?? f.t)  // v26.6.11: the streak counts seconds
+        if let b0 = s.beepT0, f.t - b0 >= (s.config["tones"]["streakS"].double ?? 0.15) - 1e-9 { s.policy.lastBeepT = f.t }
         let ids = Set(items.map(\.trackId))
         s.frameCollision.append((beeping.min { $0.steps < $1.steps }, ids))
-        var nearSoft = items.filter { $0.proximity && $0.settled && $0.proxRun >= s.policy.confirm }
+        var nearSoft = items.filter { $0.proximity && $0.settled && $0.proxS >= s.policy.confirmS - 1e-9 }
         let hold = s.policy.sidebeepCfg["holdS"].double ?? 1.0
         if !s.policy.sideBeeps.isEmpty {  // v26.5.9 (`speech.sideBeep`): a soft beep instead of the phrase
             nearSoft += items.filter { it in

@@ -11,6 +11,8 @@ import MWDATCore
 @main
 struct HackEyeApp: App {
     init() {
+        LegacySettingsMigration.run()
+        MetricKitArchive.shared.start()
         do {
             try Wearables.configure()
             print("[HackEye] Wearables SDK configured successfully")

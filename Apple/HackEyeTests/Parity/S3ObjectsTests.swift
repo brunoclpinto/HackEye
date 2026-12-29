@@ -42,6 +42,8 @@ struct S3ObjectsTests {
         let real = report.mismatches
         #expect(report.checked >= 18 * 40, "\(name): \(report.summary)")
         let detail = real.prefix(25).joined(separator: "\n")
-        #expect(real.isEmpty, "\(name): \(real.count) mismatches:\n\(detail)")
+        GoldenCorpus.known(golden) {
+            #expect(real.isEmpty, "\(name): \(real.count) mismatches:\n\(detail)")
+        }
     }
 }

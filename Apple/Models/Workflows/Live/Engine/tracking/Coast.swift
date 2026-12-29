@@ -45,7 +45,7 @@ public nonisolated final class Coast: @unchecked Sendable {
         vehicleSeconds = cfg["vehicleSeconds"].double ?? seconds
         histS = cfg["histSeconds"].double ?? 1.0
         minPoints = cfg["minPoints"].int ?? 3
-        minSpan = cfg["minSpanSeconds"].double ?? 0.5
+        minSpan = cfg["minSpanSeconds"].double ?? 0.66  // v26.6.11 (the Swift default follows the config)
         maxSpeed = cfg["maxSpeedMps"].double ?? 15.0
         maxRange = cfg["maxRangeM"].double ?? 30.0
         rematch = cfg["rematchRadiusM"].double ?? 2.0
@@ -176,6 +176,7 @@ public nonisolated final class Coast: @unchecked Sendable {
             tr.lastT = t; tr.lastDistance = fwd; tr.lastLateral = right
             tr.presentRun += 1
             g.presentRun = tr.presentRun
+            g.presentS = tr.presentT0.map { t - $0 } ?? 0.0
             out.append(g)
         }
         return out

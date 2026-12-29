@@ -74,6 +74,8 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
         public var tones: [SpeechEvent] = []
         /// Milliseconds per stage, `preprocess` = the series refresh.
         public var stageMs: [(String, Double)] = []
+        /// HKA26.3 A0.7: the CPU ms of the same steps, same names, on the calling thread.
+        public var stageCpuMs: [(String, Double)] = []
     }
 
     public let base: Base
@@ -95,6 +97,10 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
     /// The ARKit pose track of the run (frames from an ARKit session), handed to the stages; nil = the gyro heading
     /// and cadence speed, as the Lab.
     public var arPose: ARPoseTrack?
+
+    /// What the run uses ("arkit" | "legacy"), decided at setup from `ego.poseSource` and the poses so far; "legacy"
+    /// before the first frame.
+    public var poseEffective: String { state?.poseEffective ?? "legacy" }
 
     /// Seconds of motion / sensor samples each live refresh reads.
     public static let seriesWindowS = 30.0
@@ -122,8 +128,10 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
 
     /// Runs one analysed frame with the motion track and the sensors received so far.
     @discardableResult
-    public func step(_ fr: Frame, motion: MotionInput?, sensors: Sensors?) -> Output {
+    public func step(_ fr: Frame, motion: MotionInput?, sensors: Sensors?,
+                     afterStage: ((Stage, RunState, FrameState) -> Void)? = nil) -> Output {
         var out = Output()
+        var recordMs = 0.0, recordCpuMs = 0.0
         let clock = ContinuousClock()
         lidarBox.value = fr.lidar
         let depthMaps: [[Float]] = fr.depth.map { [$0] } ?? []
@@ -135,7 +143,7 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
             s.grids = [fr.grid]
             if let d = fr.depth { s.depthT = [fr.t]; s.depthMaps = [d] }
             if refresh {
-                let t0 = clock.now
+                let t0 = clock.now, c0 = ProcessResources.threadCPUMs()
                 let lo = fr.t - Self.seriesWindowS
                 let tPrev = s.prevT
                 let (oldM, oldFlow) = (s.mser, s.flowHcum)
@@ -154,9 +162,10 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
                     }
                 }
                 out.stageMs.append(("preprocess", ms(clock.now - t0)))
+                out.stageCpuMs.append(("preprocess", ProcessResources.threadCPUMs() - c0))
             }
         } else {
-            let t0 = clock.now
+            let t0 = clock.now, c0 = ProcessResources.threadCPUMs()
             let depth = fr.depth.map { _ in
                 DepthInput(t: [fr.t], maps: depthMaps, height: base.depthHeight, width: base.depthWidth,
                            units: base.depthUnits, anchor: base.depthAnchor)
@@ -169,10 +178,16 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
                                      lidarProvided: base.lidarProvided, lidar: provider)
             s = Stages.setup(inp)
             precondition(s.kfEvery == 1, "perception.keyframeEvery > 1 is not ported")
+            // the Lab's CausalRunner judges the poses it has at setup; so does the phone (the runner's own track)
+            let c = arPose?.poseCounts ?? (poses: 0, normal: 0)
+            s.poseEffective = PoseSourceRule.useARKit(poseSource: s.poseSource, ego: s.egoCfg, poses: c.poses, normal: c.normal)
+                ? "arkit" : "legacy"
+            if refresh { s.cadenceCache = Cadence.WindowCache() }
             state = s
             out.stageMs.append(("preprocess", ms(clock.now - t0)))
+            out.stageCpuMs.append(("preprocess", ProcessResources.threadCPUMs() - c0))
         }
-        s.arPose = arPose
+        s.arPose = s.poseEffective == "arkit" ? arPose : nil
         // the frame preamble (Pipeline.begin) on the latest grid
         let f = FrameState()
         f.i = frames
@@ -182,9 +197,21 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
         f.grid = fr.grid
         f.keyframe = true
         for st in stages {
-            let t0 = clock.now
+            let t0 = clock.now, c0 = ProcessResources.threadCPUMs()
             st.fn(s, f)
             out.stageMs.append((st.name, ms(clock.now - t0)))
+            out.stageCpuMs.append((st.name, ProcessResources.threadCPUMs() - c0))
+            // HKA26.3 A2: the stage record's capture, timed apart so the stage costs stay the stages' own
+            if let afterStage {
+                let r0 = clock.now, rc0 = ProcessResources.threadCPUMs()
+                afterStage(st, s, f)
+                recordMs += ms(clock.now - r0)
+                recordCpuMs += ProcessResources.threadCPUMs() - rc0
+            }
+        }
+        if afterStage != nil {
+            out.stageMs.append(("record", recordMs))
+            out.stageCpuMs.append(("record", recordCpuMs))
         }
         frames += 1
         // the speech this frame added

@@ -64,7 +64,8 @@ public nonisolated enum Egosignals {
     /// (t, cadence, cumulative heading, stationary) of the motion track, or nil. The heading step is the lens
     /// bearing of the image shift (a calibrated pinhole) or `-dx * hfov`.
     // py: engine/egosignals/series.py:motion_series
-    public static func motionSeries(_ motion: MotionInput?, hfovDeg: Double, egoCfg: JSONValue, lens: Lens?) -> MotionSeries? {
+    public static func motionSeries(_ motion: MotionInput?, hfovDeg: Double, egoCfg: JSONValue, lens: Lens?,
+                                    cadenceCache: Cadence.WindowCache? = nil) -> MotionSeries? {
         guard let motion, motion.t.count >= 2 else { return nil }
         let mt = motion.t
         let dx = motion.dx.map { $0.isNaN ? 0 : $0 }, dy = motion.dy.map { $0.isNaN ? 0 : $0 }
@@ -72,11 +73,10 @@ public nonisolated enum Egosignals {
                                           bandHz: egoCfg["cadenceBandHz"].doubles ?? [0.8, 3.5],
                                           minPeakRatio: egoCfg["cadenceMinPeakRatio"].double ?? 3,
                                           dx: dx, minStepHz: egoCfg["minStepHz"].double ?? 1.4,
-                                          harmonicRatio: egoCfg["harmonicMinRatio"].double ?? 0.25)
-        var stat: [Bool]?
-        if motion.resid.count == mt.count {
-            stat = Cadence.estimateStationary(mt, motion.resid, cfg: egoCfg["stationary"])
-        }
+                                          harmonicRatio: egoCfg["harmonicMinRatio"].double ?? 0.25,
+                                          cache: cadenceCache)
+        // v26.6.4: no flow stationary estimate (`ego.stationary.*` is gone); the IMU's is the one used
+        let stat: [Bool]? = nil
         let steps: [Double]
         if let lens, lens.model == .pinhole {
             steps = dx.map { -degrees(atan($0 * lens.w / lens.fx)) }
@@ -84,20 +84,6 @@ public nonisolated enum Egosignals {
             steps = dx.map { -$0 * hfovDeg }
         }
         return MotionSeries(mt: mt, cad: cad, hcum: NP.cumsum(steps), stat: stat)
-    }
-
-    /// The image-shift heading of a phone without IMU, scaled and low-passed causally.
-    // py: engine/egosignals/series.py:flow_heading_filter
-    public static func flowHeadingFilter(_ mt: [Double], _ hcum: [Double], _ cfg: JSONValue) -> [Double] {
-        let h = hcum.map { $0 * (cfg["flowHeadingGain"].double ?? 1.0) }
-        let tau = cfg["flowHeadingTauS"].double ?? 0.0
-        if tau <= 0.0 || h.count < 2 { return h }
-        var out = h
-        for i in 1..<h.count {
-            let a = 1.0 - exp(-max(mt[i] - mt[i - 1], 0.0) / tau)
-            out[i] = out[i - 1] + a * (h[i] - out[i - 1])
-        }
-        return out
     }
 
     /// Index in the sorted `tu` of the sample at or just before each `t` (clipped).
@@ -109,7 +95,7 @@ public nonisolated enum Egosignals {
     /// Everything the device sensors give the pass on the motion track's time base, or nil without usable sensors.
     // py: engine/egosignals/series.py:sensor_series
     public static func sensorSeries(_ sens: Sensors?, _ mser: MotionSeries?, _ times: [Double], _ egoCfg: JSONValue,
-                                    hfovDeg: Double) -> SensorSeries? {
+                                    hfovDeg: Double, cadenceCache: Cadence.WindowCache? = nil) -> SensorSeries? {
         guard let sens, sens.has("gyro"), sens.has("accl") else { return nil }
         let mt = mser?.mt ?? times
         guard mt.count >= 2 else { return nil }
@@ -129,7 +115,8 @@ public nonisolated enum Egosignals {
                                           bandHz: egoCfg["cadenceBandHz"].doubles ?? [0.8, 3.5],
                                           minPeakRatio: egoCfg["cadenceMinPeakRatio"].double ?? 3,
                                           dx: side, minStepHz: egoCfg["minStepHz"].double ?? 1.4,
-                                          harmonicRatio: egoCfg["harmonicMinRatio"].double ?? 0.25)
+                                          harmonicRatio: egoCfg["harmonicMinRatio"].double ?? 0.25,
+                                          cache: cadenceCache)
         out.cad = nearest(vt, mt).map { cad[$0] }
         var gcfg = icfg
         gcfg["gravityTauS"] = egoCfg["gravityTauS"].isNull ? .number("0.5") : egoCfg["gravityTauS"]
@@ -170,9 +157,6 @@ public nonisolated enum Egosignals {
         return GpsState(lat: has ? pyRound(g[k, 0], 7) : nil, lon: has ? pyRound(g[k, 1], 7) : nil,
                         speedMps: g[k, 3].isNaN ? nil : pyRound(g[k, 3], 2), dop: pyRound(dop, 2), fix: fix, good: good)
     }
-
-    // py: engine/egosignals/series.py:auto_stationary
-    public static func autoStationary(_ flowStat: [Bool]?, _ imuStat: [Bool]) -> ([Bool], String) { (imuStat, "imu") }
 
     /// A mobile rig: the sensors come with the phone's host IMU (`imu.host`).
     // py: engine/egosignals/series.py:is_mobile

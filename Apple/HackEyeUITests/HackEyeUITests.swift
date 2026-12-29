@@ -39,3 +39,33 @@ final class HackEyeUITests: XCTestCase {
         }
     }
 }
+
+final class SettingsTabUITests: XCTestCase {
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    @MainActor
+    func testSettingsTabShowsMountFormAndVersionAndKeepsSide() throws {
+        let app = XCUIApplication()
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+
+        XCTAssertTrue(app.segmentedControls["settings.location"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.segmentedControls["settings.side"].exists)
+        XCTAssertTrue(app.steppers["settings.height"].exists || app.otherElements["settings.height"].exists)
+        let version = app.descendants(matching: .any)["settings.version"]
+        XCTAssertTrue(version.exists)
+        XCTAssertTrue(version.label.hasPrefix("App version "), version.label)
+        XCTAssertTrue(version.label.contains(", build "), version.label)
+        XCTAssertTrue(version.label.contains(", Lab v"), version.label)
+
+        // Side is the @AppStorage key CaptureSettings.Key.side: a change here survives a relaunch.
+        let side = app.segmentedControls["settings.side"]
+        side.buttons["Left"].tap()
+        XCTAssertTrue(side.buttons["Left"].isSelected)
+        app.terminate()
+        app.launch()
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(app.segmentedControls["settings.side"].buttons["Left"].isSelected)
+        app.segmentedControls["settings.side"].buttons["Center"].tap()
+    }
+}

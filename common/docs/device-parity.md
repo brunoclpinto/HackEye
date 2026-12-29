@@ -10,6 +10,7 @@ The Lab default is the source of truth for the **rule stages** (S2–S6). Parity
 
 - **Writer:** `RnD/tools/export_device_config.py` (run inside the rnd image).
 - **File:** `common/config/device/hkm-v<lab version>.json`, for example `hkm-v26.5.22.json`. One file is committed per Lab version that the app adopts.
+- **HKA26.3 (A1.1):** the app bundles `hkm-v26.6.11.json` (provisional until the Lab re-export reproduces its sha; `inference.depth` copied from v26.5.22). The golden corpus is still v26.5.22 until re-captured (L1.3), so the app's rule-stage golden tests are known issues meanwhile (`GoldenCorpus.known`).
 - **Content:** one JSON object:
 
 ```json
@@ -85,13 +86,13 @@ hazards.json             the run's hazards.json, canonical
 
 ## 4. Recording sidecars (written while recording)
 
-Both sidecars are JSON Lines, append-only and flushed per line, like the telemetry (crash safe). They live next to the `.mov` and are optional: older recordings have none. All `t` values are **host time in seconds**, the same clock as `telemetry.jsonl`.
+The sidecars (4.1, 4.2 and, since HKA26.3, 4.3 and 4.4) are JSON Lines, append-only and flushed per line, like the telemetry (crash safe). They live next to the `.mov`. **Since HKA26.3 every recording has both** (Live guidance always runs; with Capture feed off the app runs live and writes no recording at all); older recordings have none. All `t` values are **host time in seconds**, the same clock as `telemetry.jsonl`.
 
 ### 4.1 `<name>.timings.jsonl`: workflow step costs
 
 ```json
 {"type": "header", "spec": "hackeye-timings/1", "name": "...", "device": "iPhone13,4", "os": "27.2.1",
- "configSha256": "...", "labVersion": "v26.5.22",
+ "configSha256": "...", "labVersion": "v26.5.22", "poseSource": "arkit",
  "models": {"seg": {"file": "...", "computeUnits": "cpuAndNeuralEngine"}, "depth": {"file": "...", "computeUnits": "cpuAndNeuralEngine"}},
  "scheduler": "free", "stages": ["seg", "depth", "motion", "surface_region", "...", "audio"]}
 {"type": "frame", "t": 123456.80, "frameT": 123456.77, "i": 17, "src": 412, "droppedSince": 3,
@@ -99,8 +100,12 @@ Both sidecars are JSON Lines, append-only and flushed per line, like the telemet
  "thermal": "nominal"}
 {"type": "motion", "t": 123456.81, "frameT": 123456.80, "src": 413, "ms": 0.9}
 {"type": "end", "t": 124050.3, "frames": 3600, "sourceFrames": 17820, "dropped": 14220, "fps": 6.06,
- "stagesP50": {"seg": 31.0}, "stagesP90": {"seg": 34.2}, "totalP50": 47.1, "totalP90": 55.0}
+ "stagesP50": {"seg": 31.0}, "stagesP90": {"seg": 34.2}, "totalP50": 47.1, "totalP90": 55.0,
+ "poseUsed": {"arkit": 3600, "legacy": 0}}
 ```
+
+- **`poseSource` (HKA26.3, header of both sidecars):** `"arkit"` when the session runs on the ARKit backend, `"legacy"` on the AVCapture fallback (gyro / cadence pose). When it is `"legacy"` because ARKit was not used, `arkitUnavailable` (`unsupported` | `camera` | `sessionFailed`, §5) is written next to it; the key is absent when ARKit runs. Both are known when the session is configured, before the first frame.
+- **`poseUsed` (HKA26.3, `end` line):** the processed frames that came with the ARKit pose and those that did not (the session dropped to the legacy pose mid-run); `arkit + legacy = frames`.
 
 - `frame` covers one processed (analysed) frame: `frameT` is the camera timestamp of the frame, `t` is when processing finished, `src` is the source frame index (the telemetry `frame.i`), and `droppedSince` counts the source frames skipped since the previous processed frame.
 - `motion` lines cover the per-source-frame motion step, which runs on every frame. They may be sampled (every line, or every Nth with `"every": N` in the header).
@@ -110,7 +115,7 @@ Both sidecars are JSON Lines, append-only and flushed per line, like the telemet
 ### 4.2 `<name>.live.jsonl`: live speech and beeps
 
 ```json
-{"type": "header", "spec": "hackeye-live/1", "name": "...", "configSha256": "...", "labVersion": "v26.5.22"}
+{"type": "header", "spec": "hackeye-live/1", "name": "...", "configSha256": "...", "labVersion": "v26.5.22", "poseSource": "arkit"}
 {"type": "speech", "t": 123460.10, "frameT": 123460.03, "role": "...", "text": "...", "trackId": 12, "urgency": "danger",
  "clock": 12, "clockText": "...", "pan": 0.0, "spokenT": 123460.31}
 {"type": "tone", "t": 123461.00, "frameT": 123460.97, "kind": "collision-center", "frequencyHz": 880, "durationSeconds": 0.08,
@@ -125,10 +130,62 @@ Both sidecars are JSON Lines, append-only and flushed per line, like the telemet
   - `spokenT` / `playedT` are when the audio actually started;
   - `skipped: true` marks an utterance dropped by the audio layer (still busy), with the reason.
 
+### 4.3 `<name>.resources.jsonl`: memory, CPU and device state (HKA26.3)
+
+Written with every recording, next to the other two sidecars, by a sampler that runs while the live session runs (one `sample` a second on its own utility queue). Lines reach the file through a bounded buffer on a background serial queue: when the buffer is full the sample is dropped and counted, so the analysis and capture path never wait for the disk.
+
+```json
+{"type": "header", "spec": "hackeye-resources/1", "name": "...", "device": "iPhone17,2", "os": "27.2.1",
+ "appVersion": "26.3 (1)", "labVersion": "v26.5.22", "backend": "arkit", "lidar": true, "sceneDepth": true,
+ "battery": {"level": 0.82, "state": "unplugged", "lowPowerMode": false}}
+{"type": "sample", "t": 123457.0, "memFootprintMB": 612.4, "memAvailableMB": 2310.0, "cpuPct": 41.5,
+ "cpuPctNamed": {"other": 41.5}, "thermal": "nominal",
+ "battery": {"level": 0.82, "state": "unplugged", "lowPowerMode": false}, "brightness": 0.6, "fps": 6.0, "droppedSource": 14}
+{"type": "end", "t": 124050.3, "duration": 593.0, "samples": 593, "dropped": 0,
+ "mem": {"p50": 640.0, "p90": 702.0, "max": 731.0}, "cpu": {"p50": 40.1, "p90": 55.3, "max": 71.0},
+ "battery": {"levelStart": 0.82, "levelEnd": 0.80, "smallestStep": 0.01}, "thermalFirstT": {"fair": 123900.0}}
+```
+
+- `memFootprintMB` is `task_vm_info.phys_footprint`, the figure jetsam uses; `memAvailableMB` is `os_proc_available_memory()`.
+- `cpuPct` is the whole process, **100 = every core busy**: the delta of user + system time over `task_threads()` / `thread_info(THREAD_BASIC_INFO)` plus the totals of ended threads (`task_info(TASK_BASIC_INFO)`), divided by the wall time and the core count. `cpuPctNamed` has an entry per thread the app named itself (`hackeye.*`) and `other` for the rest. iOS has no CPU per GCD queue: the analysis and motion steps run on GCD queues, so today everything is in `other`.
+- `battery` (`UIDevice`, monitoring on for the session) and `brightness` are read on the main actor and may be one tick old; the keys are absent when unknown. The battery level moves in coarse steps, so a drain rate is only meaningful for runs of 30 min or more; `end.battery.smallestStep` is the smallest level change seen.
+- `fps` = analysed frames in the last second; `droppedSource` = source frames dropped in the last second.
+- `end`: `mem` and `cpu` are p50 / p90 / max (percentiles as in 4.1) over all samples offered, dropped ones included; `dropped` counts samples the buffer dropped; `thermalFirstT` has the first `t` of `fair` / `serious` / `critical` (key absent when never reached).
+- **Per frame (timings, 4.1):** each `frame` line also has `memFootprintMB` and `cpuMs`, per stage like `stages`: the CPU milliseconds of the thread that ran the stage (`CLOCK_THREAD_CPUTIME_ID`); `stages[x] - cpuMs[x]` is time spent waiting (Neural Engine, GPU, locks). `motion` is measured on the motion queue's thread. The existing keys are unchanged.
+- **MetricKit:** the app subscribes `MXMetricManager` at launch and saves each payload as `Documents/metrickit/<date>-<kind>.json` (`metrics` or `diagnostics`). Payloads are daily aggregates, delivered up to 24 h after the day they cover, and the Neural Engine has no separate time or energy figure in them. The app has no export step, so when a recording ends the files written since the last export are copied into `<last part folder>/metrickit/`.
+- Energy per walk is measured with Instruments' Power Profiler (E6); the battery level and MetricKit are cross-checks only.
+
+### 4.4 `<name>.stages.jsonl` + `<name>.stages.bin`: the per-frame stage record (HKA26.3)
+
+Written with every recording, next to the other sidecars, so the Lab can tell a difference that comes from the model stage (Core ML int8 + the hardware front end) from one that comes from the rules: it replays the rule stages on the phone's own grids and diffs stage by stage. The values are encoded by the same code as the golden replay (`Apple/Models/Workflows/Live/Sidecars/Canonical/`: `Canon`, `SceneCanon`, `ObjectCanon`, `CanonJSON`), in the canonical form of §2.1 / `common/fixtures/parity/README.md` (digests from 64 elements, `$same` references for a value of 256+ characters that equals one dumped earlier in the frame, non-finite numbers as the strings `"NaN"` / `"Infinity"` / `"-Infinity"`).
+
+```json
+{"type": "header", "spec": "hackeye-stages/1", "name": "...", "configSha256": "...", "labVersion": "v26.5.22", "poseSource": "arkit",
+ "stages": [{"name": "surface_region", "writes": ["adopted", "group", "..."]}],
+ "skipped": {"detection.geo": "engine object ...", "output_frame": "not run live ..."},
+ "bin": {"seg": {"dtype": "uint8", "layout": "..."}, "depth": {"dtype": "float16", "shape": [68, 120], "layout": "..."}},
+ "canonical": {"listMax": 63, "sameMinChars": 256}, "segRaw": "...", "segment": {"session": "...", "part": 1}}
+{"type": "frame", "i": 17, "src": 412, "frameT": 123456.77, "t": 123456.80, "videoT": 41.2, "binOffset": 833000, "binLength": 48720,
+ "seg": [135, 240], "depth": [68, 120],
+ "segRaw": {"shape": [1, 48, 184, 320], "dtype": "float16", "mean": -3.1, "min": -21.0, "max": 14.5, "sha256": "..."},
+ "stages": {"surface_region": {"group": "road", "region": {"...": "..."}}, "detection": {"items": [], "dmap": {"shape": [68, 120], "dtype": "float16", "...": "..."}}}}
+{"type": "end", "t": 124050.3, "frames": 3600, "dropped": 12, "bytes": 175392000}
+```
+
+- One `frame` line per **analysed** frame (`i`, `src`, `frameT` and `t` as in the timings `frame` line, so the two files join on `i`); `videoT` is the pipeline's `t` (seconds on the run's video clock, the corpus' `t`). `stages` holds each stage's declared `writes` after the stage ran, in pipeline order, the stages that write nothing left out. Unlike the corpus (every 4th frame) every analysed frame is written.
+- **Skipped attributes** (`header.skipped`): `worldtracks._t_wt` (a timer), `detection.geo` (an engine object) and the whole `output_frame` stage (not run live); `egostate_pathchange.dscale` / `gait_check` are `null` while there is no depth scale (no LiDAR) and left out once the engine object exists, as in the corpus.
+- **Live differences from the corpus:** the live runner keeps one depth map and one grid, so `detection.j` (the index into the depth series) is always 0, and the series attributes (`mt`, `cad`, `hcum`, `stat`, `j` of `egosignals_lookup`) are those of the last 30 s window the frame was rebuilt from (§7), not of the whole run.
+- **`<name>.stages.bin`:** little-endian, one block per written frame appended at `binOffset`, `binLength` bytes: the seg class grid exactly as `setup()` receives it (uint8, row-major, `seg` = [rows, columns] from the frame line; 240 columns, rows follow the video aspect: 135 for 16:9 landscape), then, when `depth` is not `null`, the stored depth grid (float16, 68 x 120, metres, NaN = none). About 49 KB per landscape frame. A dropped frame writes neither a line nor bin bytes, so the offsets stay contiguous.
+- **`segRaw`:** the digest of the seg model's raw output (the logits, shape `[1, classes, h, w]`, in C order whatever the strides of the Core ML array), computed on the writer's queue. The raw output itself is not stored.
+- `end`: `frames` written, `dropped` (frames the writer was too far behind for), `bytes` of the `.bin`.
+- **Writer:** the same never-block rule as 4.1 / 4.3. The analysis thread builds the canonical values of each stage's writes right after the stage (`Canon` values, so later stages cannot change them; timed as the `record` stage in the timings `frame` line, with its `cpuMs`) and hands the frame over; the JSON text, the `$same` detection, every sha256 and digest and the file writes run on a background serial queue with a bounded buffer (4 frames). When the buffer is full the frame is dropped before anything is built and counted. A frame the writer drops leaves a gap in `i`.
+- **Debug switch:** the stage record is on by default while recording. The `UserDefaults` key `debug.stageRecord` (`defaults write <bundle id> debug.stageRecord -bool NO`, or the launch argument `-debug.stageRecord NO`) turns it off; there is no UI toggle. It is the app's only debug switch (DevDebug was removed in v26.1).
+
 ## 5. ARKit recording mode
 
-- **Toggle:** `captureFeed.arkit` (Bool, default off), shown only while Capture feed is on.
-- **When on:** an `ARSession` with `ARWorldTrackingConfiguration`, `frameSemantics = .sceneDepth` when supported, `planeDetection = .horizontal`, `worldAlignment = .gravity`, and the default video format (record which one). The AVCapture session is not used. CoreMotion keeps running.
+- **Always on (HKA26.3):** there is no toggle. ARKit is the session on the Wide camera wherever `ARWorldTrackingConfiguration.isSupported`, for Capture feed, Live guidance or both (live-only sessions included). The old `captureFeed.arkit` setting is deleted at launch (`LegacySettingsMigration`).
+- **Fallback to AVCapture:** `arkitUnavailable` is written in the telemetry, timings and live headers (absent when ARKit runs): `unsupported` (no world tracking), `camera` (not the Wide camera), `sessionFailed` (`ARSession didFailWithError`: the camera stops, which finishes the recording files, restarts on AVCapture and the workflows start again, so the new file is the AVCapture part).
+- **The session:** an `ARSession` with `ARWorldTrackingConfiguration`, `frameSemantics = .sceneDepth` when supported, `planeDetection = .horizontal`, `worldAlignment = .gravity`, and the default video format (record which one). The AVCapture session is not used. CoreMotion keeps running.
 - **Header:** `depth: {"enabled": true, "sensor": "arkit", "file": "<name>.lidar.bin"}` and `arkit: {"format": [w, h, fps], "worldAlignment": "gravity", "sceneDepth": true, "planeDetection": "horizontal"}`. The LiDAR file keeps the `HELIDAR1` container (`sceneDepth.depthMap` + `confidenceMap`, with intrinsics scaled to the depth size).
 - **Frame lines** keep `K` from `ARFrame.camera.intrinsics`.
 - **New line types:**
@@ -151,8 +208,9 @@ Both sidecars are JSON Lines, append-only and flushed per line, like the telemet
   - `Live/Pipeline/`: `RunState`, `FrameState`, the stage list, `LiveRunner` (the stages run causally, one analysed frame at a time), `Finish` (`output_frame`, `finish`);
   - `Live/Runtime/`: `LiveWorkflow` (the free-running scheduler, a `FeedWorkflow`), `LiveFrontEnd` (camera buffer → model inputs), `LiveSensors` (`iphone.extract` for live samples);
   - `Live/Audio/`: speech + tone generator;
-  - `Live/Sidecars/`: timings + live writers;
+  - `Live/Sidecars/`: timings, live, resources and stage-record writers; `Live/Sidecars/Canonical/`: the canonical encoder shared with the golden tests;
   - `ARKit/`: the ARKit capture backend.
+- **UI (HKA26.3):** a bottom `TabView`: Cameras (the Capture feed switch and the camera list) and Settings (Location, Side, Height, and the version block "Version <v> (<build>)" / "Lab <labVersion>", read by VoiceOver as one element "App version 26.3, build N, Lab v26.x.y"). The Settings keys are the `captureFeed.*` ones; opening a camera reads them as before.
 - **Resources:** the models and the frozen config are bundled from `Apple/Models/Workflows/Live/Resources/`.
 - **Tests** are in `Apple/HackEyeTests/Parity/`. A "Copy parity fixtures" script phase rsyncs `common/fixtures/parity/` and `HackEyeTests/Parity/Fixtures/` into the test bundle (`ParityRoot/`), so the parity suites also run on the phone. `HACKEYE_PARITY_FULL=/path` (else `~/media/hackeye/parity`) enables the optional full replay.
 - **Build:** the app target is built with `SWIFT_OPTIMIZATION_LEVEL = -O` in Debug too (at `-Onone` the rule stages are about 35x slower).
@@ -171,6 +229,7 @@ What the live workflow does differently from the v26.5.22 whole-run Lab setup. N
   - motion: each source frame scaled to 160x90 as full-range 420; the luma plane is the gray frame (the Lab uses RGB2GRAY of the decoded RGB).
   The hardware scaler averages (no aliasing on a 1-pixel 420f checkerboard, about 0.5 ms per pass). The Lab resizes the decoded frame with INTER_AREA.
 - **ARKit pose** as heading / speed / position (§5): live-only until Lab v26.6.7; the Lab now runs it too (`ego.poseSource`), the phone-side recorded-walk parity gate is open. **Lab-only option since v26.6.8:** the app's map does not take the ARKit *position* (`PoseTracker` integrates the ego speed along the ego heading; `ego_pose` is a sidecar value only, `WorldMap.swift:51-60`, `Stages.swift:970`). The Lab has `worldmap.poseFrom` "arkit" (position placed from `poseX` / `poseY`) and `worldmap.alignWithArkit` ("full" default = as the app); both default to the app's behaviour, the port is `Apple/docs/plans/HKA26.3.md`.
+- **`ego.poseSource` and the ARKit guard (HKA26.3 A1.2):** "legacy" | "arkit" | "auto" (`PoseSourceRule`, a port of `stages._arkit_pose`). "legacy" ignores ARKit. "arkit" / "auto" use `ARPoseTrack` when there are poses, decided **once at setup from the poses available then**: with at least `ego.arkit.minPoses` (150) poses it is not used when none is normal, and for "auto" also when fewer than `ego.arkit.minNormalFrac` (0.5) are; fewer poses are too few to judge, so ARKit is used. Batch / replay (`Pipeline.run`): the poses are the recording's `arpose` arrays (whole recording, fed up to `t + ego.setupSensorLeadS`), byte-for-byte the Lab's whole-run rule. Live: the Lab's `CausalRunner` judges the poses up to the first-ready cutoff, so the phone judges the poses its `ARPoseTrack` has at its first analysed frame (about 2 s, normally under 150: not judged). This is the closest causal equivalent; the Lab's whole-recording judgement (a walk that tracks badly only later) cannot be known live, and the phone keeps the ARKit pose for the run. The resolved value (`poseEffective`) feeds the timings `poseUsed` counts and the hazards `settings.ego.poseSourceEffective`.
 - **ARKit travel-direction walking yaw (Lab-only option since v26.6.10):** `ego.walkingFrame` "arkit" (and "auto" with `ego.arkitWalk.auto`) takes psi_w from the ARKit 2 s travel bearing minus the camera yaw (`engine/egosignals/arwalk.py`). The app has no such source (its "auto" is the FOE, `Stages.swift:601-632`), so the Lab default stays the FOE (`arkitWalk.auto` false); the port is `Apple/docs/plans/HKA26.3.md`.
 - **Camera height:** the app's is the LiDAR ground plane's 10 s median, else the setting / phone prior (`Stages.swift:498-500`, `Finish.swift:14-20`); it records the ARKit plane anchors but nothing reads them. **Lab-only option since v26.6.9:** `depth.cameraHeight.source` "arkit-plane" / "auto" takes the camera height from the ARKit floor plane (`engine.egosignals.arfloor`); the default is "lidar" (= the app), the port is `Apple/docs/plans/HKA26.3.md`.
 - **Series window:** the motion / sensor series are rebuilt before every analysed frame from the last 30 s of samples (covers the 20 s FOE walking-yaw window); cumulative headings are stitched across rebuilds. The Lab builds them once from the whole recording.

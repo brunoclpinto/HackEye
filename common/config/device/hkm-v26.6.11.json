@@ -1,27 +1,13 @@
 {
   "spec": "hackeye-device-config/1",
-  "labVersion": "v26.5.22",
+  "labVersion": "v26.6.11",
   "depthProfile": "hkm",
   "collision": {
-    "version": "v26.2.14",
-    "defaultMount": "chest",
-    "defaultHfovDeg": 118,
-    "mountPresets": {
-      "chest": {
-        "label": "Chest",
-        "horizon": 0.45,
-        "cameraHeightM": 1.3
-      },
-      "head": {
-        "label": "Head / helmet",
-        "horizon": 0.4,
-        "cameraHeightM": 1.65
-      },
-      "handheld": {
-        "label": "Handheld",
-        "horizon": 0.5,
-        "cameraHeightM": 1.1
-      }
+    "version": "v26.6.11",
+    "defaultCamera": {
+      "mount": "chest",
+      "horizon": 0.45,
+      "cameraHeightM": 1.3
     },
     "body": {
       "defaultUserHeightM": 1.78,
@@ -69,7 +55,7 @@
     "source": {
       "mode": "map",
       "imageNetSteps": 3.0,
-      "imageNetFrames": 2,
+      "imageNetS": 0.15,
       "regionPadM": 2.0,
       "regionMinCells": 2,
       "maxTrackJumpM": 3.0,
@@ -80,9 +66,6 @@
       "lidarFarM": 0.3
     },
     "horizon": {
-      "source": "fused",
-      "gravityWeight": 0.5,
-      "levelTauS": 30.0,
       "mobileSource": "absolute",
       "mobilePitchOffsetDeg": 0.0,
       "mobileTilt": true
@@ -290,7 +273,7 @@
       "aheadM": 3.0,
       "minAheadM": 0.4,
       "widthFrac": 0.7,
-      "confirmFrames": 2,
+      "confirmS": 0.15,
       "cooldownS": 5.0,
       "sameSpotM": 3.0,
       "clearS": 2.0,
@@ -316,7 +299,7 @@
         "widthFrac": 0.5,
         "recentS": 0.7,
         "minWidthM": 0.8,
-        "minWidthFrames": 2
+        "minWidthS": 0.15
       },
       "solidClasses": [
         "building",
@@ -371,8 +354,8 @@
     "motion": {
       "enabled": true,
       "windowS": 1.2,
-      "minPoints": 4,
-      "minSpanS": 0.6,
+      "minPoints": 3,
+      "minSpanS": 0.8,
       "linkM": 1.5,
       "linkS": 0.7,
       "scatterFloorM": 0.12,
@@ -396,7 +379,7 @@
         "edgeM": 0.5,
         "outMarginM": 0.15,
         "recentOutS": 2.5,
-        "confirmFrames": 2,
+        "confirmS": 0.15,
         "cooldownS": 10.0,
         "warnedS": 6.0
       },
@@ -410,11 +393,11 @@
         "cooldownS": 10.0
       },
       "trust": {
-        "enabled": "mobile",
+        "enabled": true,
         "minAgeS": 1.0,
         "strict": false,
         "windowS": 1.0,
-        "minPoints": 4,
+        "minPoints": 3,
         "jumpMps": {
           "person": 5.0,
           "rider": 10.0,
@@ -431,10 +414,11 @@
         "passedOwnMps": 0.3
       },
       "robust": {
-        "enabled": "mobile",
+        "enabled": true,
         "windowS": 1.5,
-        "minPoints": 5,
+        "minPoints": 3,
         "minSpanS": 1.0,
+        "fitSpanS": 1.2,
         "confirmMovingS": 0.8,
         "keepS": 3.0,
         "minAlongMps": 0.5,
@@ -442,7 +426,8 @@
         "sigmaCapMps": 1.0,
         "agree": 0.5,
         "loomTol": 0.12,
-        "confirmFrames": 3,
+        "confirmS": 0.6,
+        "missResetS": 0.3,
         "holdS": 1.5,
         "againS": 8.0,
         "maxMps": {
@@ -464,7 +449,7 @@
       "vehicle": "parked car"
     },
     "cells": {
-      "mode": "mobile",
+      "mode": true,
       "skip": [
         "minComponentFraction",
         "distance.anchorMinCells"
@@ -554,7 +539,7 @@
       "standingHoldSeconds": 1.0,
       "standingMaxCrossMps": 0.6,
       "crossWindowSeconds": 1.0,
-      "confirmFrames": 2,
+      "confirmS": 0.15,
       "contextMaxSteps": 8,
       "contextMaxLateralM": 2.5,
       "contextNearSteps": 3.0,
@@ -584,18 +569,18 @@
       "contextAfterDangerSeconds": 2.5,
       "panSettleSeconds": 1.0,
       "nearHold": {
-        "enabled": "mobile",
+        "enabled": true,
         "marginM": 0.5,
         "maxS": 10.0,
         "goneMarginM": 0.4,
-        "goneFrames": 2,
+        "goneS": 0.15,
         "surfaceShare": 0.8,
         "rematchRadiusM": 1.0,
         "laneMarginM": 0.15,
         "moverSeconds": 4.0
       },
       "sideHold": {
-        "enabled": "mobile",
+        "enabled": true,
         "seconds": 4.0,
         "edgeMarginDeg": 5.0,
         "edgeFrac": 0.02,
@@ -605,14 +590,14 @@
         "minAgeS": 1.0
       },
       "peopleBeside": {
-        "enabled": "mobile",
+        "enabled": true,
         "besideMarginM": 0.7,
         "intoWithinS": 2.0,
         "minLatMps": 0.2,
         "catchUpMinClosingMps": 0.2
       },
       "thinPole": {
-        "enabled": "mobile",
+        "enabled": true,
         "minAreaM2": 0.03
       }
     },
@@ -660,9 +645,8 @@
       "anchorEmaSeconds": 0.4,
       "anchorHoldSeconds": 2.0,
       "anchorHorizon": "fixed",
-      "depthRayModel": "lens",
-      "initialAnchorFrames": 6,
-      "initialAnchorMinFrames": 3,
+      "initialAnchorS": 1.65,
+      "initialAnchorMinS": 0.65,
       "recalibrateOnPathChange": false,
       "planeTrack": {
         "enabled": false,
@@ -675,7 +659,6 @@
       "depthLevelPrior": "ground",
       "objectDistance": "depth",
       "useHorizon": true,
-      "itemLens": "depth",
       "groundDepth": {
         "minRowsBelowHorizon": 4.0,
         "binEdgesM": [
@@ -757,11 +740,11 @@
       "groundGateDistanceFrac": 0.2,
       "motionMinRowsBelowHorizon": 8,
       "motionMinSeconds": 0.75,
-      "peopleMotionMinSeconds": 0.45,
+      "peopleMotionMinSeconds": 0.66,
       "contactEma": 0.5,
       "panMatchMinShift": 0.06,
       "relink": {
-        "enabled": "mobile",
+        "enabled": true,
         "relinkS": 1.0,
         "relinkM": 1.5,
         "relinkBearingDeg": 10.0,
@@ -815,26 +798,29 @@
         4.0
       ],
       "calibrationMinRawSpeed": 0.2,
-      "stationary": {
-        "medianSeconds": 1.0,
-        "enterPx": 0.8,
-        "leavePx": 1.0,
-        "enterSeconds": 1.5,
-        "leaveSeconds": 1.0
-      },
       "simulate": {
         "drop": []
       },
-      "sensors": true,
+      "setup": "causal",
+      "setupWindowS": 30.0,
+      "setupSensorMarginS": 6.0,
+      "setupSensorLeadS": 0.1,
       "headingSource": "imu",
       "autoHeading": "imu",
-      "cadenceSource": "imu",
-      "stationarySource": "auto",
-      "onePose": "auto",
       "gravityTauS": 0.5,
       "rollCorrect": false,
       "mobileRollCorrect": true,
       "walkingFrame": "auto",
+      "arkitWalk": {
+        "auto": false,
+        "chordS": 2.0,
+        "minTravelM": 1.0,
+        "maxTurnDeg": 25.0,
+        "windowS": 20.0,
+        "minObs": 10,
+        "clampDeg": 25.0,
+        "holdS": 10.0
+      },
       "walkYaw": {
         "maxDop": 2.0,
         "courseWindowS": 8.0,
@@ -855,7 +841,11 @@
         "holdS": 10.0,
         "stepS": 0.2
       },
-      "poseSource": "legacy",
+      "poseSource": "auto",
+      "arkit": {
+        "minNormalFrac": 0.5,
+        "minPoses": 150
+      },
       "speedModel": "rule",
       "onePoseAlign": true,
       "position": {
@@ -952,7 +942,12 @@
         "courseInitN": 5,
         "speedScale": true,
         "speedMinS": 20.0,
-        "speedTauS": 40.0
+        "speedTauS": 40.0,
+        "speedFrom": "doppler",
+        "positionWindowS": 8.0,
+        "positionMinSpanS": 3.0,
+        "minChordM": 6.0,
+        "maxHaccM": 10.0
       }
     },
     "crosswalk": {
@@ -983,7 +978,7 @@
       "vehicleSeconds": 3.0,
       "histSeconds": 1.0,
       "minPoints": 3,
-      "minSpanSeconds": 0.5,
+      "minSpanSeconds": 0.66,
       "maxSpeedMps": 15.0,
       "maxRangeM": 30.0,
       "rematchRadiusM": 2.0
@@ -1001,7 +996,6 @@
       "gateChi2": 9.21,
       "fovMarginDeg": 3.0,
       "coastMaxS": 4.0,
-      "missDropFrames": 3,
       "maxSigmaM": 3.0,
       "behindDropM": 2.0,
       "maxRangeM": 30.0,
@@ -1060,7 +1054,8 @@
       }
     },
     "perception": {
-      "keyframeEvery": 1
+      "keyframeEvery": 1,
+      "refFrameS": 0.33
     },
     "calibration": {
       "noLidar": {
@@ -1072,20 +1067,6 @@
         "stepRatio": null,
         "cadenceSlope": null,
         "cadenceRefHz": 1.8
-      },
-      "noImu": {
-        "gpsStep": false,
-        "horizonEma": null,
-        "horizonMaxStep": null,
-        "stationary": {
-          "medianSeconds": null,
-          "enterPx": null,
-          "leavePx": null,
-          "enterSeconds": null,
-          "leaveSeconds": null
-        },
-        "flowHeadingGain": 1.0,
-        "flowHeadingTauS": 0.0
       }
     },
     "depth": {
@@ -1153,6 +1134,21 @@
               0.9621
             ]
           ]
+        }
+      },
+      "cameraHeight": {
+        "source": "lidar",
+        "arkitPlane": {
+          "windowSeconds": 10.0,
+          "minSamples": 5,
+          "marginM": 0.5,
+          "minBelowM": 0.3,
+          "maxBelowM": 3.0,
+          "staleS": 5.0,
+          "maxPoseAgeS": 0.5,
+          "jumpM": 0.5,
+          "jumpTolM": 0.15,
+          "jumpHoldS": 3.0
         }
       },
       "profile": "",
@@ -1262,11 +1258,12 @@
         "quarters": 1
       },
       "blockedDup": {
-        "enabled": "mobile"
+        "enabled": true
       },
-      "thinDefer": "mobile",
+      "thinDefer": true,
       "noCut": {
-        "enabled": "mobile",
+        "enabled": true,
+        "unspoken": true,
         "marginS": 0.3,
         "heldS": 4.0,
         "maxHoldS": 1.5,
@@ -1274,7 +1271,7 @@
         "stretchSteps": 4.0
       },
       "sameWall": {
-        "enabled": "mobile",
+        "enabled": true,
         "worldM": 2.5,
         "holdS": 30.0,
         "relativeS": 30.0,
@@ -1282,7 +1279,7 @@
         "quarters": 2
       },
       "sideBeep": {
-        "enabled": "mobile",
+        "enabled": true,
         "steps": 2,
         "lateralM": 2.5,
         "holdS": 1.0,
@@ -1295,10 +1292,10 @@
         ]
       },
       "blockedTake": {
-        "enabled": "mobile"
+        "enabled": true
       },
       "silent": {
-        "enabled": "mobile",
+        "enabled": true,
         "movers": true,
         "moverLateralMarginM": 0.7,
         "notClosingMps": 0.2,
@@ -1314,7 +1311,7 @@
       },
       "away": {
         "enabled": true,
-        "warnedGate": "mobile",
+        "warnedGate": true,
         "minGapS": 3.0,
         "neverWarned": false,
         "passedMps": 1.0,
@@ -1386,6 +1383,8 @@
       ],
       "continuousSteps": 1.5,
       "continuousChunkSeconds": 0.25,
+      "streakS": 0.15,
+      "kindHoldS": 0.3,
       "maxSteps": 5,
       "holdSeconds": 0.5,
       "episodeGapSeconds": 1.5,
@@ -1489,6 +1488,10 @@
     "alignMoveDeg": 0.5,
     "alignShiftM": 0.3,
     "alignShiftStepM": 0.1,
+    "poseFrom": "speed",
+    "alignWithArkit": "full",
+    "alignArkitDeg": 0.5,
+    "alignArkitShiftM": 0.1,
     "alignMinGain": 0.01,
     "alignWindow": 6,
     "alignMinCells": 500,
@@ -1499,7 +1502,6 @@
     "rangeWeightM": 8.0,
     "minForwardM": 0.4,
     "maxRangeM": 20.0,
-    "lateralModel": "geometry",
     "groundScale": "auto",
     "faceClasses": [
       "building",
@@ -1548,7 +1550,7 @@
     "objectClearRays": 1,
     "objectVoteGain": 2.0,
     "traffic": {
-      "mode": "mobile",
+      "mode": "on",
       "classes": {
         "sidewalk": "flat sidewalk",
         "bike lane": "flat bike-lane",
@@ -1752,7 +1754,6 @@
       ],
       "gridRule": "gridWidth 240; gridHeight = round(240 * srcH / srcW) (full-frame run, 16:9 source)",
       "resample": "INTER_AREA",
-      "resampleGoPro": "INTER_LINEAR",
       "classes": [
         "animal",
         "barrier",
@@ -1917,5 +1918,5 @@
       "times": "video time (s) of each source frame"
     }
   },
-  "sha256": "959c20a6ea20b05a600964c59a4a659e202e2bf143ec3c012f9c74f7ebfec1e5"
+  "sha256": "eaed4ca267d65e251deaaa5125effad3c37ae786fc8d7331964d3546f48fcc89"
 }

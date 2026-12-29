@@ -194,9 +194,7 @@ public nonisolated enum NP16 {
     /// `np.median` of a float32 array: the middle value, or the float32 mean of the middle two.
     public static func median(_ a: [Float]) -> Float {
         if a.isEmpty || a.contains(where: \.isNaN) { return .nan }
-        let s = a.sorted()
-        let m = s.count / 2
-        return s.count % 2 == 1 ? s[m] : (s[m - 1] + s[m]) / 2
+        return OrderStatistics.medianNoNaN(a)
     }
 
     /// `x.astype(np.float16)` widened back to Float (round to nearest even).

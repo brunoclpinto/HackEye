@@ -50,7 +50,7 @@ public nonisolated final class MoverTrust: @unchecked Sendable {
         self.cfg = cfg
         minAge = cfg["minAgeS"].double ?? 1.0
         win = cfg["windowS"].double ?? 1.0
-        minPts = cfg["minPoints"].int ?? 4
+        minPts = cfg["minPoints"].int ?? 3  // v26.6.11: a floor of 3 (the Swift default follows the config)
         if case .object(let o) = cfg["jumpMps"] {
             for k in o.keys { jumpMps[k] = o[k]?.double }
         } else {
@@ -149,6 +149,8 @@ public nonisolated final class RobustMover: @unchecked Sendable {
         var kind = "", run = 0, kindRun = "", tOk = -Double.infinity
         var closing: Double?, dNow: Double?, lat: Double?
         var miss = 0
+        /// v26.6.11: when the current verdict run started / when the verdict was first missing.
+        var runT0: Double?, missT0: Double?
     }
     struct Fit { var closing, appShare, recShare, sigma, span, excess, dNow, lat: Double }
 
@@ -157,7 +159,7 @@ public nonisolated final class RobustMover: @unchecked Sendable {
     let win: Double, minPts: Int, minSpan: Double, recedeSpan: Double, keep: Double, minAlong: Double
     let recedeMps: Double, sigmaCap: Double, agree: Double
     var maxMps: [String: Double] = [:]
-    let loomTol: Double, confirm: Int, hold: Double
+    let loomTol: Double, confirmS: Double, missResetS: Double, fitSpanS: Double, hold: Double
     var hist: [Int: [(Double, Double, Double?, Double)]] = [:]
     var last: [Int: Double] = [:]
     /// A fragment's track id -> the track it continues (set by the tracking stage).
@@ -168,8 +170,9 @@ public nonisolated final class RobustMover: @unchecked Sendable {
         on = modeOn(cfg["enabled"].isNull ? .bool(false) : cfg["enabled"], mobile)
         self.cfg = cfg
         win = cfg["windowS"].double ?? 1.5
-        minPts = cfg["minPoints"].int ?? 5
+        minPts = cfg["minPoints"].int ?? 3  // v26.6.11: the Swift defaults follow the config
         minSpan = cfg["minSpanS"].double ?? 1.0
+        fitSpanS = cfg["fitSpanS"].double ?? 1.2  // the window must span this much before it is fitted
         recedeSpan = cfg["confirmMovingS"].double ?? 0.8
         keep = cfg["keepS"].double ?? 3.0
         minAlong = cfg["minAlongMps"].double ?? 0.5
@@ -182,7 +185,8 @@ public nonisolated final class RobustMover: @unchecked Sendable {
             maxMps = ["person": 10.0, "rider": 16.0, "vehicle": 30.0]
         }
         loomTol = cfg["loomTol"].double ?? 0.12
-        confirm = cfg["confirmFrames"].int ?? 2
+        confirmS = cfg["confirmS"].double ?? 0.6  // seconds a verdict must hold (was `confirmFrames`)
+        missResetS = cfg["missResetS"].double ?? 0.3  // no verdict for this long restarts the confirmation
         hold = cfg["holdS"].double ?? 0.8
     }
 
@@ -214,7 +218,7 @@ public nonisolated final class RobustMover: @unchecked Sendable {
     func fit(_ tid: Int, _ t: Double, _ u: Double) -> Fit? {
         guard let h = hist[tid], let l = h.last, abs(l.0 - t) <= 1e-6 else { return nil }
         let pts = h.filter { $0.0 >= t - win - 1e-9 }
-        if pts.count < minPts || pts[pts.count - 1].0 - pts[0].0 < min(minSpan, recedeSpan) - 1e-9 { return nil }
+        if pts.count < minPts || pts[pts.count - 1].0 - pts[0].0 < max(min(minSpan, recedeSpan), fitSpanS) - 1e-9 { return nil }
         let ts = pts.map(\.0), ds = pts.map(\.1)
         var sl: [Double] = []
         for i in 0..<ts.count { for j in (i + 1)..<max(ts.count, i + 1) where ts[j] - ts[i] >= 0.3 { sl.append((ds[j] - ds[i]) / (ts[j] - ts[i])) } }
@@ -266,13 +270,15 @@ public nonisolated final class RobustMover: @unchecked Sendable {
         }
         if !cur.isEmpty && !st.kind.isEmpty && cur != st.kind { st.kind = "" }
         if !cur.isEmpty {
+            if st.kindRun != cur { st.runT0 = t }
             st.run = st.kindRun == cur ? st.run + 1 : 1
             st.kindRun = cur
-            if st.run >= confirm { st.kind = cur; st.tOk = t }
-            st.miss = 0
+            if t - st.runT0! >= confirmS - 1e-9 { st.kind = cur; st.tOk = t }
+            st.miss = 0; st.missT0 = nil
         } else {
             st.miss += 1
-            if st.miss >= 2 { st.run = 0; st.kindRun = "" }
+            st.missT0 = st.missT0 ?? t
+            if t - st.missT0! >= missResetS - 1e-9 { st.run = 0; st.kindRun = ""; st.runT0 = nil }  // a gap does not restart the confirmation
         }
         if !st.kind.isEmpty && t - st.tOk > hold + 1e-9 && cur != st.kind { st.kind = "" }
         return !st.kind.isEmpty ? (st.kind, st.closing, st.dNow, st.lat) : ("", nil, nil, nil)
@@ -298,8 +304,8 @@ public nonisolated final class OwnMotion: @unchecked Sendable {
         on = cfg["enabled"].bool ?? false
         self.cfg = cfg
         win = cfg["windowS"].double ?? 1.2
-        minPts = cfg["minPoints"].int ?? 4
-        minSpan = cfg["minSpanS"].double ?? 0.6
+        minPts = cfg["minPoints"].int ?? 3  // v26.6.11: a floor of 3; the time rule below carries the rest
+        minSpan = cfg["minSpanS"].double ?? 0.8
         linkM = cfg["linkM"].double ?? 1.5
         linkS = cfg["linkS"].double ?? 0.7
         floor = cfg["scatterFloorM"].double ?? 0.12
@@ -528,10 +534,10 @@ public nonisolated final class Ego: @unchecked Sendable {
     public init() {}
 
     // py: engine/egostate/ego.py:Ego.update_speed
-    public func updateSpeed(_ closings: [Double], _ t: Double, _ cfg: JSONValue) {
+    public func updateSpeed(_ closings: [Double], _ t: Double, _ cfg: JSONValue, dt: Double = 0.0, refS: Double = 0.0) {
         if closings.count >= (cfg["speedMinTracks"].int ?? 1) {
             let v = NP.median(closings)
-            let a = cfg["speedEma"].double ?? 0.3
+            let a = Clock.emaWeight(cfg["speedEma"].double ?? 0.3, dt, refS)  // v26.6.11: `speedEma` is the weight per reference interval
             speed = speed.map { (1 - a) * $0 + a * v } ?? v
             speedT = t
         } else if speed != nil && t - speedT > 5.0 {

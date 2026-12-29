@@ -31,12 +31,14 @@ struct S6EventsTests {
         var out: [String] = []
         var sha = 0
         let gev = gEvents["events"].array ?? [], sev = s.eventsDoc["events"].array ?? []
-        #expect(gev.count == sev.count, "\(name): \(gev.count) golden events, \(sev.count) Swift")
         Compare.values(gEvents, Canon.json(s.eventsDoc), "events", &out, &sha)
         var gHaz = try JSONValue.parse(Data(contentsOf: golden.dir.appendingPathComponent("hazards.json")))
         gHaz["settings"]["walkingFrame"] = Self.strip(gHaz["settings"]["walkingFrame"])
         Compare.values(gHaz, Canon.json(s.hazardsDoc), "hazards", &out, &sha)
         let detail = out.prefix(25).joined(separator: "\n")
-        #expect(out.isEmpty, "\(name): \(out.count) mismatches:\n\(detail)")
+        GoldenCorpus.known(golden) {
+            #expect(gev.count == sev.count, "\(name): \(gev.count) golden events, \(sev.count) Swift")
+            #expect(out.isEmpty, "\(name): \(out.count) mismatches:\n\(detail)")
+        }
     }
 }

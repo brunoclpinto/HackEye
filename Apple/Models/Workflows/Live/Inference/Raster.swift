@@ -120,10 +120,12 @@ public nonisolated enum Resize {
         return ImageU8(width: w, height: h, channels: src.channels, data: rows.map(saturateU8))
     }
 
-    /// INTER_AREA for a float image (any scale >= 1, no rounding).
+    /// INTER_AREA for a float image, no rounding. A downscale on both axes is the area average; otherwise (the
+    /// portrait depth map, 88x160 -> 120x68) OpenCV's linear path with area-mode taps on both axes.
     public static func area(_ src: ImageF32, width w: Int, height h: Int) -> ImageF32 {
+        if w == src.width, h == src.height { return src }
         let sx = Double(src.width) / Double(w), sy = Double(src.height) / Double(h)
-        precondition(sx >= 1 && sy >= 1, "INTER_AREA upscaling is not ported")
+        if sx < 1 || sy < 1 { return areaUp(src, width: w, height: h) }
         let isx = Int(sx.rounded()), isy = Int(sy.rounded())
         if abs(sx - Double(isx)) < .ulpOfOne, abs(sy - Double(isy)) < .ulpOfOne {
             // resizeAreaFast_<float, float>: sum * (1/area) in float.
@@ -159,9 +161,17 @@ public nonisolated enum Resize {
     /// `sx = floor(d * scale)`, `f = (d + 1) - (sx + 1) / scale` folded into [0, 1), the last source sample alone.
     /// Returns the source index, the two fixed-point weights, and the first index that reads one sample only.
     static func areaUpTaps(ssize: Int, dsize: Int) -> (taps: [(s: Int, a0: Int, a1: Int)], limit: Int) {
+        let (g, limit) = areaUpGeometry(ssize: ssize, dsize: dsize)
+        // saturate_cast<short>(cbuf[k] * INTER_RESIZE_COEF_SCALE)
+        return (g.map { ($0.s, Int(((1 - $0.f) * coefScale).rounded(.toNearestOrEven)), Int(($0.f * coefScale).rounded(.toNearestOrEven))) }, limit)
+    }
+
+    /// The source index and float weight `f` (the second tap's weight; the first is `1 - f`) of every destination
+    /// index, and the first index that reads one sample only. Shared by the 8-bit and the float linear paths.
+    static func areaUpGeometry(ssize: Int, dsize: Int) -> (taps: [(s: Int, f: Float)], limit: Int) {
         let inv = Double(dsize) / Double(ssize), scale = 1 / inv
         var limit = dsize
-        var taps: [(s: Int, a0: Int, a1: Int)] = []
+        var taps: [(s: Int, f: Float)] = []
         for d in 0..<dsize {
             var s = Int((Double(d) * scale).rounded(.down))
             var f = Float(Double(d + 1) - Double(s + 1) * inv)
@@ -171,10 +181,45 @@ public nonisolated enum Resize {
                 limit = min(limit, d)
                 if s >= ssize - 1 { f = 0; s = ssize - 1 }
             }
-            // saturate_cast<short>(cbuf[k] * INTER_RESIZE_COEF_SCALE)
-            taps.append((s, Int(((1 - f) * coefScale).rounded(.toNearestOrEven)), Int((f * coefScale).rounded(.toNearestOrEven))))
+            taps.append((s, f))
         }
         return (taps, limit)
+    }
+
+    /// resize.cpp `resizeGeneric_` for float: `HResizeLinear<float, float, float>` (`S[sx] * a0 + S[sx + 1] * a1`, or
+    /// `S[sx] * a0` from the first one-sample index) into float rows, then `VResizeLinear<float, float, float>`
+    /// (`S0 * b0 + S1 * b1`). Float weights, no fixed point, no rounding; a NaN in either tap's sample propagates even
+    /// at weight 0 (0 * NaN = NaN), as in cv2.
+    private static func areaUp(_ src: ImageF32, width w: Int, height h: Int) -> ImageF32 {
+        let cn = src.channels, sw = src.width
+        let (xt, xmax) = areaUpGeometry(ssize: sw, dsize: w)
+        let (yt, _) = areaUpGeometry(ssize: src.height, dsize: h)
+        let width = w * cn
+        var cache: [Int: [Float]] = [:]
+        func row(_ y: Int) -> [Float] {
+            if let r = cache[y] { return r }
+            var r = [Float](repeating: 0, count: width)
+            src.data.withUnsafeBufferPointer { s in
+                let base = y * sw * cn
+                for dx in 0..<w {
+                    let t = xt[dx], i = base + t.s * cn
+                    let a0 = 1 - t.f, a1 = t.f
+                    for c in 0..<cn {
+                        r[dx * cn + c] = dx < xmax ? s[i + c] * a0 + s[i + cn + c] * a1 : s[i + c] * a0
+                    }
+                }
+            }
+            cache[y] = r
+            return r
+        }
+        var out = [Float](repeating: 0, count: width * h)
+        for dy in 0..<h {
+            let t = yt[dy]
+            let s0 = row(t.s), s1 = row(min(t.s + 1, src.height - 1))
+            let b0 = 1 - t.f, b1 = t.f
+            for x in 0..<width { out[dy * width + x] = s0[x] * b0 + s1[x] * b1 }
+        }
+        return ImageF32(width: w, height: h, channels: cn, data: out)
     }
 
     /// resize.cpp `resizeGeneric_` for uchar with `HResizeLinear` (int sums of short weights) and `VResizeLinear`

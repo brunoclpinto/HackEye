@@ -105,9 +105,50 @@ struct SidecarTests {
     #expect(
       keys(line) == [
         "type", "t", "frames", "sourceFrames", "dropped", "fps", "stagesP50", "stagesP90", "totalP50", "totalP90",
+        "poseUsed",
       ])
     #expect(line["type"] as? String == "end")
     #expect(line["sourceFrames"] as? Int == 17820)
+  }
+
+  // MARK: - poseSource and poseUsed (HKA26.3)
+
+  @Test func headersCarryPoseSourceForBothBackends() throws {
+    for (source, unavailable) in [("arkit", nil), ("legacy", ARKitUnavailable.camera)] as [(String, ARKitUnavailable?)] {
+      let timings = try object(
+        TimingsHeader(
+          name: "n", device: "d", os: "27", configSha256: "a", labVersion: "v26.5.22", models: [:],
+          scheduler: "free", stages: [], arkitUnavailable: unavailable, poseSource: source))
+      let live = try object(
+        LiveHeader(name: "n", configSha256: "a", labVersion: "v26.5.22", arkitUnavailable: unavailable, poseSource: source))
+      for line in [timings, live] {
+        #expect(line["poseSource"] as? String == source)
+        #expect(line["arkitUnavailable"] as? String == unavailable?.rawValue)
+      }
+    }
+  }
+
+  @Test func frameLineDoesNotCarryThePoseFlag() throws {
+    let line = try object(
+      TimingsFrame(
+        t: 1, frameT: 1, i: 0, src: 0, droppedSince: 0, queueMs: 0, stages: [:], totalMs: 1, thermal: "nominal",
+        usedARKitPose: true))
+    #expect(line["usedARKitPose"] == nil)
+  }
+
+  @Test func endCountsFramesWithAndWithoutTheArkitPoseWhenItIsLostHalfway() throws {
+    let url = tempURL("timings.jsonl")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let writer = try TimingsWriter(url: url)
+    for k in 0..<10 {
+      var frame = makeFrame(t: 100 + Double(k) * 0.5, seg: 30, total: 40)
+      frame.usedARKitPose = k < 6  // the ARKit session fails after 6 analysed frames
+      writer.append(frame)
+    }
+    writer.finish(t: 110, sourceFrames: 20)
+    let end = try #require(try lines(of: url).last)
+    let used = try #require(end["poseUsed"] as? [String: Int])
+    #expect(used == ["arkit": 6, "legacy": 4])
   }
 
   // MARK: - summary

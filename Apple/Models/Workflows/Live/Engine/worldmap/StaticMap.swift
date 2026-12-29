@@ -321,6 +321,14 @@ public nonisolated enum FaceEdge {
 /// The collision pass's online world map and what the static rules read from it.
 // py: engine/worldmap/staticmap.py:StaticMap
 public nonisolated final class StaticMap: @unchecked Sendable {
+    /// v26.6.11: seconds from the first to the last frame with an obstacle width >= `minW` (0 with fewer than two).
+    // py: engine/worldmap/blocked.py:_wide_span
+    static func wideSpan(_ widths: [(Double, Double)], _ minW: Double) -> Double {
+        let ts = widths.filter { $0.1 >= minW - 1e-9 }.map(\.0)
+        guard ts.count >= 2, let first = ts.first, let last = ts.last else { return 0.0 }
+        return last - first
+    }
+
     public let wm: WorldMap
     public let ob: Observer
     let cell: Double
@@ -351,7 +359,8 @@ public nonisolated final class StaticMap: @unchecked Sendable {
     let obsOn: Bool
     var obsHist: [(Double, [Double], [Double])] = []
     let obsMinW: Double
-    let obsMinWFrames: Int
+    /// v26.6.11: seconds between the first and the last wide frame (was `minWidthFrames` 2); the Swift default follows the config.
+    let obsMinWS: Double
     var obsWidths: [(Double, Double)] = []
     let obsReach: Double
     let feCfg: JSONValue?
@@ -418,7 +427,7 @@ public nonisolated final class StaticMap: @unchecked Sendable {
         obsRecentS = ocfg["recentS"].double ?? 0.7
         obsOn = (bk["enabled"].bool ?? false) && obsLut.contains(true)
         obsMinW = ocfg["minWidthM"].double ?? 0.0
-        obsMinWFrames = ocfg["minWidthFrames"].int ?? 2
+        obsMinWS = ocfg["minWidthS"].double ?? 0.15
         obsReach = ocfg["aheadM"].double ?? 6.5
         let fe = roles.section("faceEdge")
         feCfg = fe["enabled"].truthy ? FaceEdge.settings(fe) : nil
@@ -886,7 +895,7 @@ public nonisolated final class StaticMap: @unchecked Sendable {
                                           ("cfwd", jnum(pyRound(cf, 2))), ("cright", jnum(pyRound(cr, 2))),
                                           ("blockQ", jint(blockQ)), ("blockClock", .string(Clock.clockText(blockQ))),
                                           ("blocker", blocker), ("walkway", walkway), ("nearM", jnum(pyRound(near, 2)))]
-        let wideOk = kind != "obstacle" || obsMinW <= 0 || obsWidths.filter { $0.1 >= obsMinW - 1e-9 }.count >= obsMinWFrames
+        let wideOk = kind != "obstacle" || obsMinW <= 0 || StaticMap.wideSpan(obsWidths, obsMinW) >= obsMinWS - 1e-9
         out.append(("wideOk", .bool(wideOk)))
         var solidM = classes.indices.map { solidLut[Int(classes[$0])] && confOk[$0] }
         if !omaskUsed { (pf, pr) = recentObstaclePoints() }
@@ -1034,7 +1043,7 @@ nonisolated func keepImageFar(_ it: Item, _ dImg: Double, _ farM: Double) {
 nonisolated func mapSource(_ items: [Item], _ tracks: [Int: Track], _ smap: StaticMap, wtOn: Bool, trusted: TrustedTrackLookup,
                            _ cfg: JSONValue, _ t: Double, _ stepLen: Double, _ u: Double?, _ counts: inout [String: Int],
                            imageNearM: Double = 0.0) {
-    let netSteps = cfg["imageNetSteps"].double ?? 3.0, netFrames = cfg["imageNetFrames"].int ?? 2
+    let netSteps = cfg["imageNetSteps"].double ?? 3.0, netS = cfg["imageNetS"].double ?? 0.15  // v26.6.11: seconds (was imageNetFrames 2)
     let pad = cfg["regionPadM"].double ?? 2.0, minCells = cfg["regionMinCells"].int ?? 2
     let jumpM = cfg["maxTrackJumpM"].double ?? 3.0, jumpFrac = cfg["maxTrackJumpFrac"].double ?? 0.35
     let shortM = cfg["lidarShortM"].double ?? 0.3
@@ -1044,7 +1053,7 @@ nonisolated func mapSource(_ items: [Item], _ tracks: [Int: Track], _ smap: Stat
         if it.lanePart || it.ghost || it.coasting { continue }
         guard let tr = tracks[it.trackId] else { continue }
         it.srcsel = "image"
-        let net = it.distanceM / stepLen <= netSteps || tr.presentRun < netFrames
+        let net = it.distanceM / stepLen <= netSteps || tr.presentT0 == nil || t - tr.presentT0! < netS - 1e-9
         let dImg = it.imageDl?.first?.double ?? it.distanceM
         let judged = it.group == "static" && (it.mapJudged || smap.judged.contains(it.className))
         let lidarNear = 0.0 < dImg && dImg <= imageNearM && !judged

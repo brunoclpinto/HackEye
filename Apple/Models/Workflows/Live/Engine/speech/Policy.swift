@@ -33,8 +33,8 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
     public let cfg: JSONValue
     let forgetS: Double
     let finalSteps: Double
-    /// `roles.confirmFrames`: frames a role must hold before it is spoken.
-    public var confirm: Int
+    /// `roles.confirmS` (v26.6.11, was `confirmFrames`): seconds a role must hold before it is spoken.
+    public var confirmS: Double
     let maxItems: Int, maxEntries: Int
     let thinRearmS: Double, featureGapS: Double, featureNewSteps: Double
     /// Our own walking, in steps (set by the driver).
@@ -103,6 +103,8 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
     public var blockedDup = false
     public var nocutOn = false
     let nocutMargin: Double, nocutMaxS: Double, nocutMergeS: Double, nocutStretch: Double
+    /// `speech.noCut.unspoken` (v26.6.0): a merged continuation is exported as `unspoken`, not in `text`.
+    let unspokenOn: Bool
     final class OpenFeature { var ev: SpeechEvent; var t: Double; var along: Double; var end: Double
         init(ev: SpeechEvent, t: Double, along: Double, end: Double) { self.ev = ev; self.t = t; self.along = along; self.end = end } }
     var openFeature: OpenFeature?
@@ -128,7 +130,7 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
     let moAgainSteps: Double, moAgainGap: Double
     let cutCfg: JSONValue, robustCfg: JSONValue, aheadCfg: JSONValue
     struct MoverState {
-        var outT = -Double.infinity, outSince: Double?, cutRun = 0, cutFired = -Double.infinity
+        var outT = -Double.infinity, outSince: Double?, cutRun = 0, cutT0: Double?, cutFired = -Double.infinity
         var aheadT0: Double?, aheadDone = false, aheadFired = -Double.infinity
     }
     var moverState = OrderedMap<Int, MoverState>()
@@ -143,7 +145,7 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
         forgetS = config["contextMemory"]["forgetAfterSeconds"].double ?? 30.0
         let roles = config["roles"]
         finalSteps = roles["finalSteps"].double ?? 0
-        confirm = roles["confirmFrames"].int ?? 1
+        confirmS = roles["confirmS"].double ?? 0.15  // v26.6.11: the Swift default follows the config (Lab code default 0.0)
         maxItems = c["contextMaxItems"].int ?? 1
         maxEntries = c["maxEntries"].int ?? 3
         thinRearmS = c["thinRearmSeconds"].double ?? 8.0
@@ -193,6 +195,7 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
         nocutMaxS = nc["maxHoldS"].double ?? 1.5
         nocutMergeS = nc["mergeS"].double ?? 0.0
         nocutStretch = nc["stretchSteps"].double ?? 4.0
+        unspokenOn = nc["unspoken"].bool ?? false
         let sw = c.section("sameWall")
         samewallM = sw["worldM"].double ?? 2.5
         samewallS = sw["holdS"].double ?? 30.0
@@ -517,7 +520,7 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
             thinArmed = true
         }
         let items = items0.filter(\.settled)
-        let ok: (Item) -> Bool = { [confirm] in $0.roleRun >= confirm }
+        let ok: (Item) -> Bool = { [confirmS] in $0.roleS >= confirmS - 1e-9 }  // confirmed over `confirmS` seconds
         let danger = items.filter { $0.role == "danger" && ok($0) }.stableSorted { $0.steps < $1.steps }
         for i in danger where dangerFirst[i.trackId] == nil { dangerFirst[i.trackId] = t }
         // 1. final: once per track, ignores the global gap
@@ -603,7 +606,7 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
             return ka != kb ? ka < kb : a.steps < b.steps
         }
         let pendT = items.filter { i in
-            i.thin && i.presentRun >= confirm && !tracks[i.trackId]!.thinDone && i.steps <= thinRange.0
+            i.thin && i.presentS >= confirmS - 1e-9 && !tracks[i.trackId]!.thinDone && i.steps <= thinRange.0
                 && abs(i.lateralM) <= thinRange.1 && !stationary && zoneOk(i) && !i.unstable
                 && !(thinDefer && i.role == "danger" && !ok(i))
         }
@@ -735,6 +738,7 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
             }
             if let retro {
                 let ev0 = retro.ev
+                markUnspoken(ev0, text)
                 ev0["text"] = .string("\(ev0.text), \(text)")
                 speakingUntil = retro.t + predLatency + Double(Self.words(ev0.text)) / rate + nocutMargin
                 retro.end = speakingUntil
@@ -747,6 +751,7 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
                 return nil
             }
             if merge, let q {
+                markUnspoken(q, text)
                 q["text"] = .string("\(q.text), \(text)")
                 speakingUntil = (q["t"]?.double ?? 0) + predLatency + Double(Self.words(q.text)) / rate + nocutMargin
                 return nil
@@ -779,7 +784,7 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
         // 5. context
         var pool: [Item]
         if summary {
-            pool = everything.filter { $0.roleRun >= confirm }
+            pool = everything.filter { $0.roleS >= confirmS - 1e-9 }
             if firstSummary { pool = pool.filter { $0.role == "context" || $0.summaryOk } }
         } else if surfaceKnown {
             pool = items
@@ -835,5 +840,29 @@ public nonisolated final class SpeechPolicy: @unchecked Sendable {
             return nil
         }
         return withPrediction(event(t, "context", text, first), info, first)
+    }
+}
+
+extension SpeechPolicy {
+    /// `ev` is about to get `appended` merged into its text (in place, so the timing state stays exact). The phone hands
+    /// a phrase to its speech queue the frame it is emitted, so the part merged later is never spoken: the text as
+    /// emitted is kept (`spokenText`, set once, written back as `text` by `finish`) and the appended part is `unspoken`.
+    // py: engine/speech/policy.py:SpeechPolicy._mark_unspoken
+    func markUnspoken(_ ev: SpeechEvent, _ appended: String) {
+        guard unspokenOn else { return }
+        if ev["spokenText"] == nil { ev["spokenText"] = ev["text"] }
+        ev["unspoken"] = .string(ev["unspoken"]?.string.map { "\($0), \(appended)" } ?? appended)
+        ev["merged"] = .bool(true)
+    }
+
+    /// `export_spoken`: the exported `text` of a merged phrase is what was spoken.
+    // py: engine/pipeline/stages.py:export_spoken
+    static func exportSpoken(_ events: [SpeechEvent]) {
+        for e in events {
+            if let spoken = e["spokenText"] {
+                e["text"] = spoken
+                e["spokenText"] = nil
+            }
+        }
     }
 }

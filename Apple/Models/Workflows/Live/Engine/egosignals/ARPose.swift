@@ -22,6 +22,8 @@ public nonisolated final class ARPoseTrack: @unchecked Sendable {
     public static let maxGapS = 0.5
     /// Seconds of poses kept.
     public var keepS = 10.0
+    /// Poses of the recording arrays consumed by `feed` (batch replay only).
+    var fed = 0
 
     struct Sample { var t: Double; var yaw: Double; var x: Double; var z: Double; var seg: Int }
     private struct State {
@@ -29,12 +31,18 @@ public nonisolated final class ARPoseTrack: @unchecked Sendable {
         var seg = 0
         var broken = true
         var lastYaw: Double?
+        /// Poses added, and how many had normal tracking (the `ego.poseSource` "auto" guard, `PoseSourceRule`).
+        var added = 0
+        var normalAdded = 0
         /// The first normal pose: the start frame of the position (y = its forward, x = its right).
         var origin: (yaw: Double, x: Double, z: Double, seg: Int)?
     }
     private let lock = OSAllocatedUnfairLock(initialState: State())
 
     public init() {}
+
+    /// The poses added so far and how many of them had normal tracking.
+    public var poseCounts: (poses: Int, normal: Int) { lock.withLock { ($0.added, $0.normalAdded) } }
 
     /// The yaw (deg, + = right) of a camera-to-world transform (16 floats, column-major).
     static func yawDeg(_ T: [Float]) -> Double {
@@ -46,6 +54,8 @@ public nonisolated final class ARPoseTrack: @unchecked Sendable {
     public func add(t: Double, T: [Float], normal: Bool) {
         guard T.count == 16 else { return }
         lock.withLock { st in
+            st.added += 1
+            if normal { st.normalAdded += 1 }
             guard normal else { st.broken = true; return }
             if st.broken { st.seg += 1; st.broken = false }
             var y = Self.yawDeg(T)
@@ -99,6 +109,46 @@ public nonisolated final class ARPoseTrack: @unchecked Sendable {
             let r = o.yaw * .pi / 180, dx = s.x - o.x, dz = s.z - o.z
             // forward (sin r, -cos r), right (cos r, sin r) in world (x, z)
             return (dx * cos(r) + dz * sin(r), dx * sin(r) - dz * cos(r))
+        }
+    }
+}
+
+/// `ego.poseSource` (HKA26.3 A1.2): "legacy" | "arkit" | "auto" (the Lab's "fused" is not ported). "legacy" ignores the
+/// ARKit pose; "arkit" and "auto" use `ARPoseTrack` when there are poses, judged by the guard below.
+public nonisolated enum PoseSourceRule {
+    public static let supported: Set<String> = ["legacy", "arkit", "auto"]
+
+    /// Whether the run takes its heading and speed from the ARKit pose, from the poses available at setup.
+    /// `poses` = the number of ARKit poses, `normal` = those with normal tracking. No poses -> legacy. With at least
+    /// `ego.arkit.minPoses` poses (150) the pose is judged: not usable when none is normal, and for "auto" also when
+    /// fewer than `ego.arkit.minNormalFrac` (0.5) are; fewer poses are too few to judge and ARKit is used.
+    // py: engine/pipeline/stages.py:_arkit_pose (v26.6.8)
+    public static func useARKit(poseSource: String, ego: JSONValue, poses: Int, normal: Int) -> Bool {
+        guard poseSource != "legacy", poses > 0 else { return false }
+        let frac = Double(normal) / Double(poses)
+        let acfg = ego["arkit"]
+        let judged = poses >= (acfg["minPoses"].int ?? 150)
+        if judged, frac <= 0.0 || (poseSource == "auto" && frac < (acfg["minNormalFrac"].double ?? 0.5)) { return false }
+        return true
+    }
+}
+
+extension ARPoseTrack {
+    /// `ARPoseTrack.feed`: adds the poses of the recording arrays (`arpose_t`, `arpose` (n, 4, 4) row-major
+    /// camera-to-world, `arpose_tracking` code 0 = normal) with `t <= upto` that were not added yet.
+    // py: engine/egosignals/arpose.py:ARPoseTrack.feed
+    func feed(_ sensors: Sensors, upto: Double) {
+        let ta = sensors.vector("arpose_t"), m = sensors.vector("arpose"), trk = sensors.vector("arpose_tracking")
+        guard !ta.isEmpty, m.count == ta.count * 16, trk.count == ta.count else { return }
+        var n = ta.count
+        while n > 0, ta[n - 1] > upto { n -= 1 }  // searchsorted(ta, upto, side="right")
+        while fed < n {
+            let i = fed
+            // row-major m[r][c] -> column-major T[c * 4 + r]
+            var T = [Float](repeating: 0, count: 16)
+            for r in 0..<4 { for c in 0..<4 { T[c * 4 + r] = Float(m[i * 16 + r * 4 + c]) } }
+            add(t: ta[i], T: T, normal: Int(trk[i]) == 0)
+            fed += 1
         }
     }
 }

@@ -112,9 +112,7 @@ public nonisolated enum NP {
     /// `np.median` (NaN when any value is NaN, as numpy; NaN for an empty array).
     public static func median(_ a: [Double]) -> Double {
         if a.isEmpty || a.contains(where: \.isNaN) { return .nan }
-        let s = a.sorted()
-        let m = s.count / 2
-        return s.count % 2 == 1 ? s[m] : (s[m - 1] + s[m]) / 2
+        return OrderStatistics.medianNoNaN(a)
     }
 
     /// `np.percentile(a, q)` (linear interpolation, the numpy default).

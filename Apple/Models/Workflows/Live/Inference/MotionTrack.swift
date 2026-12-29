@@ -108,6 +108,8 @@ public nonisolated final class ResidualFlowTrack: @unchecked Sendable {
 /// `np.median` of a float32 array: the middle value, or the float32 mean of the two middle values.
 nonisolated func numpyMedian(_ a: [Float]) -> Float {
     if a.isEmpty { return .nan }
+    // no NaN: selection gives the same bits as the sort; with NaN keep the sort (its order is not a total one)
+    if !a.contains(where: \.isNaN) { return OrderStatistics.medianNoNaN(a) }
     let s = a.sorted()
     let m = s.count / 2
     return s.count % 2 == 1 ? s[m] : (s[m - 1] + s[m]) / 2

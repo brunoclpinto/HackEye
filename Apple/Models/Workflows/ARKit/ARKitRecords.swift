@@ -13,6 +13,28 @@ import simd
 
 // MARK: - Header block
 
+/// Why a session runs on AVCapture instead of ARKit (HKA26.3), written as `arkitUnavailable` in the telemetry,
+/// timings and live headers. Absent when ARKit runs.
+public nonisolated enum ARKitUnavailable: String, Codable, Sendable {
+  /// `ARWorldTrackingConfiguration.isSupported` is false.
+  case unsupported
+  /// Not the Wide camera.
+  case camera
+  /// The `ARSession` failed (`didFailWithError`) and the camera restarted on AVCapture.
+  case sessionFailed
+
+  /// The backend for a camera: ARKit on the Wide camera where world tracking is supported and the session
+  /// has not failed; otherwise AVCapture with the reason.
+  public static func backend(
+    isWideCamera: Bool, arkitSupported: Bool, sessionFailed: Bool
+  ) -> ARKitUnavailable? {
+    if sessionFailed { return .sessionFailed }
+    if !isWideCamera { return .camera }
+    if !arkitSupported { return .unsupported }
+    return nil
+  }
+}
+
 /// The header's `arkit` block (contract section 5). `format` is `[width, height, fps]` of the ARKit video format
 /// in use (sensor landscape pixels).
 public nonisolated struct ARKitCaptureInfo: Codable, Sendable, Equatable {

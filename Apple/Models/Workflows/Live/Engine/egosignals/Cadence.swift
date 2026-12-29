@@ -37,6 +37,63 @@ public nonisolated enum Cadence {
         }
     }
 
+
+    /// Per-run memo of `windowCadence` results, keyed by the exact inputs of a window (the bit patterns of the
+    /// samples, `dt`, the band and every parameter): a hit returns what a recompute would, bit for bit. Two
+    /// generations bound it (at most `2 * generationSize` windows); owned by one live run, never global.
+    public final class WindowCache: @unchecked Sendable {
+        private struct Entry { let key: [UInt64]; let value: Double }
+        private var cur: [Int: [Entry]] = [:], prev: [Int: [Entry]] = [:]
+        private var curCount = 0
+        private let generationSize: Int
+        private let lock = NSLock()
+        public private(set) var hits = 0, misses = 0
+
+        public init(generationSize: Int = 768) { self.generationSize = generationSize }
+
+        public var hitRate: Double { hits + misses == 0 ? 0 : Double(hits) / Double(hits + misses) }
+
+        static func key(_ seg: ArraySlice<Double>, dt: Double, band: (Double, Double), minPeakRatio: Double,
+                        segDx: ArraySlice<Double>?, minStepHz: Double, harmonicRatio: Double) -> [UInt64] {
+            var k = [UInt64]()
+            k.reserveCapacity(10 + seg.count + (segDx?.count ?? 0))
+            k.append(UInt64(seg.count))
+            k.append(segDx.map { UInt64($0.count) } ?? UInt64.max)
+            for v in [dt, band.0, band.1, minPeakRatio, minStepHz, harmonicRatio] { k.append(v.bitPattern) }
+            for v in seg { k.append(v.bitPattern) }
+            if let segDx { for v in segDx { k.append(v.bitPattern) } }
+            return k
+        }
+
+        func value(for key: [UInt64], compute: () -> Double) -> Double {
+            var h = Hasher()
+            for w in key { h.combine(w) }
+            let hash = h.finalize()
+            lock.lock()
+            if let e = cur[hash]?.first(where: { $0.key == key }) { hits += 1; lock.unlock(); return e.value }
+            if let e = prev[hash]?.first(where: { $0.key == key }) {
+                hits += 1
+                insert(Entry(key: key, value: e.value), hash)
+                lock.unlock()
+                return e.value
+            }
+            misses += 1
+            lock.unlock()
+            let v = compute()
+            lock.lock()
+            insert(Entry(key: key, value: v), hash)
+            lock.unlock()
+            return v
+        }
+
+        private func insert(_ e: Entry, _ hash: Int) {
+            if cur[hash]?.contains(where: { $0.key == e.key }) == true { return }
+            if curCount >= generationSize { prev = cur; cur = [:]; curCount = 0 }
+            cur[hash, default: []].append(e)
+            curCount += 1
+        }
+    }
+
     private static let tables = TableCache()
 
     private final class TableCache: @unchecked Sendable {
@@ -113,7 +170,15 @@ public nonisolated enum Cadence {
     // py: engine/egosignals/cadence.py:window_cadence
     public static func windowCadence(_ seg: ArraySlice<Double>, dt: Double, band: (Double, Double), minPeakRatio: Double,
                                      segDx: ArraySlice<Double>?, minStepHz: Double = 1.4,
-                                     harmonicRatio: Double = 0.25) -> Double {
+                                     harmonicRatio: Double = 0.25, cache: WindowCache? = nil) -> Double {
+        if let cache {
+            let key = WindowCache.key(seg, dt: dt, band: band, minPeakRatio: minPeakRatio, segDx: segDx,
+                                      minStepHz: minStepHz, harmonicRatio: harmonicRatio)
+            return cache.value(for: key) {
+                windowCadence(seg, dt: dt, band: band, minPeakRatio: minPeakRatio, segDx: segDx,
+                              minStepHz: minStepHz, harmonicRatio: harmonicRatio)
+            }
+        }
         let pad = 4
         let lobe = 2 * pad + 2
         let (lo, hi) = band
@@ -148,7 +213,7 @@ public nonisolated enum Cadence {
     // py: engine/egosignals/cadence.py:estimate_cadence
     public static func estimateCadence(_ t: [Double], _ dy: [Double], windowS: Double, bandHz: [Double],
                                        minPeakRatio: Double, dx: [Double]? = nil, minStepHz: Double = 1.4,
-                                       harmonicRatio: Double = 0.25) -> [Double] {
+                                       harmonicRatio: Double = 0.25, cache: WindowCache? = nil) -> [Double] {
         var out = [Double](repeating: .nan, count: t.count)
         if t.count < 8 { return out }
         let dt = NP.median(NP.diff(t))
@@ -166,7 +231,8 @@ public nonisolated enum Cadence {
             let lo = max(0, j - win + 1)
             estT.append(tu[j])
             estF.append(windowCadence(yu[lo...j], dt: dt, band: band, minPeakRatio: minPeakRatio,
-                                      segDx: xu?[lo...j], minStepHz: minStepHz, harmonicRatio: harmonicRatio))
+                                      segDx: xu?[lo...j], minStepHz: minStepHz, harmonicRatio: harmonicRatio,
+                                      cache: cache))
             j += stride
         }
         if estT.isEmpty { return out }

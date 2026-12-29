@@ -117,15 +117,11 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var recalibrate = false
     public var anchorRows = 0.0
     public var gdCfg: JSONValue = .null
-    public var itemLensMode = "depth"
-    public var lensAll = false
-    public var itemLens: Geometry?
     public var objMode = "depth"
     public var gdOn = false
     public var gdGeo: Geometry?
     public var winBounds = (0.0, 1.0)
     public var flowLens: Lens?
-    public var noImu = false
     public var mser: MotionSeries?
     public var panDegPerFrac = 0.0
     public var flowHcum: [Double]?
@@ -134,9 +130,10 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var cadenceSource = "image"
     public var stationarySource = "image"
     public var mtS: [Double]?
-    public var cSrc = "auto", stSrc = "auto", hSrc = "auto"
-    public var flowStat: [Bool]?
+    public var hSrc = "auto"
     public var cadS: [Double]?
+    /// The live runner's memo of cadence windows (nil in the batch pipeline).
+    public var cadenceCache: Cadence.WindowCache?
     public var statS: [Bool]?
     public var useGps = false
     public var hcumS: [Double]?
@@ -151,7 +148,10 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var walkValid: [Bool]?
     public var walkInfo: (observations: Int, estimates: Int, medianDeg: Double, iqrDeg: Double)?
     public var walkLabel = "gps"
+    /// `ego.poseSource` as configured ("legacy" | "arkit" | "auto") and what the run uses ("legacy" | "arkit"):
+    /// "arkit" = the heading and speed come from `ARPoseTrack` (`PoseSourceRule`).
     public var poseSource = "legacy"
+    public var poseEffective = "legacy"
     public var surface: SurfaceTracker!
     public var crosswalk: CrosswalkTracker!
     public var cwName = "crosswalk"
@@ -214,6 +214,10 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var frameCollision: [(Item?, Set<Int>)] = []
     public var frameProximity: [(Item?, Set<Int>)] = []
     public var beepRun = 0
+    /// v26.6.11: the first frame of the current beeping streak (nil = none); `tones.streakS`.
+    public var beepT0: Double?
+    /// v26.6.11: `perception.refFrameS`, the interval the per-frame EMAs were tuned for.
+    public var refS = 0.33
     public var fullAll = false
     /// The hazards.json frames, then (finish) the documents.
     public var framesOut: [JSONValue] = []
@@ -304,6 +308,9 @@ public nonisolated final class FrameState: @unchecked Sendable {
     public var warm: Bool?
     public var target: Double?
     public var step: Double?
+    /// v26.6.11: the weight of the region-bounds smoothing this frame (`emaWeight(0.5, dt, refS)`); the clamp of the horizon step.
+    public var aB: Double?
+    public var maxStep: Double?
     // S2: egosignals_lookup
     public var cadence: Double?
     public var heading: Double?

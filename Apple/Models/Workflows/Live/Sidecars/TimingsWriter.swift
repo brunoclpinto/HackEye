@@ -18,6 +18,7 @@ public nonisolated final class TimingsWriter: @unchecked Sendable {
   private var lastT: Double?
   private var stageSamples: [String: [Double]] = [:]
   private var totalSamples: [Double] = []
+  private var arkitFrames = 0
   private var finished = false
 
   public init(url: URL) throws {
@@ -36,6 +37,7 @@ public nonisolated final class TimingsWriter: @unchecked Sendable {
       lastT = frame.t
       for (stage, ms) in frame.stages { stageSamples[stage, default: []].append(ms) }
       totalSamples.append(frame.totalMs)
+      if frame.usedARKitPose { arkitFrames += 1 }
     }
     file.write(frame)
   }
@@ -52,7 +54,8 @@ public nonisolated final class TimingsWriter: @unchecked Sendable {
       finished = true
       return Self.summary(
         t: t, frames: frameCount, sourceFrames: sourceFrames, firstT: firstT, lastT: lastT,
-        stageSamples: stageSamples, totalSamples: totalSamples
+        stageSamples: stageSamples, totalSamples: totalSamples,
+        poseUsed: .init(arkit: arkitFrames, legacy: frameCount - arkitFrames)
       )
     }
     guard let summary else { return }
@@ -65,7 +68,8 @@ public nonisolated final class TimingsWriter: @unchecked Sendable {
   /// The end line for the given samples.
   public static func summary(
     t: Double, frames: Int, sourceFrames: Int, firstT: Double?, lastT: Double?,
-    stageSamples: [String: [Double]], totalSamples: [Double]
+    stageSamples: [String: [Double]], totalSamples: [Double],
+    poseUsed: TimingsEnd.PoseUsed = .init(arkit: 0, legacy: 0)
   ) -> TimingsEnd {
     var fps = 0.0
     if frames > 1, let firstT, let lastT, lastT > firstT {
@@ -80,7 +84,7 @@ public nonisolated final class TimingsWriter: @unchecked Sendable {
     return TimingsEnd(
       t: t, frames: frames, sourceFrames: sourceFrames, dropped: max(0, sourceFrames - frames), fps: fps,
       stagesP50: p50, stagesP90: p90, totalP50: percentile(totalSamples, 50),
-      totalP90: percentile(totalSamples, 90)
+      totalP90: percentile(totalSamples, 90), poseUsed: poseUsed
     )
   }
 

@@ -1,0 +1,4202 @@
+{
+ "labVersion": "v26.6.11",
+ "configSha256": "eaed4ca267d65e251deaaa5125effad3c37ae786fc8d7331964d3546f48fcc89",
+ "read": [
+  {
+   "path": "collision.beeps.follow.besideS",
+   "swiftDefault": "5.0",
+   "site": "Engine/speech/PolicyText.swift:282"
+  },
+  {
+   "path": "collision.beeps.follow.classes",
+   "swiftDefault": "[]",
+   "site": "Engine/speech/Policy.swift:189"
+  },
+  {
+   "path": "collision.beeps.follow.enabled",
+   "swiftDefault": "false | true",
+   "site": "Pipeline/Stages.swift:1646"
+  },
+  {
+   "path": "collision.beeps.follow.followQuietS",
+   "swiftDefault": "6.0",
+   "site": "Engine/speech/PolicyText.swift:250"
+  },
+  {
+   "path": "collision.beeps.follow.gapMaxS",
+   "swiftDefault": "0.7",
+   "site": "Engine/speech/PolicyText.swift:280"
+  },
+  {
+   "path": "collision.beeps.follow.gapS",
+   "swiftDefault": "1.5",
+   "site": "Pipeline/Stages.swift:1650"
+  },
+  {
+   "path": "collision.beeps.follow.jumpM",
+   "swiftDefault": "3.0",
+   "site": "Engine/speech/PolicyText.swift:281"
+  },
+  {
+   "path": "collision.beeps.follow.lateralM",
+   "swiftDefault": "0.4",
+   "site": "Engine/speech/PolicyText.swift:250"
+  },
+  {
+   "path": "collision.beeps.follow.minCloseRatio",
+   "swiftDefault": "0.4",
+   "site": "Engine/speech/PolicyText.swift:277"
+  },
+  {
+   "path": "collision.beeps.follow.minSpanS",
+   "swiftDefault": "0.5 * window",
+   "site": "Engine/speech/PolicyText.swift:279"
+  },
+  {
+   "path": "collision.beeps.follow.minWalkM",
+   "swiftDefault": "0.5",
+   "site": "Engine/speech/PolicyText.swift:278"
+  },
+  {
+   "path": "collision.beeps.follow.nearSteps",
+   "swiftDefault": "1.0",
+   "site": "Engine/speech/PolicyText.swift:243"
+  },
+  {
+   "path": "collision.beeps.follow.recentS",
+   "swiftDefault": "4.5",
+   "site": "Engine/speech/PolicyText.swift:283"
+  },
+  {
+   "path": "collision.beeps.follow.windowS",
+   "swiftDefault": "0.0",
+   "site": "Engine/speech/PolicyText.swift:275"
+  },
+  {
+   "path": "collision.beeps.passing.enabled",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:1337"
+  },
+  {
+   "path": "collision.beeps.passing.lateralM",
+   "swiftDefault": "1.5",
+   "site": "Pipeline/Stages.swift:1331"
+  },
+  {
+   "path": "collision.beeps.passing.maxSteps",
+   "swiftDefault": "4.0",
+   "site": "Pipeline/Stages.swift:1332"
+  },
+  {
+   "path": "collision.beeps.passing.minClosingMps",
+   "swiftDefault": "0.8",
+   "site": "Pipeline/Stages.swift:1331"
+  },
+  {
+   "path": "collision.blocked.aheadM",
+   "swiftDefault": "3.0",
+   "site": "Engine/worldmap/StaticMap.swift:849"
+  },
+  {
+   "path": "collision.blocked.angleDeg",
+   "swiftDefault": "60.0",
+   "site": "Engine/worldmap/StaticMap.swift:916"
+  },
+  {
+   "path": "collision.blocked.angleStepDeg",
+   "swiftDefault": "7.5",
+   "site": "Engine/worldmap/StaticMap.swift:915"
+  },
+  {
+   "path": "collision.blocked.blockerLabels",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/speech/PolicyText.swift:125"
+  },
+  {
+   "path": "collision.blocked.clearS",
+   "swiftDefault": "2.0",
+   "site": "Pipeline/Stages.swift:1596"
+  },
+  {
+   "path": "collision.blocked.confirmS",
+   "swiftDefault": "0.15",
+   "site": "Pipeline/Stages.swift:1603"
+  },
+  {
+   "path": "collision.blocked.cooldownS",
+   "swiftDefault": "5.0",
+   "site": "Pipeline/Stages.swift:1604"
+  },
+  {
+   "path": "collision.blocked.enabled",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:1570"
+  },
+  {
+   "path": "collision.blocked.freeChoice",
+   "swiftDefault": "\"min\"",
+   "site": "Engine/worldmap/StaticMap.swift:954"
+  },
+  {
+   "path": "collision.blocked.freeHalfWidthM",
+   "swiftDefault": "0.25",
+   "site": "Engine/worldmap/StaticMap.swift:906"
+  },
+  {
+   "path": "collision.blocked.minAheadM",
+   "swiftDefault": "0.4",
+   "site": "Engine/worldmap/StaticMap.swift:832"
+  },
+  {
+   "path": "collision.blocked.minClearM",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldmap/StaticMap.swift:917"
+  },
+  {
+   "path": "collision.blocked.mobile.distanceFrom",
+   "swiftDefault": "\"centroid\"",
+   "site": "Engine/speech/Policy.swift:317"
+  },
+  {
+   "path": "collision.blocked.mobile.freeWaitFirstS",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:1512"
+  },
+  {
+   "path": "collision.blocked.mobile.freeWaitS",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:1520"
+  },
+  {
+   "path": "collision.blocked.mobile.passDepthM",
+   "swiftDefault": "0.0",
+   "site": "Engine/worldmap/StaticMap.swift:918"
+  },
+  {
+   "path": "collision.blocked.mobile.predictive",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/speech/Policy.swift:319"
+  },
+  {
+   "path": "collision.blocked.obstacle.aheadM",
+   "swiftDefault": "6.5",
+   "site": "Engine/worldmap/StaticMap.swift:431"
+  },
+  {
+   "path": "collision.blocked.obstacle.classes",
+   "swiftDefault": "[]",
+   "site": "Engine/worldmap/StaticMap.swift:425"
+  },
+  {
+   "path": "collision.blocked.obstacle.minWidthM",
+   "swiftDefault": "0.0",
+   "site": "Engine/worldmap/StaticMap.swift:429"
+  },
+  {
+   "path": "collision.blocked.obstacle.minWidthS",
+   "swiftDefault": "0.15",
+   "site": "Engine/worldmap/StaticMap.swift:430"
+  },
+  {
+   "path": "collision.blocked.obstacle.recentS",
+   "swiftDefault": "0.7",
+   "site": "Engine/worldmap/StaticMap.swift:427"
+  },
+  {
+   "path": "collision.blocked.obstacle.widthFrac",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldmap/StaticMap.swift:854"
+  },
+  {
+   "path": "collision.blocked.sameSpotM",
+   "swiftDefault": "3.0",
+   "site": "Pipeline/Stages.swift:1534"
+  },
+  {
+   "path": "collision.blocked.solidClasses",
+   "swiftDefault": "[]",
+   "site": "Engine/speech/Policy.swift:298"
+  },
+  {
+   "path": "collision.blocked.templates",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/speech/PolicyText.swift:115"
+  },
+  {
+   "path": "collision.blocked.walkMinConf",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/StaticMap.swift:912"
+  },
+  {
+   "path": "collision.blocked.walkableClasses",
+   "swiftDefault": "[]",
+   "site": "Engine/worldmap/StaticMap.swift:827"
+  },
+  {
+   "path": "collision.blocked.walkableLabels",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/worldmap/StaticMap.swift:883"
+  },
+  {
+   "path": "collision.blocked.walkwayBeforeM",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldmap/StaticMap.swift:891"
+  },
+  {
+   "path": "collision.blocked.walkwayBlockers",
+   "swiftDefault": "[]",
+   "site": "Engine/speech/PolicyText.swift:121"
+  },
+  {
+   "path": "collision.blocked.wallClasses",
+   "swiftDefault": "[]",
+   "site": "Engine/worldmap/StaticMap.swift:828"
+  },
+  {
+   "path": "collision.blocked.widthFrac",
+   "swiftDefault": "0.7",
+   "site": "Engine/worldmap/StaticMap.swift:854"
+  },
+  {
+   "path": "collision.body.cameraLocations.<loc>.heightOffsetM",
+   "swiftDefault": "0.0",
+   "site": "Engine/core/Settings.swift:91"
+  },
+  {
+   "path": "collision.body.cameraLocations.<loc>.heightRatio",
+   "swiftDefault": "0",
+   "site": "Engine/core/Settings.swift:92"
+  },
+  {
+   "path": "collision.body.cameraLocations.<loc>.heightRatioMobile",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/core/Settings.swift:96"
+  },
+  {
+   "path": "collision.body.cameraLocations.<loc>.horizon",
+   "swiftDefault": "horizon",
+   "site": "Engine/core/Settings.swift:97"
+  },
+  {
+   "path": "collision.body.cameraLocations.<loc>.sideOffsetM",
+   "swiftDefault": "0.0",
+   "site": "Engine/core/Settings.swift:98"
+  },
+  {
+   "path": "collision.body.defaultCameraLocation",
+   "swiftDefault": "\"chest\"",
+   "site": "Engine/core/Settings.swift:81"
+  },
+  {
+   "path": "collision.body.defaultUserHeightM",
+   "swiftDefault": "0",
+   "site": "Engine/core/Settings.swift:86"
+  },
+  {
+   "path": "collision.body.stepRatio",
+   "swiftDefault": "0",
+   "site": "Engine/core/Settings.swift:29"
+  },
+  {
+   "path": "collision.calibration.noGps.cadenceSlope",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:245"
+  },
+  {
+   "path": "collision.calibration.noGps.stepRatio",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:244"
+  },
+  {
+   "path": "collision.calibration.noLidar.heightOffsetM",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:165"
+  },
+  {
+   "path": "collision.calibration.noLidar.heightScale",
+   "swiftDefault": "1.0",
+   "site": "Pipeline/Stages.swift:165"
+  },
+  {
+   "path": "collision.calibration.noLidar.stepMargin",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:278"
+  },
+  {
+   "path": "collision.cells.mode",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:166"
+  },
+  {
+   "path": "collision.cells.skip",
+   "swiftDefault": "[]",
+   "site": "Engine/core/Cells.swift:53"
+  },
+  {
+   "path": "collision.classes.fast",
+   "swiftDefault": "[]",
+   "site": "Engine/core/Classes.swift:43"
+  },
+  {
+   "path": "collision.classes.landmark",
+   "swiftDefault": "[]",
+   "site": "Engine/core/Classes.swift:45"
+  },
+  {
+   "path": "collision.classes.people",
+   "swiftDefault": "[]",
+   "site": "Pipeline/Stages.swift:402"
+  },
+  {
+   "path": "collision.classes.thin",
+   "swiftDefault": "[]",
+   "site": "Engine/core/Classes.swift:44"
+  },
+  {
+   "path": "collision.coast.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/tracking/Coast.swift:43"
+  },
+  {
+   "path": "collision.coast.histSeconds",
+   "swiftDefault": "1.0",
+   "site": "Engine/tracking/Coast.swift:46"
+  },
+  {
+   "path": "collision.coast.maxRangeM",
+   "swiftDefault": "30.0",
+   "site": "Engine/tracking/Coast.swift:50"
+  },
+  {
+   "path": "collision.coast.maxSpeedMps",
+   "swiftDefault": "15.0",
+   "site": "Engine/tracking/Coast.swift:49"
+  },
+  {
+   "path": "collision.coast.minPoints",
+   "swiftDefault": "3",
+   "site": "Engine/tracking/Coast.swift:47"
+  },
+  {
+   "path": "collision.coast.minSpanSeconds",
+   "swiftDefault": "0.66",
+   "site": "Engine/tracking/Coast.swift:48"
+  },
+  {
+   "path": "collision.coast.rematchRadiusM",
+   "swiftDefault": "2.0",
+   "site": "Engine/tracking/Coast.swift:51"
+  },
+  {
+   "path": "collision.coast.seconds",
+   "swiftDefault": "2.0",
+   "site": "Engine/tracking/Coast.swift:44"
+  },
+  {
+   "path": "collision.coast.vehicleSeconds",
+   "swiftDefault": "seconds",
+   "site": "Engine/tracking/Coast.swift:45"
+  },
+  {
+   "path": "collision.contextMemory.forgetAfterSeconds",
+   "swiftDefault": "30.0",
+   "site": "Engine/speech/Policy.swift:145"
+  },
+  {
+   "path": "collision.contextSpeak",
+   "swiftDefault": "[]",
+   "site": "Engine/speech/Policy.swift:159"
+  },
+  {
+   "path": "collision.crosswalk.class",
+   "swiftDefault": "\"crosswalk\"",
+   "site": "Pipeline/Stages.swift:303"
+  },
+  {
+   "path": "collision.crosswalk.enterFraction",
+   "swiftDefault": "0",
+   "site": "Engine/surface/Surface.swift:215"
+  },
+  {
+   "path": "collision.crosswalk.enterSeconds",
+   "swiftDefault": "0",
+   "site": "Engine/surface/Surface.swift:216"
+  },
+  {
+   "path": "collision.crosswalk.exitFraction",
+   "swiftDefault": "0",
+   "site": "Engine/surface/Surface.swift:217"
+  },
+  {
+   "path": "collision.crosswalk.exitSeconds",
+   "swiftDefault": "0",
+   "site": "Engine/surface/Surface.swift:218"
+  },
+  {
+   "path": "collision.defaultCamera.cameraHeightM",
+   "swiftDefault": "0",
+   "site": "Engine/core/Settings.swift"
+  },
+  {
+   "path": "collision.defaultCamera.depthLevelPrior",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/core/Settings.swift",
+   "absent": "absent on purpose: optional, in neither file (Lab settings.py default_camera)"
+  },
+  {
+   "path": "collision.defaultCamera.horizon",
+   "swiftDefault": "0.5",
+   "site": "Engine/core/Settings.swift"
+  },
+  {
+   "path": "collision.defaultCamera.mount",
+   "swiftDefault": "\"\"",
+   "site": "Engine/core/Settings.swift"
+  },
+  {
+   "path": "collision.depth.lidar.blendM",
+   "swiftDefault": "1.0",
+   "site": "Pipeline/Finish.swift:186"
+  },
+  {
+   "path": "collision.depth.lidar.emaSeconds",
+   "swiftDefault": "0.5",
+   "site": "Engine/depthscale/Lidar.swift:41"
+  },
+  {
+   "path": "collision.depth.lidar.height.inlierM",
+   "swiftDefault": "0.04",
+   "site": "Engine/depthscale/Lidar.swift:48"
+  },
+  {
+   "path": "collision.depth.lidar.height.iterations",
+   "swiftDefault": "100",
+   "site": "Engine/depthscale/Lidar.swift:47"
+  },
+  {
+   "path": "collision.depth.lidar.height.maxM",
+   "swiftDefault": "8.0",
+   "site": "Engine/depthscale/Lidar.swift:51"
+  },
+  {
+   "path": "collision.depth.lidar.height.maxNormalDeg",
+   "swiftDefault": "35.0",
+   "site": "Engine/depthscale/Lidar.swift:50"
+  },
+  {
+   "path": "collision.depth.lidar.height.minFits",
+   "swiftDefault": "5",
+   "site": "Engine/depthscale/Lidar.swift:53"
+  },
+  {
+   "path": "collision.depth.lidar.height.minInlierFraction",
+   "swiftDefault": "0.5",
+   "site": "Engine/depthscale/Lidar.swift:49"
+  },
+  {
+   "path": "collision.depth.lidar.height.minPoints",
+   "swiftDefault": "200",
+   "site": "Engine/depthscale/Lidar.swift:46"
+  },
+  {
+   "path": "collision.depth.lidar.height.windowSeconds",
+   "swiftDefault": "10.0",
+   "site": "Engine/depthscale/Lidar.swift:52"
+  },
+  {
+   "path": "collision.depth.lidar.holdOut",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Finish.swift:187"
+  },
+  {
+   "path": "collision.depth.lidar.holdSeconds",
+   "swiftDefault": "3.0",
+   "site": "Engine/depthscale/Lidar.swift:42"
+  },
+  {
+   "path": "collision.depth.lidar.itemMaxM",
+   "swiftDefault": "5.5",
+   "site": "Engine/depthscale/Lidar.swift:43"
+  },
+  {
+   "path": "collision.depth.lidar.itemMinCells",
+   "swiftDefault": "3",
+   "site": "Engine/depthscale/Lidar.swift:44"
+  },
+  {
+   "path": "collision.depth.lidar.itemMinShare",
+   "swiftDefault": "0.25",
+   "site": "Engine/depthscale/Lidar.swift:44"
+  },
+  {
+   "path": "collision.depth.lidar.itemThinCols",
+   "swiftDefault": "8",
+   "site": "Engine/depthscale/Lidar.swift:44"
+  },
+  {
+   "path": "collision.depth.lidar.itemThinPercentile",
+   "swiftDefault": "5.0",
+   "site": "Engine/depthscale/Lidar.swift:45"
+  },
+  {
+   "path": "collision.depth.lidar.maxM",
+   "swiftDefault": "5.0",
+   "site": "Engine/depthscale/Lidar.swift:39"
+  },
+  {
+   "path": "collision.depth.lidar.minM",
+   "swiftDefault": "0.5",
+   "site": "Engine/depthscale/Lidar.swift:38"
+  },
+  {
+   "path": "collision.depth.lidar.minPixels",
+   "swiftDefault": "300",
+   "site": "Engine/depthscale/Lidar.swift:40"
+  },
+  {
+   "path": "collision.depth.lidar.mode",
+   "swiftDefault": "\"auto\"",
+   "site": "Pipeline/Stages.swift:162"
+  },
+  {
+   "path": "collision.depth.lidar.nearM",
+   "swiftDefault": "5.0",
+   "site": "Pipeline/Finish.swift:186"
+  },
+  {
+   "path": "collision.depth.mobile.lidar.farCurve",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:275"
+  },
+  {
+   "path": "collision.depth.mobile.noLidar.curve",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:271"
+  },
+  {
+   "path": "collision.depth.mobile.objectFactor",
+   "swiftDefault": "1.0",
+   "site": "Pipeline/Stages.swift:268"
+  },
+  {
+   "path": "collision.depth.mobile.objectFactorNoLidar",
+   "swiftDefault": "mob[\"objectFactor\"].double ?? 1.0",
+   "site": "Pipeline/Stages.swift:267"
+  },
+  {
+   "path": "collision.distance.anchorHorizon",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:192"
+  },
+  {
+   "path": "collision.distance.anchorMinCells",
+   "swiftDefault": "150 | (absent: skipped)",
+   "site": "Engine/depthscale/Depthscale.swift:163"
+  },
+  {
+   "path": "collision.distance.depthLevelMinSamples",
+   "swiftDefault": "egoCfg[\"calibrationMinSamples\"].int ?? 12",
+   "site": "Engine/depthscale/Depthscale.swift:392"
+  },
+  {
+   "path": "collision.distance.depthLevelMode",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:215",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.distance.depthLevelPrior",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:221"
+  },
+  {
+   "path": "collision.distance.depthLevelRange",
+   "swiftDefault": "[0.3, 5.0]",
+   "site": "Engine/depthscale/Depthscale.swift:396"
+  },
+  {
+   "path": "collision.distance.depthLowestRowsFrac",
+   "swiftDefault": "0.25",
+   "site": "Pipeline/Stages.swift:194"
+  },
+  {
+   "path": "collision.distance.depthWitnessMaxBearingDeg",
+   "swiftDefault": "40.0",
+   "site": "Engine/depthscale/Depthscale.swift:398"
+  },
+  {
+   "path": "collision.distance.depthWitnessMinEgoSpeed",
+   "swiftDefault": "0.5",
+   "site": "Engine/depthscale/Depthscale.swift:399",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.distance.groundCheck.classes",
+   "swiftDefault": "[\"person\", \"rider\", \"vehicle\"]",
+   "site": "Engine/depthscale/Depthscale.swift:345"
+  },
+  {
+   "path": "collision.distance.groundCheck.enabled",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:290"
+  },
+  {
+   "path": "collision.distance.groundCheck.fromM",
+   "swiftDefault": "5.0",
+   "site": "Engine/depthscale/Depthscale.swift:346"
+  },
+  {
+   "path": "collision.distance.groundCheck.maxGroundM",
+   "swiftDefault": "40.0",
+   "site": "Engine/depthscale/Depthscale.swift:349"
+  },
+  {
+   "path": "collision.distance.groundCheck.maxRatio",
+   "swiftDefault": "1.25",
+   "site": "Engine/depthscale/Depthscale.swift:348"
+  },
+  {
+   "path": "collision.distance.groundCheck.minRowsBelowHorizon",
+   "swiftDefault": "4.0 | (absent: skipped)",
+   "site": "Engine/depthscale/Depthscale.swift:347"
+  },
+  {
+   "path": "collision.distance.groundCheck.mode",
+   "swiftDefault": "\"replace\"",
+   "site": "Engine/depthscale/Depthscale.swift:350"
+  },
+  {
+   "path": "collision.distance.groundCheck.noLidar.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/depthscale/Depthscale.swift:354"
+  },
+  {
+   "path": "collision.distance.groundCheck.noLidar.fromM",
+   "swiftDefault": "2.0",
+   "site": "Engine/depthscale/Depthscale.swift:346"
+  },
+  {
+   "path": "collision.distance.groundCheck.noLidar.maxRatio",
+   "swiftDefault": "1.25",
+   "site": "Engine/depthscale/Depthscale.swift:348"
+  },
+  {
+   "path": "collision.distance.groundCheck.noLidar.toM",
+   "swiftDefault": "6.0",
+   "site": "Engine/depthscale/Depthscale.swift:355"
+  },
+  {
+   "path": "collision.distance.groundCheck.noLidar.weight",
+   "swiftDefault": "0.5",
+   "site": "Engine/depthscale/Depthscale.swift:355"
+  },
+  {
+   "path": "collision.distance.groundDepth.binEdgesM",
+   "swiftDefault": "[1, 3, 5, 7, 9, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24, 30]",
+   "site": "Pipeline/Stages.swift:1682"
+  },
+  {
+   "path": "collision.distance.groundDepth.depthRelErr",
+   "swiftDefault": "0.12",
+   "site": "Pipeline/Stages.swift:1685"
+  },
+  {
+   "path": "collision.distance.groundDepth.emaSeconds",
+   "swiftDefault": "1.0",
+   "site": "Pipeline/Stages.swift:1683"
+  },
+  {
+   "path": "collision.distance.groundDepth.extrapolate",
+   "swiftDefault": "\"prior\"",
+   "site": "Pipeline/Stages.swift:1684"
+  },
+  {
+   "path": "collision.distance.groundDepth.fuse",
+   "swiftDefault": "true",
+   "site": "Pipeline/Stages.swift:1686"
+  },
+  {
+   "path": "collision.distance.groundDepth.fuseMaxM",
+   "swiftDefault": "40.0",
+   "site": "Pipeline/Stages.swift:1686"
+  },
+  {
+   "path": "collision.distance.groundDepth.gate",
+   "swiftDefault": "true",
+   "site": "Pipeline/Stages.swift:1686"
+  },
+  {
+   "path": "collision.distance.groundDepth.holdSeconds",
+   "swiftDefault": "2.0",
+   "site": "Pipeline/Stages.swift:1683"
+  },
+  {
+   "path": "collision.distance.groundDepth.horizonWindowSeconds",
+   "swiftDefault": "3.0",
+   "site": "Pipeline/Stages.swift:1686"
+  },
+  {
+   "path": "collision.distance.groundDepth.maxCorrectedM",
+   "swiftDefault": "45.0",
+   "site": "Pipeline/Stages.swift:1685"
+  },
+  {
+   "path": "collision.distance.groundDepth.minBinSamples",
+   "swiftDefault": "25",
+   "site": "Pipeline/Stages.swift:1683"
+  },
+  {
+   "path": "collision.distance.groundDepth.minRowsBelowHorizon",
+   "swiftDefault": "0 | 4.0 | (absent: skipped)",
+   "site": "Engine/worldmap/Observer.swift:282"
+  },
+  {
+   "path": "collision.distance.groundDepth.priorCurve",
+   "swiftDefault": "[[5.8, 1.0], [12.7, 0.876], [14.4, 0.71], [15.1, 0.58], [16.0, 0.44], [17.6, 0.27]]",
+   "site": "Pipeline/Stages.swift:1684"
+  },
+  {
+   "path": "collision.distance.groundDepth.refGroundM",
+   "swiftDefault": "[2.0, 8.0]",
+   "site": "Pipeline/Stages.swift:1683"
+  },
+  {
+   "path": "collision.distance.groundDepth.refMinSamples",
+   "swiftDefault": "80",
+   "site": "Pipeline/Stages.swift:1683"
+  },
+  {
+   "path": "collision.distance.groundDepth.rhoMin",
+   "swiftDefault": "0.2",
+   "site": "Pipeline/Stages.swift:1685"
+  },
+  {
+   "path": "collision.distance.groundDepth.rowSigma",
+   "swiftDefault": "0.5",
+   "site": "Pipeline/Stages.swift:1685"
+  },
+  {
+   "path": "collision.distance.groundDepth.sanityFactor",
+   "swiftDefault": "0.7",
+   "site": "Pipeline/Stages.swift:1686"
+  },
+  {
+   "path": "collision.distance.initialAnchorMinS",
+   "swiftDefault": "0.65",
+   "site": "Engine/depthscale/Depthscale.swift:234"
+  },
+  {
+   "path": "collision.distance.initialAnchorS",
+   "swiftDefault": "1.65",
+   "site": "Engine/depthscale/Depthscale.swift:233"
+  },
+  {
+   "path": "collision.distance.jump.enabled",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:886"
+  },
+  {
+   "path": "collision.distance.jump.frac",
+   "swiftDefault": "0.4",
+   "site": "Pipeline/Stages.swift:896"
+  },
+  {
+   "path": "collision.distance.jump.maxGapS",
+   "swiftDefault": "0.4",
+   "site": "Pipeline/Stages.swift:894"
+  },
+  {
+   "path": "collision.distance.jump.minM",
+   "swiftDefault": "1.0",
+   "site": "Pipeline/Stages.swift:896"
+  },
+  {
+   "path": "collision.distance.jump.nearM",
+   "swiftDefault": "1e9",
+   "site": "Pipeline/Stages.swift:895"
+  },
+  {
+   "path": "collision.distance.jump.resetClasses",
+   "swiftDefault": "[\"vehicle\", \"rider\"]",
+   "site": "Pipeline/Stages.swift:385"
+  },
+  {
+   "path": "collision.distance.levelModeByAnchor",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:217"
+  },
+  {
+   "path": "collision.distance.mobileFeatureGround",
+   "swiftDefault": "true",
+   "site": "Pipeline/Stages.swift:253"
+  },
+  {
+   "path": "collision.distance.objectDistance",
+   "swiftDefault": "\"depth\"",
+   "site": "Engine/core/Settings.swift:101"
+  },
+  {
+   "path": "collision.distance.planeMaxNormalDeg",
+   "swiftDefault": "35.0",
+   "site": "Engine/depthscale/Depthscale.swift:212",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.distance.planeMinInlierFraction",
+   "swiftDefault": "0.6",
+   "site": "Engine/depthscale/Depthscale.swift:209",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.distance.planeRansacTol",
+   "swiftDefault": "0.02",
+   "site": "Engine/depthscale/Depthscale.swift:188",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.distance.planeRansacTrials",
+   "swiftDefault": "60",
+   "site": "Engine/depthscale/Depthscale.swift:190",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.distance.planeTrack.enabled",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:290"
+  },
+  {
+   "path": "collision.distance.recalibrateOnPathChange",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:224"
+  },
+  {
+   "path": "collision.distance.useHorizon",
+   "swiftDefault": "true",
+   "site": "Engine/core/Settings.swift:103"
+  },
+  {
+   "path": "collision.ego.arkit.minNormalFrac",
+   "swiftDefault": "0.5",
+   "site": "Engine/egosignals/ARPose.swift (PoseSourceRule, A1.2)"
+  },
+  {
+   "path": "collision.ego.arkit.minPoses",
+   "swiftDefault": "150",
+   "site": "Engine/egosignals/ARPose.swift (PoseSourceRule, A1.2)"
+  },
+  {
+   "path": "collision.ego.autoHeading",
+   "swiftDefault": "\"imu\"",
+   "site": "Engine/egosignals/Series.swift:165"
+  },
+  {
+   "path": "collision.ego.cadenceBandHz",
+   "swiftDefault": "[0.8, 3.5]",
+   "site": "Engine/egosignals/Series.swift:72"
+  },
+  {
+   "path": "collision.ego.cadenceMinPeakRatio",
+   "swiftDefault": "3",
+   "site": "Engine/egosignals/Series.swift:73"
+  },
+  {
+   "path": "collision.ego.cadenceWindowSeconds",
+   "swiftDefault": "4.0 | 4",
+   "site": "Pipeline/Stages.swift:951"
+  },
+  {
+   "path": "collision.ego.calibrationEmaMinSeconds",
+   "swiftDefault": "3.0",
+   "site": "Engine/motion/Motion.swift:587"
+  },
+  {
+   "path": "collision.ego.calibrationEmaSeconds",
+   "swiftDefault": "40.0",
+   "site": "Engine/motion/Motion.swift:588"
+  },
+  {
+   "path": "collision.ego.calibrationMinRawSpeed",
+   "swiftDefault": "0.2",
+   "site": "Engine/motion/Motion.swift:591"
+  },
+  {
+   "path": "collision.ego.calibrationMinSamples",
+   "swiftDefault": "18 | 12",
+   "site": "Engine/motion/Motion.swift:586"
+  },
+  {
+   "path": "collision.ego.calibrationWindowSeconds",
+   "swiftDefault": "20.0",
+   "site": "Engine/motion/Motion.swift:585"
+  },
+  {
+   "path": "collision.ego.foe.auto",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:560"
+  },
+  {
+   "path": "collision.ego.foe.clampDeg",
+   "swiftDefault": "25.0",
+   "site": "Engine/egosignals/Series.swift:200"
+  },
+  {
+   "path": "collision.ego.foe.holdS",
+   "swiftDefault": "10.0",
+   "site": "Engine/egosignals/Series.swift:200"
+  },
+  {
+   "path": "collision.ego.foe.maxYawRateDegS",
+   "swiftDefault": "6.0",
+   "site": "Engine/egosignals/Series.swift:202"
+  },
+  {
+   "path": "collision.ego.foe.minObs",
+   "swiftDefault": "30",
+   "site": "Engine/egosignals/Series.swift:199"
+  },
+  {
+   "path": "collision.ego.foe.stepS",
+   "swiftDefault": "0.2",
+   "site": "Engine/egosignals/Series.swift:201"
+  },
+  {
+   "path": "collision.ego.foe.windowS",
+   "swiftDefault": "20.0",
+   "site": "Engine/egosignals/Series.swift:199"
+  },
+  {
+   "path": "collision.ego.gps.course",
+   "swiftDefault": "true",
+   "site": "Pipeline/Stages.swift:527"
+  },
+  {
+   "path": "collision.ego.gps.courseInitN",
+   "swiftDefault": "5",
+   "site": "Engine/egosignals/Imu.swift:368"
+  },
+  {
+   "path": "collision.ego.gps.courseMaxTurnDeg",
+   "swiftDefault": "25.0",
+   "site": "Engine/egosignals/Imu.swift:367"
+  },
+  {
+   "path": "collision.ego.gps.courseMinSpeedMps",
+   "swiftDefault": "0.6",
+   "site": "Engine/egosignals/Imu.swift:366"
+  },
+  {
+   "path": "collision.ego.gps.courseMinTravelM",
+   "swiftDefault": "6.0",
+   "site": "Engine/egosignals/Imu.swift:366"
+  },
+  {
+   "path": "collision.ego.gps.courseRejectDeg",
+   "swiftDefault": "60.0",
+   "site": "Engine/egosignals/Imu.swift:367"
+  },
+  {
+   "path": "collision.ego.gps.courseTauS",
+   "swiftDefault": "30.0",
+   "site": "Engine/egosignals/Imu.swift:368"
+  },
+  {
+   "path": "collision.ego.gps.courseWindowS",
+   "swiftDefault": "8.0",
+   "site": "Engine/egosignals/Imu.swift:365"
+  },
+  {
+   "path": "collision.ego.gps.enabled",
+   "swiftDefault": "true",
+   "site": "Pipeline/Stages.swift:187"
+  },
+  {
+   "path": "collision.ego.gps.maxDop",
+   "swiftDefault": "2.5",
+   "site": "Engine/egosignals/Series.swift:151"
+  },
+  {
+   "path": "collision.ego.gps.minFix",
+   "swiftDefault": "3",
+   "site": "Engine/egosignals/Series.swift:151"
+  },
+  {
+   "path": "collision.ego.gps.mobileCourse",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:528"
+  },
+  {
+   "path": "collision.ego.gps.speedMaxScale",
+   "swiftDefault": "1.6",
+   "site": "Engine/gait/Scale.swift:24",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.ego.gps.speedMinS",
+   "swiftDefault": "20.0",
+   "site": "Engine/gait/Scale.swift:20"
+  },
+  {
+   "path": "collision.ego.gps.speedMinScale",
+   "swiftDefault": "0.5",
+   "site": "Engine/gait/Scale.swift:23",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.ego.gps.speedScale",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:187"
+  },
+  {
+   "path": "collision.ego.gps.speedTauS",
+   "swiftDefault": "40.0",
+   "site": "Engine/gait/Scale.swift:22"
+  },
+  {
+   "path": "collision.ego.gps.speedWindowS",
+   "swiftDefault": "60.0",
+   "site": "Engine/gait/Scale.swift:21",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.ego.gravityTauS",
+   "swiftDefault": "0.5",
+   "site": "Engine/egosignals/Series.swift:119"
+  },
+  {
+   "path": "collision.ego.harmonicMinRatio",
+   "swiftDefault": "0.25",
+   "site": "Engine/egosignals/Series.swift:75"
+  },
+  {
+   "path": "collision.ego.headingSource",
+   "swiftDefault": "\"auto\"",
+   "site": "Pipeline/Stages.swift:514"
+  },
+  {
+   "path": "collision.ego.imu.accelForwardAxis",
+   "swiftDefault": "2",
+   "site": "Engine/egosignals/Imu.swift:21"
+  },
+  {
+   "path": "collision.ego.imu.accelRightAxis",
+   "swiftDefault": "1",
+   "site": "Engine/egosignals/Imu.swift:20"
+  },
+  {
+   "path": "collision.ego.imu.accelUpAxis",
+   "swiftDefault": "0",
+   "site": "Engine/egosignals/Imu.swift:19"
+  },
+  {
+   "path": "collision.ego.imu.activityWindowS",
+   "swiftDefault": "1.0",
+   "site": "Engine/egosignals/Series.swift:104"
+  },
+  {
+   "path": "collision.ego.imu.biasLowFraction",
+   "swiftDefault": "0.2",
+   "site": "Engine/egosignals/Imu.swift:122"
+  },
+  {
+   "path": "collision.ego.imu.biasMinStationaryS",
+   "swiftDefault": "2.0",
+   "site": "Engine/egosignals/Imu.swift:112"
+  },
+  {
+   "path": "collision.ego.imu.cadenceRateHz",
+   "swiftDefault": "60.0",
+   "site": "Engine/egosignals/Series.swift:111"
+  },
+  {
+   "path": "collision.ego.imu.mobilePitchSource",
+   "swiftDefault": "\"grav\"",
+   "site": "Inference/HkmCamera.swift:61"
+  },
+  {
+   "path": "collision.ego.imu.mobileTimeOffsetS",
+   "swiftDefault": "0 | 0.0",
+   "site": "Inference/HkmCamera.swift:60"
+  },
+  {
+   "path": "collision.ego.imu.pitchSign",
+   "swiftDefault": "-1",
+   "site": "Engine/egosignals/Imu.swift:22"
+  },
+  {
+   "path": "collision.ego.imu.rollSign",
+   "swiftDefault": "-1",
+   "site": "Engine/egosignals/Imu.swift:23"
+  },
+  {
+   "path": "collision.ego.imu.stationary",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/egosignals/Series.swift:108"
+  },
+  {
+   "path": "collision.ego.imu.timeOffsetS",
+   "swiftDefault": "0.0",
+   "site": "Engine/egosignals/Imu.swift:142"
+  },
+  {
+   "path": "collision.ego.imu.yawGravityTauS",
+   "swiftDefault": "1.0",
+   "site": "Engine/egosignals/Imu.swift:80"
+  },
+  {
+   "path": "collision.ego.imu.yawSign",
+   "swiftDefault": "-1",
+   "site": "Engine/egosignals/Imu.swift:84"
+  },
+  {
+   "path": "collision.ego.minStepHz",
+   "swiftDefault": "1.4",
+   "site": "Engine/egosignals/Series.swift:74"
+  },
+  {
+   "path": "collision.ego.mobileRollCorrect",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:254"
+  },
+  {
+   "path": "collision.ego.onePoseAlign",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/worldmap/WorldMap.swift:99"
+  },
+  {
+   "path": "collision.ego.poseSource",
+   "swiftDefault": "\"legacy\"",
+   "site": "Pipeline/Stages.swift:293"
+  },
+  {
+   "path": "collision.ego.priorStepLengthM",
+   "swiftDefault": "s.defaultStep",
+   "site": "Pipeline/Stages.swift:180"
+  },
+  {
+   "path": "collision.ego.rollCorrect",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:254"
+  },
+  {
+   "path": "collision.ego.scaleMaxChangePerSecond",
+   "swiftDefault": "0.25",
+   "site": "Engine/motion/Motion.swift:593"
+  },
+  {
+   "path": "collision.ego.scalePrior",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/motion/Motion.swift:594"
+  },
+  {
+   "path": "collision.ego.scalePriorSeconds",
+   "swiftDefault": "30.0",
+   "site": "Engine/motion/Motion.swift:596"
+  },
+  {
+   "path": "collision.ego.scaleRange",
+   "swiftDefault": "[0.5, 4.0]",
+   "site": "Engine/motion/Motion.swift:589"
+  },
+  {
+   "path": "collision.ego.speedEma",
+   "swiftDefault": "0.3",
+   "site": "Engine/motion/Motion.swift:540"
+  },
+  {
+   "path": "collision.ego.speedMaxMps",
+   "swiftDefault": "6.0 | 0",
+   "site": "Pipeline/Stages.swift:932"
+  },
+  {
+   "path": "collision.ego.speedMinTracks",
+   "swiftDefault": "1",
+   "site": "Engine/motion/Motion.swift:538"
+  },
+  {
+   "path": "collision.ego.stepLength.minCadenceHz",
+   "swiftDefault": "1.0",
+   "site": "Engine/egosignals/Imu.swift:422"
+  },
+  {
+   "path": "collision.ego.stepLength.minS",
+   "swiftDefault": "10.0",
+   "site": "Engine/egosignals/Imu.swift:437"
+  },
+  {
+   "path": "collision.ego.stepLength.minSpeedMps",
+   "swiftDefault": "0.5",
+   "site": "Engine/egosignals/Imu.swift:422"
+  },
+  {
+   "path": "collision.ego.stepLength.rangeM",
+   "swiftDefault": "[0.5, 1.1]",
+   "site": "Engine/egosignals/Imu.swift:438"
+  },
+  {
+   "path": "collision.ego.stepLength.source",
+   "swiftDefault": "\"auto\"",
+   "site": "Pipeline/Stages.swift:537"
+  },
+  {
+   "path": "collision.ego.walkYaw.clampDeg",
+   "swiftDefault": "25.0",
+   "site": "Engine/egosignals/Imu.swift:272"
+  },
+  {
+   "path": "collision.ego.walkYaw.courseMaxTurnDeg",
+   "swiftDefault": "25.0",
+   "site": "Engine/egosignals/Imu.swift:270"
+  },
+  {
+   "path": "collision.ego.walkYaw.courseMinSpeedMps",
+   "swiftDefault": "0.6",
+   "site": "Engine/egosignals/Imu.swift:269"
+  },
+  {
+   "path": "collision.ego.walkYaw.courseMinTravelM",
+   "swiftDefault": "6.0",
+   "site": "Engine/egosignals/Imu.swift:269"
+  },
+  {
+   "path": "collision.ego.walkYaw.courseWindowS",
+   "swiftDefault": "8.0",
+   "site": "Engine/egosignals/Imu.swift:268"
+  },
+  {
+   "path": "collision.ego.walkYaw.holdS",
+   "swiftDefault": "120.0",
+   "site": "Engine/egosignals/Imu.swift:272"
+  },
+  {
+   "path": "collision.ego.walkYaw.maxDop",
+   "swiftDefault": "2.0",
+   "site": "Engine/egosignals/Imu.swift:264"
+  },
+  {
+   "path": "collision.ego.walkYaw.minObs",
+   "swiftDefault": "8",
+   "site": "Engine/egosignals/Imu.swift:271"
+  },
+  {
+   "path": "collision.ego.walkYaw.windowS",
+   "swiftDefault": "30.0",
+   "site": "Engine/egosignals/Imu.swift:271"
+  },
+  {
+   "path": "collision.ego.walkingFrame",
+   "swiftDefault": "\"camera\"",
+   "site": "Pipeline/Stages.swift:557"
+  },
+  {
+   "path": "collision.geometry.dangerConeFromM",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:705"
+  },
+  {
+   "path": "collision.geometry.defaultStepLengthM",
+   "swiftDefault": "0.7",
+   "site": "Pipeline/Stages.swift:177"
+  },
+  {
+   "path": "collision.geometry.featuresFixedLane",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:717"
+  },
+  {
+   "path": "collision.geometry.featuresFixedLaneClasses",
+   "swiftDefault": "[]",
+   "site": "Pipeline/Stages.swift:670"
+  },
+  {
+   "path": "collision.geometry.horizonEma",
+   "swiftDefault": "0.05",
+   "site": "Pipeline/Stages.swift:482"
+  },
+  {
+   "path": "collision.geometry.horizonMaxStep",
+   "swiftDefault": "0.004",
+   "site": "Pipeline/Stages.swift:485"
+  },
+  {
+   "path": "collision.geometry.horizonValidRange",
+   "swiftDefault": "[0.25, 0.75]",
+   "site": "Pipeline/Stages.swift:406"
+  },
+  {
+   "path": "collision.geometry.laneHalfWidthM",
+   "swiftDefault": "0.6 | 0",
+   "site": "Pipeline/Stages.swift:174"
+  },
+  {
+   "path": "collision.geometry.maxRangeM",
+   "swiftDefault": "30",
+   "site": "Engine/detection/Items.swift:177"
+  },
+  {
+   "path": "collision.geometry.minRegionRows",
+   "swiftDefault": "12 | (absent: skipped)",
+   "site": "Engine/surface/Surface.swift:165"
+  },
+  {
+   "path": "collision.horizon.mobilePitchOffsetDeg",
+   "swiftDefault": "0.0",
+   "site": "Engine/surface/Surface.swift:198"
+  },
+  {
+   "path": "collision.horizon.mobileSource",
+   "swiftDefault": "\"absolute\"",
+   "site": "Pipeline/Stages.swift:251"
+  },
+  {
+   "path": "collision.horizon.mobileTilt",
+   "swiftDefault": "true",
+   "site": "Pipeline/Stages.swift:252"
+  },
+  {
+   "path": "collision.memory.behindM",
+   "swiftDefault": "-1.0",
+   "site": "Engine/memory/WorldMemory.swift:38"
+  },
+  {
+   "path": "collision.memory.enabled",
+   "swiftDefault": "true",
+   "site": "Engine/memory/WorldMemory.swift:34"
+  },
+  {
+   "path": "collision.memory.matchRadiusM",
+   "swiftDefault": "2.5",
+   "site": "Engine/memory/WorldMemory.swift:35"
+  },
+  {
+   "path": "collision.memory.matchRangeFraction",
+   "swiftDefault": "0.10",
+   "site": "Engine/memory/WorldMemory.swift:36"
+  },
+  {
+   "path": "collision.memory.maxRangeM",
+   "swiftDefault": "30.0",
+   "site": "Engine/memory/WorldMemory.swift:37"
+  },
+  {
+   "path": "collision.memory.moverTakeoverSeconds",
+   "swiftDefault": "1.0",
+   "site": "Engine/memory/WorldMemory.swift:41"
+  },
+  {
+   "path": "collision.memory.ownerAdoptSeconds",
+   "swiftDefault": "3.0",
+   "site": "Engine/memory/WorldMemory.swift:42"
+  },
+  {
+   "path": "collision.memory.radiusOverrides",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/memory/WorldMemory.swift:44"
+  },
+  {
+   "path": "collision.memory.seenHoldSeconds",
+   "swiftDefault": "1.0",
+   "site": "Engine/memory/WorldMemory.swift:40"
+  },
+  {
+   "path": "collision.memory.speedHoldSeconds",
+   "swiftDefault": "5.0",
+   "site": "Engine/memory/WorldMemory.swift:39"
+  },
+  {
+   "path": "collision.minComponentFraction",
+   "swiftDefault": "0 | (absent: skipped)",
+   "site": "Engine/detection/Items.swift:176"
+  },
+  {
+   "path": "collision.motion.againGapS",
+   "swiftDefault": "1.5",
+   "site": "Engine/speech/Policy.swift:211"
+  },
+  {
+   "path": "collision.motion.againSteps",
+   "swiftDefault": "2.0",
+   "site": "Engine/speech/Policy.swift:210"
+  },
+  {
+   "path": "collision.motion.ahead.cooldownS",
+   "swiftDefault": "10.0",
+   "site": "Engine/speech/PolicyMovers.swift:164"
+  },
+  {
+   "path": "collision.motion.ahead.maxCloseMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/speech/PolicyMovers.swift:158"
+  },
+  {
+   "path": "collision.motion.ahead.maxLatMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/speech/PolicyMovers.swift:157"
+  },
+  {
+   "path": "collision.motion.ahead.maxSteps",
+   "swiftDefault": "5.0",
+   "site": "Engine/speech/PolicyMovers.swift:156"
+  },
+  {
+   "path": "collision.motion.ahead.minAwayMps",
+   "swiftDefault": "0.4",
+   "site": "Engine/speech/PolicyMovers.swift:157"
+  },
+  {
+   "path": "collision.motion.ahead.rearmOutS",
+   "swiftDefault": "1.0",
+   "site": "Engine/speech/PolicyMovers.swift:137"
+  },
+  {
+   "path": "collision.motion.ahead.stableS",
+   "swiftDefault": "1.0",
+   "site": "Engine/speech/PolicyMovers.swift:163"
+  },
+  {
+   "path": "collision.motion.cut.confirmS",
+   "swiftDefault": "0.15",
+   "site": "Engine/speech/PolicyMovers.swift:161"
+  },
+  {
+   "path": "collision.motion.cut.cooldownS",
+   "swiftDefault": "10.0",
+   "site": "Engine/speech/PolicyMovers.swift:161"
+  },
+  {
+   "path": "collision.motion.cut.edgeM",
+   "swiftDefault": "0.5",
+   "site": "Engine/speech/PolicyMovers.swift:149"
+  },
+  {
+   "path": "collision.motion.cut.maxSteps",
+   "swiftDefault": "4.0",
+   "site": "Engine/speech/PolicyMovers.swift:151"
+  },
+  {
+   "path": "collision.motion.cut.minLatMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/speech/PolicyMovers.swift:147"
+  },
+  {
+   "path": "collision.motion.cut.outMarginM",
+   "swiftDefault": "0.15",
+   "site": "Engine/speech/PolicyMovers.swift:134"
+  },
+  {
+   "path": "collision.motion.cut.recentOutS",
+   "swiftDefault": "2.5",
+   "site": "Engine/speech/PolicyMovers.swift:150"
+  },
+  {
+   "path": "collision.motion.cut.warnedS",
+   "swiftDefault": "-1.0",
+   "site": "Engine/speech/PolicyMovers.swift:112"
+  },
+  {
+   "path": "collision.motion.cut.withinS",
+   "swiftDefault": "1.5",
+   "site": "Engine/speech/PolicyMovers.swift:148"
+  },
+  {
+   "path": "collision.motion.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/motion/Motion.swift:304"
+  },
+  {
+   "path": "collision.motion.linkM",
+   "swiftDefault": "1.5",
+   "site": "Engine/motion/Motion.swift:309"
+  },
+  {
+   "path": "collision.motion.linkS",
+   "swiftDefault": "0.7",
+   "site": "Engine/motion/Motion.swift:310"
+  },
+  {
+   "path": "collision.motion.minPoints",
+   "swiftDefault": "3",
+   "site": "Engine/motion/Motion.swift:307"
+  },
+  {
+   "path": "collision.motion.minSpanS",
+   "swiftDefault": "0.8",
+   "site": "Engine/motion/Motion.swift:308"
+  },
+  {
+   "path": "collision.motion.minSpeedMps",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/motion/Motion.swift:409"
+  },
+  {
+   "path": "collision.motion.nearPassM",
+   "swiftDefault": "1.3",
+   "site": "Engine/motion/Motion.swift:421"
+  },
+  {
+   "path": "collision.motion.nearPassMinClosingMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/motion/Motion.swift:419"
+  },
+  {
+   "path": "collision.motion.nearPassS",
+   "swiftDefault": "4.0",
+   "site": "Engine/motion/Motion.swift:421"
+  },
+  {
+   "path": "collision.motion.robust.againS",
+   "swiftDefault": "-1.0",
+   "site": "Engine/speech/PolicyMovers.swift:102"
+  },
+  {
+   "path": "collision.motion.robust.agree",
+   "swiftDefault": "0.6",
+   "site": "Engine/motion/Motion.swift:181"
+  },
+  {
+   "path": "collision.motion.robust.confirmMovingS",
+   "swiftDefault": "0.8",
+   "site": "Engine/motion/Motion.swift:176"
+  },
+  {
+   "path": "collision.motion.robust.confirmS",
+   "swiftDefault": "0.6",
+   "site": "Engine/motion/Motion.swift:188"
+  },
+  {
+   "path": "collision.motion.robust.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/motion/Motion.swift:170"
+  },
+  {
+   "path": "collision.motion.robust.fitSpanS",
+   "swiftDefault": "1.2",
+   "site": "Engine/motion/Motion.swift:175"
+  },
+  {
+   "path": "collision.motion.robust.holdS",
+   "swiftDefault": "0.8",
+   "site": "Engine/motion/Motion.swift:190"
+  },
+  {
+   "path": "collision.motion.robust.keepS",
+   "swiftDefault": "3.0",
+   "site": "Engine/motion/Motion.swift:177"
+  },
+  {
+   "path": "collision.motion.robust.loomTol",
+   "swiftDefault": "0.12",
+   "site": "Engine/motion/Motion.swift:187"
+  },
+  {
+   "path": "collision.motion.robust.maxMps",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/motion/Motion.swift:182"
+  },
+  {
+   "path": "collision.motion.robust.minAlongMps",
+   "swiftDefault": "0.5",
+   "site": "Engine/motion/Motion.swift:178"
+  },
+  {
+   "path": "collision.motion.robust.minPoints",
+   "swiftDefault": "3",
+   "site": "Engine/motion/Motion.swift:173"
+  },
+  {
+   "path": "collision.motion.robust.minSpanS",
+   "swiftDefault": "1.0",
+   "site": "Engine/motion/Motion.swift:174"
+  },
+  {
+   "path": "collision.motion.robust.missResetS",
+   "swiftDefault": "0.3",
+   "site": "Engine/motion/Motion.swift:189"
+  },
+  {
+   "path": "collision.motion.robust.recedeMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/motion/Motion.swift:179"
+  },
+  {
+   "path": "collision.motion.robust.sigmaCapMps",
+   "swiftDefault": "1.0",
+   "site": "Engine/motion/Motion.swift:180"
+  },
+  {
+   "path": "collision.motion.robust.windowS",
+   "swiftDefault": "1.5",
+   "site": "Engine/motion/Motion.swift:172"
+  },
+  {
+   "path": "collision.motion.scatterFloorM",
+   "swiftDefault": "0.12",
+   "site": "Engine/motion/Motion.swift:311"
+  },
+  {
+   "path": "collision.motion.sideMps",
+   "swiftDefault": "0.5",
+   "site": "Engine/motion/Motion.swift:418"
+  },
+  {
+   "path": "collision.motion.sigmaK",
+   "swiftDefault": "1.0",
+   "site": "Engine/motion/Motion.swift:414"
+  },
+  {
+   "path": "collision.motion.sigmaMaxMps",
+   "swiftDefault": "0.5",
+   "site": "Engine/motion/Motion.swift:402"
+  },
+  {
+   "path": "collision.motion.standingMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/motion/Motion.swift:427"
+  },
+  {
+   "path": "collision.motion.trust.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/motion/Motion.swift:49"
+  },
+  {
+   "path": "collision.motion.trust.holdFastS",
+   "swiftDefault": "tr.minAge",
+   "site": "Engine/motion/Motion.swift:474"
+  },
+  {
+   "path": "collision.motion.trust.holdMinSteps",
+   "swiftDefault": "3.0",
+   "site": "Engine/motion/Motion.swift:474"
+  },
+  {
+   "path": "collision.motion.trust.holdS",
+   "swiftDefault": "1.0",
+   "site": "Engine/motion/Motion.swift:65",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.motion.trust.jumpDefaultMps",
+   "swiftDefault": "8.0",
+   "site": "Engine/motion/Motion.swift:59"
+  },
+  {
+   "path": "collision.motion.trust.jumpFloorM",
+   "swiftDefault": "1.0",
+   "site": "Engine/motion/Motion.swift:60"
+  },
+  {
+   "path": "collision.motion.trust.jumpFrac",
+   "swiftDefault": "0.2",
+   "site": "Engine/motion/Motion.swift:61"
+  },
+  {
+   "path": "collision.motion.trust.jumpMps",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/motion/Motion.swift:54"
+  },
+  {
+   "path": "collision.motion.trust.keepS",
+   "swiftDefault": "3.0",
+   "site": "Engine/motion/Motion.swift:67",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.motion.trust.loomTol",
+   "swiftDefault": "0.06",
+   "site": "Engine/motion/Motion.swift:63"
+  },
+  {
+   "path": "collision.motion.trust.maxLookS",
+   "swiftDefault": "1.6",
+   "site": "Engine/motion/Motion.swift:64",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.motion.trust.minAgeS",
+   "swiftDefault": "1.0",
+   "site": "Engine/motion/Motion.swift:51"
+  },
+  {
+   "path": "collision.motion.trust.minAlongMps",
+   "swiftDefault": "0.2",
+   "site": "Engine/motion/Motion.swift:62"
+  },
+  {
+   "path": "collision.motion.trust.minPoints",
+   "swiftDefault": "3",
+   "site": "Engine/motion/Motion.swift:53"
+  },
+  {
+   "path": "collision.motion.trust.passedMps",
+   "swiftDefault": "1.0",
+   "site": "Engine/motion/Motion.swift:480"
+  },
+  {
+   "path": "collision.motion.trust.passedOwnMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/motion/Motion.swift:482"
+  },
+  {
+   "path": "collision.motion.trust.strict",
+   "swiftDefault": "false",
+   "site": "Engine/motion/Motion.swift:66"
+  },
+  {
+   "path": "collision.motion.trust.windowS",
+   "swiftDefault": "1.0",
+   "site": "Engine/motion/Motion.swift:52"
+  },
+  {
+   "path": "collision.motion.windowS",
+   "swiftDefault": "1.2",
+   "site": "Engine/motion/Motion.swift:306"
+  },
+  {
+   "path": "collision.output.fullAllItems",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:341"
+  },
+  {
+   "path": "collision.parkedLabels",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:176"
+  },
+  {
+   "path": "collision.pathChange.headingDeg",
+   "swiftDefault": "0",
+   "site": "Engine/motion/Motion.swift:556"
+  },
+  {
+   "path": "collision.pathChange.onSurfaceChange",
+   "swiftDefault": "false",
+   "site": "Pipeline/Stages.swift:1488"
+  },
+  {
+   "path": "collision.pathChange.referenceTauSeconds",
+   "swiftDefault": "1",
+   "site": "Engine/motion/Motion.swift:554"
+  },
+  {
+   "path": "collision.pathChange.sustainSeconds",
+   "swiftDefault": "0",
+   "site": "Engine/motion/Motion.swift:561"
+  },
+  {
+   "path": "collision.perception.keyframeEvery",
+   "swiftDefault": "1",
+   "site": "Pipeline/Pipeline.swift:16"
+  },
+  {
+   "path": "collision.perception.refFrameS",
+   "swiftDefault": "0.33",
+   "site": "Pipeline/Stages.swift:406"
+  },
+  {
+   "path": "collision.personSplit.classes",
+   "swiftDefault": "[\"person\", \"rider\"]",
+   "site": "Engine/detection/Items.swift:186"
+  },
+  {
+   "path": "collision.personSplit.depthRatio",
+   "swiftDefault": "0.0",
+   "site": "Engine/detection/Items.swift:76"
+  },
+  {
+   "path": "collision.personSplit.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/detection/Items.swift:185"
+  },
+  {
+   "path": "collision.personSplit.minPieceM",
+   "swiftDefault": "0.25",
+   "site": "Engine/detection/Items.swift:50"
+  },
+  {
+   "path": "collision.personSplit.minPiecePx",
+   "swiftDefault": "3.0 | (absent: skipped)",
+   "site": "Engine/detection/Items.swift:50"
+  },
+  {
+   "path": "collision.personSplit.personWidthM",
+   "swiftDefault": "0.55",
+   "site": "Engine/detection/Items.swift:48"
+  },
+  {
+   "path": "collision.personSplit.splitDepthJumpM",
+   "swiftDefault": "0.0",
+   "site": "Engine/detection/Items.swift:77"
+  },
+  {
+   "path": "collision.personSplit.splitWidthFactor",
+   "swiftDefault": "1.4",
+   "site": "Engine/detection/Items.swift:49"
+  },
+  {
+   "path": "collision.personSplit.valleyFrac",
+   "swiftDefault": "0.08",
+   "site": "Engine/detection/Items.swift:67"
+  },
+  {
+   "path": "collision.personSplit.valleyRows",
+   "swiftDefault": "2 | (absent: skipped)",
+   "site": "Engine/detection/Items.swift:67"
+  },
+  {
+   "path": "collision.roles.alongPathRatio",
+   "swiftDefault": "0.5",
+   "site": "Engine/detection/Items.swift:194"
+  },
+  {
+   "path": "collision.roles.approachDangerSteps",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/roles/Roles.swift:112"
+  },
+  {
+   "path": "collision.roles.approachLateralM",
+   "swiftDefault": "(roles[\"peopleSpeakLateralM\"].double ?? laneHalfM)",
+   "site": "Engine/roles/Roles.swift:54"
+  },
+  {
+   "path": "collision.roles.approachMeetMaxS",
+   "swiftDefault": "12.0",
+   "site": "Engine/roles/Roles.swift:55"
+  },
+  {
+   "path": "collision.roles.approachingMps",
+   "swiftDefault": "0.4",
+   "site": "Pipeline/Stages.swift:1214"
+  },
+  {
+   "path": "collision.roles.beepLateralM",
+   "swiftDefault": "0.9 | laneHalfM",
+   "site": "Pipeline/Stages.swift:1174"
+  },
+  {
+   "path": "collision.roles.boundaryMarginPx",
+   "swiftDefault": "0 | (absent: skipped)",
+   "site": "Pipeline/Stages.swift:661"
+  },
+  {
+   "path": "collision.roles.confirmS",
+   "swiftDefault": "0.15",
+   "site": "Engine/speech/Policy.swift:148"
+  },
+  {
+   "path": "collision.roles.contextAfterDangerSeconds",
+   "swiftDefault": "0.0",
+   "site": "Engine/speech/Policy.swift:158"
+  },
+  {
+   "path": "collision.roles.contextMaxDistanceM",
+   "swiftDefault": "0",
+   "site": "Engine/roles/Roles.swift:84"
+  },
+  {
+   "path": "collision.roles.contextMaxLateralM",
+   "swiftDefault": "1e9",
+   "site": "Engine/roles/Roles.swift:87"
+  },
+  {
+   "path": "collision.roles.contextMaxSteps",
+   "swiftDefault": "1e9",
+   "site": "Engine/roles/Roles.swift:86"
+  },
+  {
+   "path": "collision.roles.contextMinAreaFraction",
+   "swiftDefault": "0.0",
+   "site": "Engine/roles/Roles.swift:85"
+  },
+  {
+   "path": "collision.roles.contextNearLateralM",
+   "swiftDefault": "0.0",
+   "site": "Engine/roles/Roles.swift:89"
+  },
+  {
+   "path": "collision.roles.contextNearSteps",
+   "swiftDefault": "0.0",
+   "site": "Engine/roles/Roles.swift:88"
+  },
+  {
+   "path": "collision.roles.courseMaxSeconds",
+   "swiftDefault": "8.0",
+   "site": "Engine/roles/Roles.swift:42"
+  },
+  {
+   "path": "collision.roles.courseMinClosingMps",
+   "swiftDefault": "0.2",
+   "site": "Engine/roles/Roles.swift:35"
+  },
+  {
+   "path": "collision.roles.courseSource",
+   "swiftDefault": "\"image\"",
+   "site": "Pipeline/Stages.swift:1189"
+  },
+  {
+   "path": "collision.roles.crossWindowSeconds",
+   "swiftDefault": "1.0",
+   "site": "Pipeline/Stages.swift:1228"
+  },
+  {
+   "path": "collision.roles.dangerSteps",
+   "swiftDefault": "0",
+   "site": "Pipeline/Stages.swift:1172"
+  },
+  {
+   "path": "collision.roles.egoMedianSeconds",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:959"
+  },
+  {
+   "path": "collision.roles.faceEdge.crossAngleDeg",
+   "swiftDefault": "45 | 45.0",
+   "site": "Engine/worldmap/StaticMap.swift:260"
+  },
+  {
+   "path": "collision.roles.faceEdge.crossElongation",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldmap/StaticMap.swift:198"
+  },
+  {
+   "path": "collision.roles.faceEdge.crossMinCells",
+   "swiftDefault": "6",
+   "site": "Engine/worldmap/StaticMap.swift:198"
+  },
+  {
+   "path": "collision.roles.faceEdge.crossRadiusM",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldmap/StaticMap.swift:186"
+  },
+  {
+   "path": "collision.roles.faceEdge.crossSideEdge",
+   "swiftDefault": "true",
+   "site": "Engine/worldmap/StaticMap.swift:243"
+  },
+  {
+   "path": "collision.roles.faceEdge.edgeBandM",
+   "swiftDefault": "0.25",
+   "site": "Engine/worldmap/StaticMap.swift:91"
+  },
+  {
+   "path": "collision.roles.faceEdge.edgeBlurPerM",
+   "swiftDefault": "0.02",
+   "site": "Engine/worldmap/StaticMap.swift:91"
+  },
+  {
+   "path": "collision.roles.faceEdge.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/worldmap/StaticMap.swift:428"
+  },
+  {
+   "path": "collision.roles.faceEdge.faceProtrusionM",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/StaticMap.swift:260"
+  },
+  {
+   "path": "collision.roles.faceEdge.lineAheadM",
+   "swiftDefault": "8.0",
+   "site": "Engine/worldmap/StaticMap.swift:141"
+  },
+  {
+   "path": "collision.roles.faceEdge.lineMaxSideM",
+   "swiftDefault": "4.0",
+   "site": "Engine/worldmap/StaticMap.swift:141"
+  },
+  {
+   "path": "collision.roles.faceEdge.lineMinCells",
+   "swiftDefault": "15",
+   "site": "Engine/worldmap/StaticMap.swift:88"
+  },
+  {
+   "path": "collision.roles.faceEdge.lineMinSpanM",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldmap/StaticMap.swift:132"
+  },
+  {
+   "path": "collision.roles.faceEdge.lineTrials",
+   "swiftDefault": "80",
+   "site": "Engine/worldmap/StaticMap.swift:96"
+  },
+  {
+   "path": "collision.roles.faceEdge.maxAheadM",
+   "swiftDefault": "12 | 12.0",
+   "site": "Engine/worldmap/StaticMap.swift:679"
+  },
+  {
+   "path": "collision.roles.faceEdge.maxLineAngleDeg",
+   "swiftDefault": "25 | 25.0",
+   "site": "Engine/worldmap/StaticMap.swift:90"
+  },
+  {
+   "path": "collision.roles.faceEdge.minFaceCells",
+   "swiftDefault": "3",
+   "site": "Engine/worldmap/StaticMap.swift:283"
+  },
+  {
+   "path": "collision.roles.faceEdge.seed",
+   "swiftDefault": "7",
+   "site": "Engine/worldmap/StaticMap.swift:140"
+  },
+  {
+   "path": "collision.roles.fastWarnMaxM",
+   "swiftDefault": "30.0",
+   "site": "Engine/roles/Roles.swift:61"
+  },
+  {
+   "path": "collision.roles.fastWarnSeconds",
+   "swiftDefault": "6.0",
+   "site": "Engine/roles/Roles.swift:62"
+  },
+  {
+   "path": "collision.roles.featureMinLaneCover",
+   "swiftDefault": "0",
+   "site": "Engine/roles/Roles.swift:137"
+  },
+  {
+   "path": "collision.roles.featureSteps",
+   "swiftDefault": "0",
+   "site": "Engine/roles/Roles.swift:134"
+  },
+  {
+   "path": "collision.roles.finalSteps",
+   "swiftDefault": "0",
+   "site": "Pipeline/Stages.swift:1176"
+  },
+  {
+   "path": "collision.roles.insideSolid.minRayCells",
+   "swiftDefault": "2",
+   "site": "Engine/worldmap/StaticMap.swift:411"
+  },
+  {
+   "path": "collision.roles.insideSolid.mode",
+   "swiftDefault": "\"off\"",
+   "site": "Engine/worldmap/StaticMap.swift:408"
+  },
+  {
+   "path": "collision.roles.insideSolid.solidDepthM",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldmap/StaticMap.swift:410"
+  },
+  {
+   "path": "collision.roles.landmarkSteps",
+   "swiftDefault": "(roles[\"featureSteps\"].double ?? 0)",
+   "site": "Engine/roles/Roles.swift:134"
+  },
+  {
+   "path": "collision.roles.laneBaseClasses",
+   "swiftDefault": "[]",
+   "site": "Engine/detection/Items.swift:180"
+  },
+  {
+   "path": "collision.roles.laneBaseHoldSeconds",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:1276"
+  },
+  {
+   "path": "collision.roles.laneBaseMinAgeSeconds",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:1280"
+  },
+  {
+   "path": "collision.roles.laneBaseMinClosingMps",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:1279"
+  },
+  {
+   "path": "collision.roles.lateralVelDeadbandMps",
+   "swiftDefault": "2.0",
+   "site": "Engine/roles/Roles.swift:22"
+  },
+  {
+   "path": "collision.roles.lateralVelMaxMps",
+   "swiftDefault": "8.0",
+   "site": "Engine/roles/Roles.swift:23"
+  },
+  {
+   "path": "collision.roles.mapCorridorMarginM",
+   "swiftDefault": "0.0",
+   "site": "Engine/worldmap/StaticMap.swift:395",
+   "absent": "absent on purpose: absent in both the v26.5.22 and the v26.6.11 file; the Swift default equals the Lab code default (L1.2 audit)"
+  },
+  {
+   "path": "collision.roles.mapFootprintRadiusM",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/StaticMap.swift:401"
+  },
+  {
+   "path": "collision.roles.mapGhostMinConf",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/StaticMap.swift:400"
+  },
+  {
+   "path": "collision.roles.mapGhostNearM",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldmap/StaticMap.swift:414"
+  },
+  {
+   "path": "collision.roles.mapGhostSeconds",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldmap/StaticMap.swift:413"
+  },
+  {
+   "path": "collision.roles.mapImageFallback",
+   "swiftDefault": "true",
+   "site": "Engine/worldmap/StaticMap.swift:405"
+  },
+  {
+   "path": "collision.roles.mapJudgedClasses",
+   "swiftDefault": "[]",
+   "site": "Engine/worldmap/StaticMap.swift:406"
+  },
+  {
+   "path": "collision.roles.mapMinConf",
+   "swiftDefault": "0.7",
+   "site": "Engine/worldmap/StaticMap.swift:399"
+  },
+  {
+   "path": "collision.roles.maxWalkingMps",
+   "swiftDefault": "2.0",
+   "site": "Pipeline/Stages.swift:1214"
+  },
+  {
+   "path": "collision.roles.minObstacleAreaM2",
+   "swiftDefault": "0.0",
+   "site": "Engine/roles/Roles.swift:73"
+  },
+  {
+   "path": "collision.roles.motionLeaveMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/motion/Motion.swift:505"
+  },
+  {
+   "path": "collision.roles.motionSmoothSeconds",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:1239"
+  },
+  {
+   "path": "collision.roles.movingDangerSteps",
+   "swiftDefault": "(s.roles[\"dangerSteps\"].double ?? 0) | dangerSteps",
+   "site": "Pipeline/Stages.swift:1172"
+  },
+  {
+   "path": "collision.roles.movingLaneHalfWidthM",
+   "swiftDefault": "3.0 | laneHalfM + 1.0",
+   "site": "Engine/roles/Roles.swift:62"
+  },
+  {
+   "path": "collision.roles.nearHold.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/tracking/Hold.swift:38"
+  },
+  {
+   "path": "collision.roles.nearHold.goneMarginM",
+   "swiftDefault": "0.4",
+   "site": "Engine/tracking/Hold.swift:41"
+  },
+  {
+   "path": "collision.roles.nearHold.goneS",
+   "swiftDefault": "0.15",
+   "site": "Engine/tracking/Hold.swift:42"
+  },
+  {
+   "path": "collision.roles.nearHold.laneMarginM",
+   "swiftDefault": "0.15",
+   "site": "Engine/tracking/Hold.swift:45"
+  },
+  {
+   "path": "collision.roles.nearHold.marginM",
+   "swiftDefault": "0.5",
+   "site": "Engine/tracking/Hold.swift:39"
+  },
+  {
+   "path": "collision.roles.nearHold.maxS",
+   "swiftDefault": "10.0",
+   "site": "Engine/tracking/Hold.swift:40"
+  },
+  {
+   "path": "collision.roles.nearHold.moverSeconds",
+   "swiftDefault": "4.0",
+   "site": "Pipeline/Stages.swift:317"
+  },
+  {
+   "path": "collision.roles.nearHold.rematchRadiusM",
+   "swiftDefault": "1.0",
+   "site": "Engine/tracking/Hold.swift:44"
+  },
+  {
+   "path": "collision.roles.nearHold.surfaceShare",
+   "swiftDefault": "0.8",
+   "site": "Engine/tracking/Hold.swift:43"
+  },
+  {
+   "path": "collision.roles.panSettleSeconds",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:971"
+  },
+  {
+   "path": "collision.roles.peopleBeside.besideMarginM",
+   "swiftDefault": "0.7",
+   "site": "Pipeline/Stages.swift:1148"
+  },
+  {
+   "path": "collision.roles.peopleBeside.catchUpMinClosingMps",
+   "swiftDefault": "0.2",
+   "site": "Pipeline/Stages.swift:1173"
+  },
+  {
+   "path": "collision.roles.peopleBeside.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:333"
+  },
+  {
+   "path": "collision.roles.peopleBeside.intoWithinS",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:1153"
+  },
+  {
+   "path": "collision.roles.peopleBeside.minLatMps",
+   "swiftDefault": "0.2",
+   "site": "Pipeline/Stages.swift:1148"
+  },
+  {
+   "path": "collision.roles.peopleSpeakLateralM",
+   "swiftDefault": "laneHalfM",
+   "site": "Engine/roles/Roles.swift:54"
+  },
+  {
+   "path": "collision.roles.peopleSpeakMinSteps",
+   "swiftDefault": "0.0",
+   "site": "Engine/roles/Roles.swift:109"
+  },
+  {
+   "path": "collision.roles.proximityLateralM",
+   "swiftDefault": "0.0",
+   "site": "Engine/roles/Roles.swift:127"
+  },
+  {
+   "path": "collision.roles.proximitySteps",
+   "swiftDefault": "0.0",
+   "site": "Engine/roles/Roles.swift:127"
+  },
+  {
+   "path": "collision.roles.sideHold.edgeFrac",
+   "swiftDefault": "0.02",
+   "site": "Pipeline/Stages.swift:318"
+  },
+  {
+   "path": "collision.roles.sideHold.edgeMarginDeg",
+   "swiftDefault": "5.0",
+   "site": "Pipeline/Stages.swift:318"
+  },
+  {
+   "path": "collision.roles.sideHold.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:314"
+  },
+  {
+   "path": "collision.roles.sideHold.maxMps",
+   "swiftDefault": "8.0",
+   "site": "Pipeline/Stages.swift:320"
+  },
+  {
+   "path": "collision.roles.sideHold.maxPersonMps",
+   "swiftDefault": "2.5",
+   "site": "Pipeline/Stages.swift:319"
+  },
+  {
+   "path": "collision.roles.sideHold.minAgeS",
+   "swiftDefault": "1.0",
+   "site": "Pipeline/Stages.swift:320"
+  },
+  {
+   "path": "collision.roles.sideHold.minSpeedMps",
+   "swiftDefault": "0.3",
+   "site": "Pipeline/Stages.swift:319"
+  },
+  {
+   "path": "collision.roles.sideHold.seconds",
+   "swiftDefault": "4.0",
+   "site": "Pipeline/Stages.swift:316"
+  },
+  {
+   "path": "collision.roles.standingHoldSeconds",
+   "swiftDefault": "1.0",
+   "site": "Engine/motion/Motion.swift:510"
+  },
+  {
+   "path": "collision.roles.standingMaxCrossMps",
+   "swiftDefault": "0.6",
+   "site": "Engine/motion/Motion.swift:511"
+  },
+  {
+   "path": "collision.roles.standingMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/motion/Motion.swift:510"
+  },
+  {
+   "path": "collision.roles.staticSource",
+   "swiftDefault": "\"image\"",
+   "site": "Pipeline/Stages.swift:350"
+  },
+  {
+   "path": "collision.roles.thinNoticeLateralM",
+   "swiftDefault": "2.5",
+   "site": "Engine/speech/Policy.swift:155"
+  },
+  {
+   "path": "collision.roles.thinNoticeSteps",
+   "swiftDefault": "15",
+   "site": "Engine/speech/Policy.swift:155"
+  },
+  {
+   "path": "collision.roles.thinPole.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:314"
+  },
+  {
+   "path": "collision.roles.thinPole.minAreaM2",
+   "swiftDefault": "0.0",
+   "site": "Engine/roles/Roles.swift:76"
+  },
+  {
+   "path": "collision.roles.vehicleApproachingMps",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/motion/Motion.swift:506"
+  },
+  {
+   "path": "collision.source.coastFromTracks",
+   "swiftDefault": "true",
+   "site": "Pipeline/Stages.swift:1127"
+  },
+  {
+   "path": "collision.source.imageNetS",
+   "swiftDefault": "0.15",
+   "site": "Engine/worldmap/StaticMap.swift:1046"
+  },
+  {
+   "path": "collision.source.imageNetSteps",
+   "swiftDefault": "3.0",
+   "site": "Engine/worldmap/StaticMap.swift:1046"
+  },
+  {
+   "path": "collision.source.lidarFarM",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/StaticMap.swift:1050"
+  },
+  {
+   "path": "collision.source.lidarNearM",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:1039"
+  },
+  {
+   "path": "collision.source.lidarShortM",
+   "swiftDefault": "0.3",
+   "site": "Pipeline/Stages.swift:1263"
+  },
+  {
+   "path": "collision.source.maxTrackJumpFrac",
+   "swiftDefault": "0.35",
+   "site": "Engine/worldmap/StaticMap.swift:1048"
+  },
+  {
+   "path": "collision.source.maxTrackJumpM",
+   "swiftDefault": "3.0",
+   "site": "Engine/worldmap/StaticMap.swift:1048"
+  },
+  {
+   "path": "collision.source.mode",
+   "swiftDefault": "\"image\"",
+   "site": "Pipeline/Stages.swift:359"
+  },
+  {
+   "path": "collision.source.regionMinCells",
+   "swiftDefault": "2",
+   "site": "Engine/worldmap/StaticMap.swift:1047"
+  },
+  {
+   "path": "collision.source.regionPadM",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldmap/StaticMap.swift:1047"
+  },
+  {
+   "path": "collision.speech.away.confirmMovingS",
+   "swiftDefault": "0.8",
+   "site": "Engine/speech/PolicyMovers.swift:75"
+  },
+  {
+   "path": "collision.speech.away.confirmS",
+   "swiftDefault": "0.0",
+   "site": "Engine/speech/PolicyMovers.swift:75"
+  },
+  {
+   "path": "collision.speech.away.cooldownS",
+   "swiftDefault": "10.0",
+   "site": "Engine/speech/PolicyMovers.swift:76"
+  },
+  {
+   "path": "collision.speech.away.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/speech/Policy.swift:191"
+  },
+  {
+   "path": "collision.speech.away.latWindowS",
+   "swiftDefault": "0.4",
+   "site": "Engine/speech/PolicyMovers.swift:16"
+  },
+  {
+   "path": "collision.speech.away.marginM",
+   "swiftDefault": "0.2",
+   "site": "Engine/speech/PolicyMovers.swift:43"
+  },
+  {
+   "path": "collision.speech.away.maxClosingMps",
+   "swiftDefault": "1.0",
+   "site": "Engine/speech/PolicyMovers.swift:49"
+  },
+  {
+   "path": "collision.speech.away.minGapS",
+   "swiftDefault": "3.0",
+   "site": "Engine/speech/PolicyMovers.swift:80"
+  },
+  {
+   "path": "collision.speech.away.minGrowM",
+   "swiftDefault": "0.3",
+   "site": "Engine/speech/PolicyMovers.swift:46"
+  },
+  {
+   "path": "collision.speech.away.minLatMps",
+   "swiftDefault": "0.2",
+   "site": "Engine/speech/PolicyMovers.swift:44"
+  },
+  {
+   "path": "collision.speech.away.neverWarned",
+   "swiftDefault": "true",
+   "site": "Engine/speech/PolicyMovers.swift:80"
+  },
+  {
+   "path": "collision.speech.away.passedMps",
+   "swiftDefault": "1.0",
+   "site": "Engine/speech/PolicyMovers.swift:79"
+  },
+  {
+   "path": "collision.speech.away.recentS",
+   "swiftDefault": "2.0",
+   "site": "Engine/speech/PolicyMovers.swift:36"
+  },
+  {
+   "path": "collision.speech.away.startMinMps",
+   "swiftDefault": "0.5",
+   "site": "Engine/speech/PolicyMovers.swift:74"
+  },
+  {
+   "path": "collision.speech.away.staticS",
+   "swiftDefault": "1.0",
+   "site": "Engine/speech/PolicyMovers.swift:53"
+  },
+  {
+   "path": "collision.speech.away.templates",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/speech/PolicyMovers.swift:88"
+  },
+  {
+   "path": "collision.speech.away.warnedGate",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:372"
+  },
+  {
+   "path": "collision.speech.blockedDup.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:376"
+  },
+  {
+   "path": "collision.speech.blockedTake.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:377"
+  },
+  {
+   "path": "collision.speech.colocatedM",
+   "swiftDefault": "0.0",
+   "site": "Engine/speech/Policy.swift:181"
+  },
+  {
+   "path": "collision.speech.contextMaxDelaySeconds",
+   "swiftDefault": "0",
+   "site": "Engine/speech/Policy.swift:811"
+  },
+  {
+   "path": "collision.speech.contextMaxItems",
+   "swiftDefault": "1",
+   "site": "Engine/speech/Policy.swift:149"
+  },
+  {
+   "path": "collision.speech.featureLabelGapSeconds",
+   "swiftDefault": "6.0",
+   "site": "Engine/speech/Policy.swift:152"
+  },
+  {
+   "path": "collision.speech.featureLabelOverrides.<class>.gapSeconds",
+   "swiftDefault": "featureGapS",
+   "site": "Engine/speech/Policy.swift:452"
+  },
+  {
+   "path": "collision.speech.featureLabelOverrides.<class>.newCrossingSteps",
+   "swiftDefault": "featureNewSteps",
+   "site": "Engine/speech/Policy.swift:453"
+  },
+  {
+   "path": "collision.speech.featureNewCrossingSteps",
+   "swiftDefault": "5.0",
+   "site": "Engine/speech/Policy.swift:153"
+  },
+  {
+   "path": "collision.speech.globalMinGapSeconds",
+   "swiftDefault": "0",
+   "site": "Engine/speech/Policy.swift:470"
+  },
+  {
+   "path": "collision.speech.knownWall.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/speech/Policy.swift:183"
+  },
+  {
+   "path": "collision.speech.knownWall.quarters",
+   "swiftDefault": "1",
+   "site": "Engine/speech/Policy.swift:188"
+  },
+  {
+   "path": "collision.speech.knownWall.relativeS",
+   "swiftDefault": "12.0",
+   "site": "Engine/speech/Policy.swift:185"
+  },
+  {
+   "path": "collision.speech.knownWall.steps",
+   "swiftDefault": "1.5",
+   "site": "Engine/speech/Policy.swift:187"
+  },
+  {
+   "path": "collision.speech.knownWall.windowS",
+   "swiftDefault": "30.0",
+   "site": "Engine/speech/Policy.swift:184"
+  },
+  {
+   "path": "collision.speech.knownWall.worldM",
+   "swiftDefault": "2.0",
+   "site": "Engine/speech/Policy.swift:186"
+  },
+  {
+   "path": "collision.speech.maxEntries",
+   "swiftDefault": "3",
+   "site": "Engine/speech/Policy.swift:150"
+  },
+  {
+   "path": "collision.speech.minVoiceSteps",
+   "swiftDefault": "0",
+   "site": "Engine/speech/Policy.swift:171"
+  },
+  {
+   "path": "collision.speech.noCut.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:377"
+  },
+  {
+   "path": "collision.speech.noCut.marginS",
+   "swiftDefault": "0.3",
+   "site": "Engine/speech/Policy.swift:194"
+  },
+  {
+   "path": "collision.speech.noCut.maxHoldS",
+   "swiftDefault": "1.5",
+   "site": "Engine/speech/Policy.swift:195"
+  },
+  {
+   "path": "collision.speech.noCut.mergeS",
+   "swiftDefault": "0.0",
+   "site": "Engine/speech/Policy.swift:196"
+  },
+  {
+   "path": "collision.speech.noCut.stretchSteps",
+   "swiftDefault": "4.0",
+   "site": "Engine/speech/Policy.swift:197"
+  },
+  {
+   "path": "collision.speech.noCut.unspoken",
+   "swiftDefault": "false",
+   "site": "Engine/speech/Policy.swift (SpeechPolicy.unspokenOn, A1.4)"
+  },
+  {
+   "path": "collision.speech.peopleMotionWaitSeconds",
+   "swiftDefault": "1.5",
+   "site": "Engine/speech/Policy.swift:156"
+  },
+  {
+   "path": "collision.speech.peopleMotionWaitSteps",
+   "swiftDefault": "6",
+   "site": "Engine/speech/Policy.swift:157"
+  },
+  {
+   "path": "collision.speech.predictive.clockHoldQuarters",
+   "swiftDefault": "0",
+   "site": "Engine/speech/Policy.swift:168"
+  },
+  {
+   "path": "collision.speech.predictive.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/speech/Policy.swift:162"
+  },
+  {
+   "path": "collision.speech.predictive.maxAdvanceM",
+   "swiftDefault": "0.0",
+   "site": "Engine/speech/Policy.swift:167"
+  },
+  {
+   "path": "collision.speech.predictive.maxMoverMps",
+   "swiftDefault": "12.0",
+   "site": "Pipeline/Stages.swift:1444"
+  },
+  {
+   "path": "collision.speech.predictive.measuredFloor",
+   "swiftDefault": "0.0",
+   "site": "Engine/speech/Policy.swift:169"
+  },
+  {
+   "path": "collision.speech.predictive.measuredWindowS",
+   "swiftDefault": "1.5",
+   "site": "Pipeline/Stages.swift:382"
+  },
+  {
+   "path": "collision.speech.predictive.minSteps",
+   "swiftDefault": "1",
+   "site": "Engine/speech/Policy.swift:165"
+  },
+  {
+   "path": "collision.speech.predictive.passedM",
+   "swiftDefault": "0.3",
+   "site": "Engine/speech/Policy.swift:166"
+  },
+  {
+   "path": "collision.speech.predictive.startLatencyS",
+   "swiftDefault": "0.2",
+   "site": "Engine/speech/Policy.swift:163"
+  },
+  {
+   "path": "collision.speech.predictive.wordsPerSecond",
+   "swiftDefault": "2.8",
+   "site": "Engine/speech/Policy.swift:164"
+  },
+  {
+   "path": "collision.speech.priorityMinGapSeconds",
+   "swiftDefault": "gap",
+   "site": "Engine/speech/Policy.swift:472"
+  },
+  {
+   "path": "collision.speech.reannounce.clockQuarters",
+   "swiftDefault": "4",
+   "site": "Engine/speech/Policy.swift:178"
+  },
+  {
+   "path": "collision.speech.reannounce.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/speech/Policy.swift:173"
+  },
+  {
+   "path": "collision.speech.reannounce.growSteps",
+   "swiftDefault": "3.0",
+   "site": "Engine/speech/Policy.swift:179"
+  },
+  {
+   "path": "collision.speech.reannounce.minGapS",
+   "swiftDefault": "1.0",
+   "site": "Engine/speech/Policy.swift:180"
+  },
+  {
+   "path": "collision.speech.sameWall.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:377"
+  },
+  {
+   "path": "collision.speech.sameWall.holdS",
+   "swiftDefault": "30.0",
+   "site": "Engine/speech/Policy.swift:201"
+  },
+  {
+   "path": "collision.speech.sameWall.quarters",
+   "swiftDefault": "2",
+   "site": "Engine/speech/Policy.swift:203"
+  },
+  {
+   "path": "collision.speech.sameWall.relativeS",
+   "swiftDefault": "30.0",
+   "site": "Engine/speech/Policy.swift:204"
+  },
+  {
+   "path": "collision.speech.sameWall.steps",
+   "swiftDefault": "2.5",
+   "site": "Engine/speech/Policy.swift:202"
+  },
+  {
+   "path": "collision.speech.sameWall.worldM",
+   "swiftDefault": "2.5",
+   "site": "Engine/speech/Policy.swift:200"
+  },
+  {
+   "path": "collision.speech.sideBeep.classes",
+   "swiftDefault": "[]",
+   "site": "Engine/speech/Policy.swift:362"
+  },
+  {
+   "path": "collision.speech.sideBeep.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:377"
+  },
+  {
+   "path": "collision.speech.sideBeep.holdS",
+   "swiftDefault": "1.0",
+   "site": "Pipeline/Stages.swift:1663"
+  },
+  {
+   "path": "collision.speech.sideBeep.lateralM",
+   "swiftDefault": "2.5",
+   "site": "Engine/speech/Policy.swift:363"
+  },
+  {
+   "path": "collision.speech.sideBeep.steps",
+   "swiftDefault": "2.0",
+   "site": "Engine/speech/Policy.swift:364"
+  },
+  {
+   "path": "collision.speech.silent.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:377"
+  },
+  {
+   "path": "collision.speech.silent.moverLateralMarginM",
+   "swiftDefault": "0.7",
+   "site": "Engine/speech/Policy.swift:379"
+  },
+  {
+   "path": "collision.speech.silent.movers",
+   "swiftDefault": "true",
+   "site": "Engine/speech/Policy.swift:378"
+  },
+  {
+   "path": "collision.speech.silent.notClosingMps",
+   "swiftDefault": "0.2",
+   "site": "Engine/speech/Policy.swift:381"
+  },
+  {
+   "path": "collision.speech.silent.staticClasses",
+   "swiftDefault": "[]",
+   "site": "Engine/speech/Policy.swift:384"
+  },
+  {
+   "path": "collision.speech.silent.staticLateralM",
+   "swiftDefault": "0.0",
+   "site": "Engine/speech/Policy.swift:383"
+  },
+  {
+   "path": "collision.speech.summaryHoldSeconds",
+   "swiftDefault": "0.0",
+   "site": "Engine/speech/Policy.swift:818"
+  },
+  {
+   "path": "collision.speech.templates.approachSide",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/speech/PolicyText.swift:62"
+  },
+  {
+   "path": "collision.speech.templates.contextGroup",
+   "swiftDefault": "\"{items}\"",
+   "site": "Engine/speech/Policy.swift:834"
+  },
+  {
+   "path": "collision.speech.templates.cut",
+   "swiftDefault": "\"{label} cutting in front\"",
+   "site": "Engine/speech/PolicyMovers.swift:177"
+  },
+  {
+   "path": "collision.speech.thinDefer",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:370"
+  },
+  {
+   "path": "collision.speech.thinRearmSeconds",
+   "swiftDefault": "8.0",
+   "site": "Engine/speech/Policy.swift:151"
+  },
+  {
+   "path": "collision.speech.thinStableS",
+   "swiftDefault": "0.0",
+   "site": "Pipeline/Stages.swift:335"
+  },
+  {
+   "path": "collision.speech.zoneOnly.classes",
+   "swiftDefault": "[]",
+   "site": "Engine/speech/Policy.swift:174"
+  },
+  {
+   "path": "collision.speech.zoneOnly.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/speech/Policy.swift:173"
+  },
+  {
+   "path": "collision.speech.zoneOnly.halfWidthM",
+   "swiftDefault": "0.0",
+   "site": "Engine/speech/Policy.swift:175"
+  },
+  {
+   "path": "collision.spokenLabels",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:175"
+  },
+  {
+   "path": "collision.surfaces.announceFirstSurface",
+   "swiftDefault": "false",
+   "site": "Engine/surface/Surface.swift:266"
+  },
+  {
+   "path": "collision.surfaces.announceGroups",
+   "swiftDefault": "[]",
+   "site": "Engine/speech/PolicyText.swift:196"
+  },
+  {
+   "path": "collision.surfaces.debounceSeconds",
+   "swiftDefault": "0",
+   "site": "Pipeline/Stages.swift:1541"
+  },
+  {
+   "path": "collision.surfaces.evidenceLeadSeconds",
+   "swiftDefault": "1e9",
+   "site": "Engine/surface/Surface.swift:268"
+  },
+  {
+   "path": "collision.surfaces.evidenceLookbackSeconds",
+   "swiftDefault": "windowS",
+   "site": "Engine/surface/Surface.swift:267"
+  },
+  {
+   "path": "collision.surfaces.groups",
+   "swiftDefault": "[]",
+   "site": "Engine/core/Classes.swift:38"
+  },
+  {
+   "path": "collision.surfaces.groups.*.classes",
+   "swiftDefault": "[]",
+   "site": "Engine/core/Classes.swift:38"
+  },
+  {
+   "path": "collision.surfaces.inside",
+   "swiftDefault": "[]",
+   "site": "Engine/core/Classes.swift:39"
+  },
+  {
+   "path": "collision.surfaces.majority",
+   "swiftDefault": "0.7",
+   "site": "Engine/surface/Surface.swift:263"
+  },
+  {
+   "path": "collision.surfaces.mapSurface.aheadM",
+   "swiftDefault": "[0.5, 3.0]",
+   "site": "Engine/surface/Surface.swift:138"
+  },
+  {
+   "path": "collision.surfaces.mapSurface.minCells",
+   "swiftDefault": "40",
+   "site": "Engine/surface/Surface.swift:143"
+  },
+  {
+   "path": "collision.surfaces.mapSurface.minShare",
+   "swiftDefault": "0.6",
+   "site": "Engine/surface/Surface.swift:152"
+  },
+  {
+   "path": "collision.surfaces.minPersistSeconds",
+   "swiftDefault": "8.0",
+   "site": "Engine/surface/Surface.swift:264"
+  },
+  {
+   "path": "collision.surfaces.passUnderGoneSeconds",
+   "swiftDefault": "1.5",
+   "site": "Pipeline/Stages.swift:345"
+  },
+  {
+   "path": "collision.surfaces.passUnderMinWidth",
+   "swiftDefault": "0.15",
+   "site": "Pipeline/Stages.swift:346"
+  },
+  {
+   "path": "collision.surfaces.passUnderRows",
+   "swiftDefault": "6 | (absent: skipped)",
+   "site": "Pipeline/Stages.swift:344"
+  },
+  {
+   "path": "collision.surfaces.requireCrossingEvidence",
+   "swiftDefault": "true",
+   "site": "Engine/surface/Surface.swift:265"
+  },
+  {
+   "path": "collision.surfaces.seedBox",
+   "swiftDefault": "[0.4, 0.9, 0.6, 1.0]",
+   "site": "Pipeline/Stages.swift:648"
+  },
+  {
+   "path": "collision.surfaces.windowSeconds",
+   "swiftDefault": "10.0",
+   "site": "Engine/surface/Surface.swift:262"
+  },
+  {
+   "path": "collision.tones.bySteps",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/sounds/Tones.swift:65"
+  },
+  {
+   "path": "collision.tones.centerQuarters",
+   "swiftDefault": "1",
+   "site": "Engine/sounds/Tones.swift:67"
+  },
+  {
+   "path": "collision.tones.continuousChunkSeconds",
+   "swiftDefault": "0.25",
+   "site": "Engine/sounds/Tones.swift:75"
+  },
+  {
+   "path": "collision.tones.continuousSteps",
+   "swiftDefault": "1.5",
+   "site": "Engine/sounds/Tones.swift:76"
+  },
+  {
+   "path": "collision.tones.crosswalk.<in|out>.attackSeconds",
+   "swiftDefault": "0.03",
+   "site": "Engine/sounds/Tones.swift:238"
+  },
+  {
+   "path": "collision.tones.crosswalk.<in|out>.count",
+   "swiftDefault": "1",
+   "site": "Engine/sounds/Tones.swift:221"
+  },
+  {
+   "path": "collision.tones.crosswalk.<in|out>.gain",
+   "swiftDefault": "0.5",
+   "site": "Engine/sounds/Tones.swift:236"
+  },
+  {
+   "path": "collision.tones.crosswalk.maxOffsetSeconds",
+   "swiftDefault": "0.3",
+   "site": "Engine/sounds/Tones.swift:216"
+  },
+  {
+   "path": "collision.tones.episodeGapSeconds",
+   "swiftDefault": "1.5",
+   "site": "Runtime/LiveWorkflow.swift:458"
+  },
+  {
+   "path": "collision.tones.holdSeconds",
+   "swiftDefault": "0.5",
+   "site": "Engine/sounds/Tones.swift:63"
+  },
+  {
+   "path": "collision.tones.kindHoldS",
+   "swiftDefault": "0.3",
+   "site": "Engine/sounds/Tones.swift:83"
+  },
+  {
+   "path": "collision.tones.maxSteps",
+   "swiftDefault": "(s.roles[\"dangerSteps\"].double ?? 0) | 5",
+   "site": "Pipeline/Stages.swift:1637"
+  },
+  {
+   "path": "collision.tones.proximity.chirp.attackSeconds",
+   "swiftDefault": "0.03",
+   "site": "Engine/sounds/Tones.swift:143"
+  },
+  {
+   "path": "collision.tones.proximity.chirp.count",
+   "swiftDefault": "2",
+   "site": "Engine/sounds/Tones.swift:70"
+  },
+  {
+   "path": "collision.tones.proximity.chirp.gapSeconds",
+   "swiftDefault": "0.1",
+   "site": "Engine/sounds/Tones.swift:71"
+  },
+  {
+   "path": "collision.tones.proximity.gain",
+   "swiftDefault": "0.25",
+   "site": "Engine/sounds/Tones.swift:141"
+  },
+  {
+   "path": "collision.tones.soundRanges",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/sounds/Tones.swift:27"
+  },
+  {
+   "path": "collision.tones.sounds",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/sounds/Tones.swift:28"
+  },
+  {
+   "path": "collision.tones.speechRate",
+   "swiftDefault": "1.0",
+   "site": "Engine/sounds/Tones.swift:38"
+  },
+  {
+   "path": "collision.tones.streakS",
+   "swiftDefault": "0.15",
+   "site": "Pipeline/Stages.swift:1659"
+  },
+  {
+   "path": "collision.tracking.contactEma",
+   "swiftDefault": "0.5",
+   "site": "Pipeline/Stages.swift:805"
+  },
+  {
+   "path": "collision.tracking.groundGateDistanceFrac",
+   "swiftDefault": "0",
+   "site": "Engine/tracking/Tracking.swift:30"
+  },
+  {
+   "path": "collision.tracking.groundGateLateralM",
+   "swiftDefault": "0",
+   "site": "Engine/tracking/Tracking.swift:29"
+  },
+  {
+   "path": "collision.tracking.historySeconds",
+   "swiftDefault": "2.0 | 0",
+   "site": "Pipeline/Stages.swift:760"
+  },
+  {
+   "path": "collision.tracking.iouMatch",
+   "swiftDefault": "0",
+   "site": "Engine/tracking/Tracking.swift:31"
+  },
+  {
+   "path": "collision.tracking.maxMissedSeconds",
+   "swiftDefault": "1.0 | 0",
+   "site": "Pipeline/Stages.swift:743"
+  },
+  {
+   "path": "collision.tracking.motionMinRowsBelowHorizon",
+   "swiftDefault": "0 | (absent: skipped)",
+   "site": "Pipeline/Stages.swift:225"
+  },
+  {
+   "path": "collision.tracking.motionMinSeconds",
+   "swiftDefault": "0.75 | 0",
+   "site": "Pipeline/Stages.swift:834"
+  },
+  {
+   "path": "collision.tracking.panMatchMinShift",
+   "swiftDefault": ".infinity | 0.0",
+   "site": "Pipeline/Stages.swift:750"
+  },
+  {
+   "path": "collision.tracking.peopleMotionMinSeconds",
+   "swiftDefault": "motionMin",
+   "site": "Pipeline/Stages.swift:878"
+  },
+  {
+   "path": "collision.tracking.relink.aliveClasses",
+   "swiftDefault": "[\"rider\", \"vehicle\"]",
+   "site": "Engine/tracking/Tracking.swift:56"
+  },
+  {
+   "path": "collision.tracking.relink.aliveM",
+   "swiftDefault": "[] { aliveM[k] = v.double }",
+   "site": "Engine/tracking/Tracking.swift:58"
+  },
+  {
+   "path": "collision.tracking.relink.enabled",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Stages.swift:754"
+  },
+  {
+   "path": "collision.tracking.relink.farM",
+   "swiftDefault": "15.0",
+   "site": "Engine/tracking/Tracking.swift:55"
+  },
+  {
+   "path": "collision.tracking.relink.relinkBearingDeg",
+   "swiftDefault": "10.0",
+   "site": "Engine/tracking/Tracking.swift:54"
+  },
+  {
+   "path": "collision.tracking.relink.relinkM",
+   "swiftDefault": "1.5",
+   "site": "Engine/tracking/Tracking.swift:53"
+  },
+  {
+   "path": "collision.tracking.relink.relinkS",
+   "swiftDefault": "1.0",
+   "site": "Engine/tracking/Tracking.swift:52"
+  },
+  {
+   "path": "collision.tree.canopyClass",
+   "swiftDefault": "\"nature vegetation\"",
+   "site": "Pipeline/Stages.swift:1269"
+  },
+  {
+   "path": "collision.tree.enabled",
+   "swiftDefault": "false",
+   "site": "Engine/detection/Items.swift:287"
+  },
+  {
+   "path": "collision.tree.gapRows",
+   "swiftDefault": "2 | (absent: skipped)",
+   "site": "Engine/detection/Items.swift:165"
+  },
+  {
+   "path": "collision.tree.label",
+   "swiftDefault": "\"tree\"",
+   "site": "Pipeline/Stages.swift:1268"
+  },
+  {
+   "path": "collision.tree.minOverlap",
+   "swiftDefault": "0.5",
+   "site": "Engine/detection/Items.swift:168"
+  },
+  {
+   "path": "collision.tree.poleClass",
+   "swiftDefault": "\"pole\"",
+   "site": "Engine/detection/Items.swift:189"
+  },
+  {
+   "path": "collision.version",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Pipeline/Finish.swift:112"
+  },
+  {
+   "path": "collision.worldTracks.accelMoverMps2",
+   "swiftDefault": "1.5",
+   "site": "Engine/worldtracks/WorldTracks.swift:151"
+  },
+  {
+   "path": "collision.worldTracks.accelStaticMps2",
+   "swiftDefault": "0.05",
+   "site": "Engine/worldtracks/WorldTracks.swift:151"
+  },
+  {
+   "path": "collision.worldTracks.bearingSigmaDeg",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:152"
+  },
+  {
+   "path": "collision.worldTracks.behindDropM",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:156"
+  },
+  {
+   "path": "collision.worldTracks.classMismatchCost",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:163"
+  },
+  {
+   "path": "collision.worldTracks.coastMaxS",
+   "swiftDefault": "4.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:155"
+  },
+  {
+   "path": "collision.worldTracks.dampingDirectionalMinM",
+   "swiftDefault": "0.15",
+   "site": "Engine/worldtracks/WorldTracks.swift:160"
+  },
+  {
+   "path": "collision.worldTracks.dampingDirectionalRatio",
+   "swiftDefault": "0.6",
+   "site": "Engine/worldtracks/WorldTracks.swift:160"
+  },
+  {
+   "path": "collision.worldTracks.dampingDirectionalS",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:159"
+  },
+  {
+   "path": "collision.worldTracks.enabled",
+   "swiftDefault": "true",
+   "site": "Engine/worldtracks/WorldTracks.swift:141"
+  },
+  {
+   "path": "collision.worldTracks.extendedClasses",
+   "swiftDefault": "[",
+   "site": "Engine/worldtracks/WorldTracks.swift:147"
+  },
+  {
+   "path": "collision.worldTracks.fovMarginDeg",
+   "swiftDefault": "3.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:155"
+  },
+  {
+   "path": "collision.worldTracks.gateChi2",
+   "swiftDefault": "9.21",
+   "site": "Engine/worldtracks/WorldTracks.swift:155"
+  },
+  {
+   "path": "collision.worldTracks.headingSigmaDegPerS",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldtracks/WorldTracks.swift:158"
+  },
+  {
+   "path": "collision.worldTracks.horizonS",
+   "swiftDefault": "8.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:157"
+  },
+  {
+   "path": "collision.worldTracks.initSpeedSigmaMoverMps",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:154"
+  },
+  {
+   "path": "collision.worldTracks.initSpeedSigmaStaticMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldtracks/WorldTracks.swift:154"
+  },
+  {
+   "path": "collision.worldTracks.itemRadiusM",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldtracks/WorldTracks.swift:142"
+  },
+  {
+   "path": "collision.worldTracks.maxRangeM",
+   "swiftDefault": "30.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:157"
+  },
+  {
+   "path": "collision.worldTracks.maxSigmaM",
+   "swiftDefault": "3.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:156"
+  },
+  {
+   "path": "collision.worldTracks.maxTracksOut",
+   "swiftDefault": "40",
+   "site": "Engine/worldtracks/WorldTracks.swift:157"
+  },
+  {
+   "path": "collision.worldTracks.missDropS",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:162"
+  },
+  {
+   "path": "collision.worldTracks.model",
+   "swiftDefault": "\"rule\"",
+   "site": "Engine/worldtracks/WorldTracks.swift:166"
+  },
+  {
+   "path": "collision.worldTracks.moverPromoteMps",
+   "swiftDefault": "0.8",
+   "site": "Engine/worldtracks/WorldTracks.swift:161"
+  },
+  {
+   "path": "collision.worldTracks.moverPromoteS",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:161"
+  },
+  {
+   "path": "collision.worldTracks.nonDepthRangeFactor",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:153"
+  },
+  {
+   "path": "collision.worldTracks.poseSigmaMaxS",
+   "swiftDefault": "4.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:158"
+  },
+  {
+   "path": "collision.worldTracks.rangeSigmaFrac",
+   "swiftDefault": "0.12",
+   "site": "Engine/worldtracks/WorldTracks.swift:152"
+  },
+  {
+   "path": "collision.worldTracks.rangeSigmaMinM",
+   "swiftDefault": "0.1",
+   "site": "Engine/worldtracks/WorldTracks.swift:153"
+  },
+  {
+   "path": "collision.worldTracks.reidOneToOne",
+   "swiftDefault": "true; classMismatchCost = d(\"classMismatchCost\", 2.0)",
+   "site": "Engine/worldtracks/WorldTracks.swift:163"
+  },
+  {
+   "path": "collision.worldTracks.reviveS",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldtracks/WorldTracks.swift:162"
+  },
+  {
+   "path": "collision.worldTracks.skipClasses",
+   "swiftDefault": "[\"building\", \"structure bridge\", \"structure tunnel\", \"bridge\", \"tunnel\"]",
+   "site": "Engine/worldtracks/WorldTracks.swift:146"
+  },
+  {
+   "path": "collision.worldTracks.staticVelocityDamping",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldtracks/WorldTracks.swift:159"
+  },
+  {
+   "path": "collision.worldTracks.trustMaxSigmaM",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldtracks/WorldTracks.swift:164"
+  },
+  {
+   "path": "collision.worldTracks.trustMaxSpeedSigmaMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldtracks/WorldTracks.swift:165"
+  },
+  {
+   "path": "collision.worldTracks.trustMinS",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldtracks/WorldTracks.swift:164"
+  },
+  {
+   "path": "depthProfile",
+   "swiftDefault": "(required, throws)",
+   "site": "Config/DeviceConfig.swift:61"
+  },
+  {
+   "path": "inference.depth.canonicalFocal",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:122"
+  },
+  {
+   "path": "inference.depth.cond.defaultCameraLocation",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:161"
+  },
+  {
+   "path": "inference.depth.cond.defaultUserHeightM",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:160"
+  },
+  {
+   "path": "inference.depth.cond.dim",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:145"
+  },
+  {
+   "path": "inference.depth.cond.gravityTauS",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:164"
+  },
+  {
+   "path": "inference.depth.cond.heightOffsetM",
+   "swiftDefault": "{} if absent",
+   "site": "Config/DeviceConfig.swift:159"
+  },
+  {
+   "path": "inference.depth.cond.heightRatioMobile",
+   "swiftDefault": "{} if absent",
+   "site": "Config/DeviceConfig.swift:158"
+  },
+  {
+   "path": "inference.depth.cond.heightRefM",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:146"
+  },
+  {
+   "path": "inference.depth.cond.heightScaleM",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:147"
+  },
+  {
+   "path": "inference.depth.cond.mobileTimeOffsetS",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:163"
+  },
+  {
+   "path": "inference.depth.cond.pitchScaleRad",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:149"
+  },
+  {
+   "path": "inference.depth.cond.pitchSource",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:162"
+  },
+  {
+   "path": "inference.depth.grid",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:96"
+  },
+  {
+   "path": "inference.depth.inputLandscape",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:94"
+  },
+  {
+   "path": "inference.depth.inputPortrait",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:95"
+  },
+  {
+   "path": "inference.depth.model",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:93"
+  },
+  {
+   "path": "inference.depth.outputStride",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:120"
+  },
+  {
+   "path": "inference.depth.storage.clipM",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:123"
+  },
+  {
+   "path": "inference.motion.residualFlow.farneback.flags",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:202"
+  },
+  {
+   "path": "inference.motion.residualFlow.farneback.iterations",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:199"
+  },
+  {
+   "path": "inference.motion.residualFlow.farneback.levels",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:197"
+  },
+  {
+   "path": "inference.motion.residualFlow.farneback.polyN",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:200"
+  },
+  {
+   "path": "inference.motion.residualFlow.farneback.polySigma",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:201"
+  },
+  {
+   "path": "inference.motion.residualFlow.farneback.pyrScale",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:196"
+  },
+  {
+   "path": "inference.motion.residualFlow.farneback.winsize",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:198"
+  },
+  {
+   "path": "inference.motion.residualFlow.gradMin",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:179"
+  },
+  {
+   "path": "inference.motion.residualFlow.lagFrames",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:178"
+  },
+  {
+   "path": "inference.motion.residualFlow.minTextured",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:180"
+  },
+  {
+   "path": "inference.motion.size",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:176"
+  },
+  {
+   "path": "inference.seg.classes",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:97"
+  },
+  {
+   "path": "inference.seg.grid",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:96"
+  },
+  {
+   "path": "inference.seg.inputLandscape",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:94"
+  },
+  {
+   "path": "inference.seg.inputPortrait",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:95"
+  },
+  {
+   "path": "inference.seg.model",
+   "swiftDefault": "string",
+   "site": "Config/DeviceConfig.swift:93"
+  },
+  {
+   "path": "inference.seg.noData",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:98"
+  },
+  {
+   "path": "inference.seg.resample",
+   "swiftDefault": "(required, throws missingKey)",
+   "site": "Config/DeviceConfig.swift:99"
+  },
+  {
+   "path": "labVersion",
+   "swiftDefault": "(required, throws)",
+   "site": "Config/DeviceConfig.swift:60"
+  },
+  {
+   "path": "sha256",
+   "swiftDefault": "(required, throws)",
+   "site": "Config/DeviceConfig.swift:49"
+  },
+  {
+   "path": "sounds.kinds",
+   "swiftDefault": "[]",
+   "site": "Runtime/LiveWorkflow.swift:115"
+  },
+  {
+   "path": "sounds.kinds.*.durationMs",
+   "swiftDefault": "0",
+   "site": "Engine/sounds/Tones.swift:117"
+  },
+  {
+   "path": "sounds.kinds.*.intervalS",
+   "swiftDefault": "0 | 0.0",
+   "site": "Engine/sounds/Tones.swift:120"
+  },
+  {
+   "path": "sounds.kinds.*.pitchHz",
+   "swiftDefault": "0",
+   "site": "Engine/sounds/Tones.swift:117"
+  },
+  {
+   "path": "sounds.speechRate",
+   "swiftDefault": "1.0  // the resolved table of the device config",
+   "site": "Runtime/LiveWorkflow.swift:116"
+  },
+  {
+   "path": "spec",
+   "swiftDefault": "(required, throws)",
+   "site": "Config/DeviceConfig.swift:59"
+  },
+  {
+   "path": "worldmap.alignDeg",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldmap/WorldMap.swift:157"
+  },
+  {
+   "path": "worldmap.alignMinCells",
+   "swiftDefault": "500",
+   "site": "Engine/worldmap/WorldMap.swift:134"
+  },
+  {
+   "path": "worldmap.alignMinGain",
+   "swiftDefault": "0.03",
+   "site": "Engine/worldmap/WorldMap.swift:166"
+  },
+  {
+   "path": "worldmap.alignMinVotes",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldmap/WorldMap.swift:133"
+  },
+  {
+   "path": "worldmap.alignMoveDeg",
+   "swiftDefault": "step",
+   "site": "Engine/worldmap/WorldMap.swift:175"
+  },
+  {
+   "path": "worldmap.alignShiftM",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/WorldMap.swift:159"
+  },
+  {
+   "path": "worldmap.alignShiftStepM",
+   "swiftDefault": "0.1",
+   "site": "Engine/worldmap/WorldMap.swift:159"
+  },
+  {
+   "path": "worldmap.alignStepDeg",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldmap/WorldMap.swift:157"
+  },
+  {
+   "path": "worldmap.alignStride",
+   "swiftDefault": "3",
+   "site": "Engine/worldmap/WorldMap.swift:122"
+  },
+  {
+   "path": "worldmap.alignWindow",
+   "swiftDefault": "6",
+   "site": "Engine/worldmap/WorldMap.swift:172"
+  },
+  {
+   "path": "worldmap.cellM",
+   "swiftDefault": "0.1",
+   "site": "Engine/worldmap/Observer.swift:87"
+  },
+  {
+   "path": "worldmap.classes",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/depthscale/Depthscale.swift:25"
+  },
+  {
+   "path": "worldmap.confFullWeight",
+   "swiftDefault": "3",
+   "site": "Engine/worldmap/Fusion.swift:384"
+  },
+  {
+   "path": "worldmap.conflictFactor",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldmap/Fusion.swift:380"
+  },
+  {
+   "path": "worldmap.decay",
+   "swiftDefault": "\"time\"",
+   "site": "Engine/worldmap/Fusion.swift:377"
+  },
+  {
+   "path": "worldmap.faceClasses",
+   "swiftDefault": "[]",
+   "site": "Engine/worldmap/Observer.swift:125"
+  },
+  {
+   "path": "worldmap.faceDepthRows",
+   "swiftDefault": "6",
+   "site": "Engine/worldmap/Observer.swift:132"
+  },
+  {
+   "path": "worldmap.faceGroundContact",
+   "swiftDefault": "false",
+   "site": "Engine/worldmap/Observer.swift:139"
+  },
+  {
+   "path": "worldmap.faceJoinCols",
+   "swiftDefault": "2",
+   "site": "Engine/worldmap/Observer.swift:136"
+  },
+  {
+   "path": "worldmap.faceJoinFrac",
+   "swiftDefault": "0.2",
+   "site": "Engine/worldmap/Observer.swift:135"
+  },
+  {
+   "path": "worldmap.faceOutlierFrac",
+   "swiftDefault": "0.25",
+   "site": "Engine/worldmap/Observer.swift:134"
+  },
+  {
+   "path": "worldmap.faceRatioClamp",
+   "swiftDefault": "[0.6, 1.5]",
+   "site": "Engine/worldmap/Observer.swift:142"
+  },
+  {
+   "path": "worldmap.faceRatioMinBases",
+   "swiftDefault": "10",
+   "site": "Engine/worldmap/Observer.swift:141"
+  },
+  {
+   "path": "worldmap.faceScaleOccluded",
+   "swiftDefault": "false",
+   "site": "Engine/worldmap/Observer.swift:140"
+  },
+  {
+   "path": "worldmap.faceSmoothCols",
+   "swiftDefault": "3",
+   "site": "Engine/worldmap/Observer.swift:133"
+  },
+  {
+   "path": "worldmap.faceThicknessM",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/Observer.swift:138"
+  },
+  {
+   "path": "worldmap.gapCloseM",
+   "swiftDefault": "0",
+   "site": "Engine/worldmap/Observer.swift:152"
+  },
+  {
+   "path": "worldmap.groundScale",
+   "swiftDefault": "\"auto\"",
+   "site": "Engine/worldmap/Observer.swift:176"
+  },
+  {
+   "path": "worldmap.halfLifeSeconds",
+   "swiftDefault": "1",
+   "site": "Engine/worldmap/Fusion.swift:378"
+  },
+  {
+   "path": "worldmap.hiddenBandM",
+   "swiftDefault": "0.0",
+   "site": "Engine/worldmap/Observer.swift:145"
+  },
+  {
+   "path": "worldmap.hiddenBinDeg",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldmap/Observer.swift:146"
+  },
+  {
+   "path": "worldmap.hiddenThicknessM",
+   "swiftDefault": "cfg[\"faceThicknessM\"].double ?? 0.3",
+   "site": "Engine/worldmap/Observer.swift:137"
+  },
+  {
+   "path": "worldmap.maxRangeM",
+   "swiftDefault": "20",
+   "site": "Engine/worldmap/Observer.swift:110"
+  },
+  {
+   "path": "worldmap.minForwardM",
+   "swiftDefault": "0.4",
+   "site": "Engine/worldmap/Observer.swift:111"
+  },
+  {
+   "path": "worldmap.objectClearBottomM",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldmap/Fusion.swift:575"
+  },
+  {
+   "path": "worldmap.objectClearFactor",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldmap/Fusion.swift:561"
+  },
+  {
+   "path": "worldmap.objectClearMarginM",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/Observer.swift:333"
+  },
+  {
+   "path": "worldmap.objectClearRays",
+   "swiftDefault": "0",
+   "site": "Engine/worldmap/Observer.swift:332"
+  },
+  {
+   "path": "worldmap.objectVoteGain",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldmap/Observer.swift:499"
+  },
+  {
+   "path": "worldmap.objectWinShare",
+   "swiftDefault": "0.0",
+   "site": "Engine/worldmap/Fusion.swift:645"
+  },
+  {
+   "path": "worldmap.occluderClasses",
+   "swiftDefault": "[]",
+   "site": "Engine/worldmap/Observer.swift:126"
+  },
+  {
+   "path": "worldmap.poseAlign",
+   "swiftDefault": "false",
+   "site": "Engine/worldmap/WorldMap.swift:99"
+  },
+  {
+   "path": "worldmap.rangeWeightM",
+   "swiftDefault": "8",
+   "site": "Engine/worldmap/Observer.swift:109"
+  },
+  {
+   "path": "worldmap.snapshot.originCol",
+   "swiftDefault": "100",
+   "site": "Engine/worldmap/Observer.swift:85"
+  },
+  {
+   "path": "worldmap.snapshot.originRow",
+   "swiftDefault": "200",
+   "site": "Engine/worldmap/Observer.swift:86"
+  },
+  {
+   "path": "worldmap.snapshot.size",
+   "swiftDefault": "200",
+   "site": "Engine/worldmap/Observer.swift:84"
+  },
+  {
+   "path": "worldmap.surfaceHiddenFactor",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldmap/Observer.swift:144"
+  },
+  {
+   "path": "worldmap.tilt",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/worldmap/WorldMap.swift:91"
+  },
+  {
+   "path": "worldmap.traffic",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/worldmap/Fusion.swift:400"
+  },
+  {
+   "path": "worldmap.traffic.alignCos",
+   "swiftDefault": "0.7",
+   "site": "Engine/worldmap/Fusion.swift:325"
+  },
+  {
+   "path": "worldmap.traffic.alignFrac",
+   "swiftDefault": "0.6",
+   "site": "Engine/worldmap/Fusion.swift:328"
+  },
+  {
+   "path": "worldmap.traffic.bikeShare",
+   "swiftDefault": "0.6",
+   "site": "Engine/worldmap/Fusion.swift:121"
+  },
+  {
+   "path": "worldmap.traffic.cellMinS",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/Fusion.swift:212"
+  },
+  {
+   "path": "worldmap.traffic.classes",
+   "swiftDefault": "[]",
+   "site": "Engine/worldmap/Fusion.swift:98"
+  },
+  {
+   "path": "worldmap.traffic.classes.road",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/worldmap/Fusion.swift:630"
+  },
+  {
+   "path": "worldmap.traffic.continuity",
+   "swiftDefault": "0.85",
+   "site": "Engine/worldmap/Fusion.swift:298"
+  },
+  {
+   "path": "worldmap.traffic.fillM",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/Fusion.swift:238"
+  },
+  {
+   "path": "worldmap.traffic.firstDtS",
+   "swiftDefault": "0.15",
+   "site": "Engine/worldmap/Fusion.swift:151"
+  },
+  {
+   "path": "worldmap.traffic.groups",
+   "swiftDefault": "[]",
+   "site": "Engine/worldmap/Fusion.swift:404"
+  },
+  {
+   "path": "worldmap.traffic.inferEveryS",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldmap/Fusion.swift:206"
+  },
+  {
+   "path": "worldmap.traffic.inferredConf",
+   "swiftDefault": "0.6",
+   "site": "Engine/worldmap/Fusion.swift:701"
+  },
+  {
+   "path": "worldmap.traffic.joinCells",
+   "swiftDefault": "3",
+   "site": "Engine/worldmap/Fusion.swift:215"
+  },
+  {
+   "path": "worldmap.traffic.keepGroup",
+   "swiftDefault": "(none: nil / presence check)",
+   "site": "Engine/worldmap/Fusion.swift:629"
+  },
+  {
+   "path": "worldmap.traffic.maxDtS",
+   "swiftDefault": "1.0",
+   "site": "Engine/worldmap/Fusion.swift:151"
+  },
+  {
+   "path": "worldmap.traffic.maxGapM",
+   "swiftDefault": "1.5",
+   "site": "Engine/worldmap/Fusion.swift:298"
+  },
+  {
+   "path": "worldmap.traffic.maxPathPoints",
+   "swiftDefault": "600",
+   "site": "Engine/worldmap/Fusion.swift:153"
+  },
+  {
+   "path": "worldmap.traffic.maxShare",
+   "swiftDefault": "0.6",
+   "site": "Engine/worldmap/Fusion.swift:614"
+  },
+  {
+   "path": "worldmap.traffic.maxSigmaM",
+   "swiftDefault": "2.0",
+   "site": "Engine/worldmap/Fusion.swift:138"
+  },
+  {
+   "path": "worldmap.traffic.maxWidthM",
+   "swiftDefault": "8.0",
+   "site": "Engine/worldmap/Fusion.swift:287"
+  },
+  {
+   "path": "worldmap.traffic.minCells",
+   "swiftDefault": "20",
+   "site": "Engine/worldmap/Fusion.swift:224"
+  },
+  {
+   "path": "worldmap.traffic.minElongation",
+   "swiftDefault": "1.5",
+   "site": "Engine/worldmap/Fusion.swift:287"
+  },
+  {
+   "path": "worldmap.traffic.minLengthM",
+   "swiftDefault": "4.0",
+   "site": "Engine/worldmap/Fusion.swift:286"
+  },
+  {
+   "path": "worldmap.traffic.minSeconds",
+   "swiftDefault": "6.0",
+   "site": "Engine/worldmap/Fusion.swift:327"
+  },
+  {
+   "path": "worldmap.traffic.minSpeedMps",
+   "swiftDefault": "0.3",
+   "site": "Engine/worldmap/Fusion.swift:150"
+  },
+  {
+   "path": "worldmap.traffic.minTrackPoints",
+   "swiftDefault": "3",
+   "site": "Engine/worldmap/Fusion.swift:302"
+  },
+  {
+   "path": "worldmap.traffic.minTracks",
+   "swiftDefault": "3",
+   "site": "Engine/worldmap/Fusion.swift:327"
+  },
+  {
+   "path": "worldmap.traffic.minTravelM",
+   "swiftDefault": "1.5",
+   "site": "Engine/worldmap/Fusion.swift:303"
+  },
+  {
+   "path": "worldmap.traffic.minWeight",
+   "swiftDefault": "0.1",
+   "site": "Engine/worldmap/Fusion.swift:142"
+  },
+  {
+   "path": "worldmap.traffic.mode",
+   "swiftDefault": "\"off\"",
+   "site": "Engine/worldmap/Fusion.swift:109"
+  },
+  {
+   "path": "worldmap.traffic.roadShare",
+   "swiftDefault": "0.6",
+   "site": "Engine/worldmap/Fusion.swift:120"
+  },
+  {
+   "path": "worldmap.traffic.sigmaRefM",
+   "swiftDefault": "0.5",
+   "site": "Engine/worldmap/Fusion.swift:140"
+  },
+  {
+   "path": "worldmap.traffic.splitShare",
+   "swiftDefault": "0.25",
+   "site": "Engine/worldmap/Fusion.swift:626"
+  },
+  {
+   "path": "worldmap.traffic.spreadCapM",
+   "swiftDefault": "0.6",
+   "site": "Engine/worldmap/Fusion.swift:101"
+  },
+  {
+   "path": "worldmap.traffic.strongContinuity",
+   "swiftDefault": "0.9",
+   "site": "Engine/worldmap/Fusion.swift:330"
+  },
+  {
+   "path": "worldmap.traffic.strongMaxShare",
+   "swiftDefault": "0.8",
+   "site": "Engine/worldmap/Fusion.swift:614"
+  },
+  {
+   "path": "worldmap.traffic.strongTracks",
+   "swiftDefault": "8",
+   "site": "Engine/worldmap/Fusion.swift:330"
+  },
+  {
+   "path": "worldmap.traffic.unsureClasses",
+   "swiftDefault": "[]",
+   "site": "Engine/worldmap/Fusion.swift:408"
+  },
+  {
+   "path": "worldmap.voteCap",
+   "swiftDefault": "0.0",
+   "site": "Engine/worldmap/Fusion.swift:381"
+  },
+  {
+   "path": "worldmap.weightFloor",
+   "swiftDefault": "0.25",
+   "site": "Engine/worldmap/Fusion.swift:383"
+  },
+  {
+   "path": "worldmap.windowM",
+   "swiftDefault": "64",
+   "site": "Engine/worldmap/Fusion.swift:376"
+  },
+  {
+   "path": "worldmap.wobbleDegPerS",
+   "swiftDefault": "0",
+   "site": "Engine/worldmap/Observer.swift:107"
+  },
+  {
+   "path": "worldmap.wobbleFreeDegPerS",
+   "swiftDefault": "0",
+   "site": "Engine/worldmap/Observer.swift:108"
+  }
+ ],
+ "removed": [
+  {
+   "path": "collision.blocked.confirmFrames",
+   "reason": "deleted in the Lab (v26.6.11, frame-rate independent rules); the Swift read is removed in A1.3"
+  },
+  {
+   "path": "collision.blocked.obstacle.minWidthFrames",
+   "reason": "deleted in the Lab (v26.6.11, frame-rate independent rules); the Swift read is removed in A1.3"
+  },
+  {
+   "path": "collision.calibration.noImu.flowHeadingGain",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.calibration.noImu.flowHeadingTauS",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.calibration.noImu.gpsStep",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.calibration.noImu.horizonEma",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.calibration.noImu.horizonMaxStep",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.calibration.noImu.stationary",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.defaultHfovDeg",
+   "reason": "replaced by collision.defaultCamera (v26.6.2); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.defaultMount",
+   "reason": "replaced by collision.defaultCamera (v26.6.2); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.distance.depthRayModel",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.distance.initialAnchorFrames",
+   "reason": "deleted in the Lab (v26.6.11, frame-rate independent rules); the Swift read is removed in A1.3"
+  },
+  {
+   "path": "collision.distance.initialAnchorMinFrames",
+   "reason": "deleted in the Lab (v26.6.11, frame-rate independent rules); the Swift read is removed in A1.3"
+  },
+  {
+   "path": "collision.distance.itemLens",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.ego.cadenceSource",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.ego.onePose",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.ego.sensors",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.ego.stationary.enterPx",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.ego.stationary.leavePx",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.ego.stationarySource",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.horizon.gravityWeight",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.horizon.levelTauS",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.horizon.source",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.motion.cut.confirmFrames",
+   "reason": "deleted in the Lab (v26.6.11, frame-rate independent rules); the Swift read is removed in A1.3"
+  },
+  {
+   "path": "collision.motion.robust.confirmFrames",
+   "reason": "deleted in the Lab (v26.6.11, frame-rate independent rules); the Swift read is removed in A1.3"
+  },
+  {
+   "path": "collision.mountPresets.<mount>.cameraHeightM",
+   "reason": "replaced by collision.defaultCamera (v26.6.2); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.mountPresets.<mount>.depthLevelPrior",
+   "reason": "replaced by collision.defaultCamera (v26.6.2); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.mountPresets.<mount>.horizon",
+   "reason": "replaced by collision.defaultCamera (v26.6.2); the Swift read is removed in A1.1"
+  },
+  {
+   "path": "collision.roles.confirmFrames",
+   "reason": "deleted in the Lab (v26.6.11, frame-rate independent rules); the Swift read is removed in A1.3"
+  },
+  {
+   "path": "collision.roles.nearHold.goneFrames",
+   "reason": "deleted in the Lab (v26.6.11, frame-rate independent rules); the Swift read is removed in A1.3"
+  },
+  {
+   "path": "collision.source.imageNetFrames",
+   "reason": "deleted in the Lab (v26.6.11, frame-rate independent rules); the Swift read is removed in A1.3"
+  },
+  {
+   "path": "collision.worldTracks.missDropFrames",
+   "reason": "deleted in the Lab (v26.6.11, frame-rate independent rules); the Swift read is removed in A1.3"
+  },
+  {
+   "path": "worldmap.lateralModel",
+   "reason": "deleted in the Lab (v26.6.x); the Swift read is removed in A1.1"
+  }
+ ],
+ "notRead": [
+  {
+   "path": "collision.ego.setup",
+   "reason": "absent on purpose: not read; the live runner is causal by construction (LiveRunner.swift)"
+  },
+  {
+   "path": "collision.ego.setupWindowS",
+   "reason": "absent on purpose: hard-coded 30 s in LiveRunner.seriesWindowS (LiveRunner.swift:102)"
+  },
+  {
+   "path": "collision.ego.setupSensorMarginS",
+   "reason": "absent on purpose: hard-coded 6 s in LiveRunner.ready / crop (LiveRunner.swift:120, :147)"
+  },
+  {
+   "path": "collision.ego.setupSensorLeadS",
+   "reason": "absent on purpose: the live lead is the samples received so far (the Lab's sensor_cutoff_t); the batch Pipeline reads ego.setupSensorLeadS for the ARKit feed with the Lab default 0.10"
+  },
+  {
+   "path": "collision.ego.gps.speedFrom",
+   "reason": "deferred ARKit port (appendix, Lab v26.6.6): default \"doppler\" = the receiver speed the app uses"
+  },
+  {
+   "path": "worldmap.poseFrom",
+   "reason": "deferred ARKit port (appendix, Lab v26.6.8): default \"speed\" = dead reckoning, as the app"
+  },
+  {
+   "path": "worldmap.alignWithArkit",
+   "reason": "deferred ARKit port (appendix, Lab v26.6.8): default \"full\" = the app's alignment"
+  },
+  {
+   "path": "collision.depth.cameraHeight.source",
+   "reason": "deferred ARKit port (appendix, Lab v26.6.9): default \"lidar\" = the app's plane height"
+  },
+  {
+   "path": "collision.ego.arkitWalk.auto",
+   "reason": "deferred ARKit port (appendix, Lab v26.6.10): default false; the app's walking frame auto = FOE"
+  }
+ ]
+}

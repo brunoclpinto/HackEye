@@ -216,23 +216,27 @@ public nonisolated enum Anchors {
 }
 
 /// One-shot plane anchor: scale = camera height / fitted camera height (running median, usable from
-/// `initialAnchorMinFrames` valid fits, frozen at `initialAnchorFrames`).
+/// `initialAnchorMinS` (0.65) s after the first valid fit and frozen at `initialAnchorS` (1.65) s; v26.6.11: seconds, the
+/// same at any frame rate; the time runs on every frame once the first fit is valid; at least 3 fits either way).
 // py: engine/depthscale/anchors.py:PlaneAnchor
 public nonisolated final class PlaneAnchor: @unchecked Sendable {
     public let cameraHeightM: Double
-    public let nFreeze: Int, nMin: Int
+    public let sFreeze: Double, sMin: Double
+    /// Seconds since the first valid fit.
+    public var spanS = 0.0
     public var scales: [Double] = [], pitches: [Double] = [], heights: [Double] = []
     public var frozen = false
     public var fit: PlaneFit?
 
     public init(_ distCfg: JSONValue, cameraHeightM: Double) {
         self.cameraHeightM = cameraHeightM
-        nFreeze = distCfg["initialAnchorFrames"].int ?? 6
-        nMin = min(distCfg["initialAnchorMinFrames"].int ?? 3, nFreeze)
+        sFreeze = distCfg["initialAnchorS"].double ?? 1.65  // the Swift defaults equal the bundled config
+        sMin = min(distCfg["initialAnchorMinS"].double ?? 0.65, sFreeze)
     }
 
     // py: engine/depthscale/anchors.py:PlaneAnchor.reset
     public func reset() {
+        spanS = 0.0
         scales = []; pitches = []; heights = []
         frozen = false
         fit = nil
@@ -241,14 +245,16 @@ public nonisolated final class PlaneAnchor: @unchecked Sendable {
     // py: engine/depthscale/anchors.py:PlaneAnchor.update
     public func update(_ fit: PlaneFit?, _ dt: Double = 0.0) {
         self.fit = fit
-        guard !frozen, let fit, fit.heightUnits > 0 else { return }
+        if frozen { return }
+        if !scales.isEmpty { spanS += max(dt, 0.0) }
+        guard let fit, fit.heightUnits > 0 else { return }
         scales.append(cameraHeightM / fit.heightUnits)
         pitches.append(fit.pitchDeg)
         heights.append(fit.heightUnits)
-        frozen = scales.count >= nFreeze
+        frozen = scales.count >= 3 && spanS >= sFreeze - 1e-9
     }
 
-    func med(_ v: [Double]) -> Double? { v.count >= nMin ? NP.median(v) : nil }
+    func med(_ v: [Double]) -> Double? { v.count >= 3 && spanS >= sMin - 1e-9 ? NP.median(v) : nil }
 
     // py: engine/depthscale/anchors.py:PlaneAnchor.value
     public var value: Double? { med(scales) }

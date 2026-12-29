@@ -100,11 +100,10 @@ public nonisolated final class Observer: @unchecked Sendable {
         cam = lensFor(kLens, hfovDeg: hfov, projection: fisheye ? "fisheye" : "rectilinear", w: gw, h: gh)
         geo = Geometry(gh: gh, gw: gw, hfovDeg: hfov, projection: fisheye ? "fisheye" : "rectilinear", camH: camH, lens: cam)
         fPx = Geom.focalPx(Double(gw), hfov, kLens != nil ? cam : nil)
-        let model = cfg["lateralModel"].string ?? "collision"
         tilt = settings["groundGeometry"].string == "tilt" && !fisheye
-        geometry = (model == "geometry" && fisheye && depthSource) || tilt
-        precondition(geometry, "worldmap: only the lens ground geometry (fisheye depth runs, tilted phones) is ported")
-        precondition(model != "lens", "worldmap: lateralModel lens is not ported")
+        // v26.6.3: the ground geometry is the tilted pinhole's only (`worldmap.lateralModel` is gone)
+        geometry = tilt
+        precondition(geometry, "worldmap: only the tilted-pinhole ground geometry is ported (the level formula of a non-tilt run is not)")
         wobble = cfg["wobbleDegPerS"].double ?? 0
         wobbleFree = cfg["wobbleFreeDegPerS"].double ?? 0
         rangeW = cfg["rangeWeightM"].double ?? 8

@@ -36,8 +36,13 @@ public nonisolated final class Pipeline: @unchecked Sendable {
     public func run(_ inputs: PipelineInputs, afterStage: ((Stage, RunState, FrameState) -> Void)? = nil) -> RunState {
         let s = Stages.setup(inputs)
         precondition(s.kfEvery == 1, "perception.keyframeEvery > 1 is not ported")
+        // v26.6.7: "arkit" / "auto" with usable poses: the track is fed from the recording's arrays, every pose up to
+        // the frame time plus ego.setupSensorLeadS (the phone adds each pose when its frame arrives)
+        let lead = s.egoCfg["setupSensorLeadS"].double ?? 0.10
+        if s.poseEffective == "arkit", s.sensors != nil { s.arPose = ARPoseTrack() }
         for i in 0..<s.n {
             let f = begin(s, i)
+            if let ar = s.arPose, let sens = s.sensors { ar.feed(sens, upto: max(f.t + lead, f.t)) }
             for st in stages {
                 st.fn(s, f)
                 afterStage?(st, s, f)

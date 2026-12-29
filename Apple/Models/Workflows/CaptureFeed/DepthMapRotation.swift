@@ -5,6 +5,7 @@
 //  Rotates LiDAR depth maps (and their intrinsics) upright, like the video (Lab spec section 5).
 //
 
+import Accelerate
 import AVFoundation
 import CoreVideo
 
@@ -14,6 +15,13 @@ import CoreVideo
 public nonisolated enum DepthMapRotation {
   /// Rotates a row-major image. Output size is `(height, width)` for 90 and 270.
   public static func rotate<T>(
+    _ src: [T], width: Int, height: Int, angle: Int
+  ) -> (pixels: [T], width: Int, height: Int) {
+    rotateGeneric(src, width: width, height: height, angle: angle)
+  }
+
+  /// The per-pixel implementation behind `rotate`.
+  static func rotateGeneric<T>(
     _ src: [T], width: Int, height: Int, angle: Int
   ) -> (pixels: [T], width: Int, height: Int) {
     let a = ((angle % 360) + 360) % 360
@@ -43,6 +51,54 @@ public nonisolated enum DepthMapRotation {
       default:
         return (src, width, height)
     }
+  }
+
+  /// The record path: the same permutation as the generic `rotate` for 16-bit pixels, by vImage (a pure copy of
+  /// 16-bit words, so the bytes are identical). `src` has `height` rows of `width` pixels, `rowBytes` apart.
+  /// Output size is `(height, width)` for 90 and 270.
+  public static func rotateU16(
+    base: UnsafeRawPointer, rowBytes: Int, width: Int, height: Int, angle: Int
+  ) -> (pixels: [UInt16], width: Int, height: Int) {
+    let a = ((angle % 360) + 360) % 360
+    let swap = a == 90 || a == 270
+    let ow = swap ? height : width, oh = swap ? width : height
+    let constant: Int
+    switch a {
+      case 90: constant = kRotate90DegreesClockwise
+      case 180: constant = kRotate180DegreesClockwise
+      case 270: constant = kRotate270DegreesClockwise
+      default: constant = kRotate0DegreesClockwise
+    }
+    guard width > 0, height > 0 else { return ([], width, height) }
+    var failed = false
+    let out = [UInt16](unsafeUninitializedCapacity: width * height) { buf, count in
+      var s = vImage_Buffer(
+        data: UnsafeMutableRawPointer(mutating: base), height: vImagePixelCount(height),
+        width: vImagePixelCount(width), rowBytes: rowBytes)
+      var d = vImage_Buffer(
+        data: buf.baseAddress!, height: vImagePixelCount(oh), width: vImagePixelCount(ow), rowBytes: ow * 2)
+      let err = vImageRotate90_Planar16U(&s, &d, UInt8(constant), 0, vImage_Flags(kvImageNoFlags))
+      failed = err != kvImageNoError
+      count = failed ? 0 : width * height
+    }
+    if failed { return ([], ow, oh) }
+    return (out, ow, oh)
+  }
+
+  /// `rotate` for 16-bit pixels by vImage; the same result as the generic one (including the pass-through
+  /// cases and the untouched tail of a source longer than `width * height`).
+  public static func rotate(
+    _ src: [UInt16], width: Int, height: Int, angle: Int
+  ) -> (pixels: [UInt16], width: Int, height: Int) {
+    let a = ((angle % 360) + 360) % 360
+    guard a != 0, !src.isEmpty, src.count >= width * height, width > 0, height > 0, a % 90 == 0 else {
+      return rotateGeneric(src, width: width, height: height, angle: angle)
+    }
+    var r = src.withUnsafeBytes {
+      rotateU16(base: $0.baseAddress!, rowBytes: width * 2, width: width, height: height, angle: a)
+    }
+    if r.pixels.count < src.count { r.pixels.append(contentsOf: src[r.pixels.count...]) }
+    return r
   }
 
   /// Intrinsics after rotating the image. `width` / `height` are the unrotated image size, coordinates are
@@ -78,16 +134,8 @@ public nonisolated enum DepthMapRotation {
     let w = CVPixelBufferGetWidth(map)
     let h = CVPixelBufferGetHeight(map)
     let bytesPerRow = CVPixelBufferGetBytesPerRow(map)
-    var bits = [UInt16](repeating: 0, count: w * h)
-    for y in 0..<h {
-      let row = base.advanced(by: y * bytesPerRow)
-      bits.withUnsafeMutableBufferPointer { dst in
-        dst.baseAddress!.advanced(by: y * w).update(from: row.assumingMemoryBound(to: UInt16.self), count: w)
-      }
-    }
-
     let angle = Int(orientation.rotationAngle)
-    let rotated = rotate(bits, width: w, height: h, angle: angle)
+    let rotated = rotateU16(base: UnsafeRawPointer(base), rowBytes: bytesPerRow, width: w, height: h, angle: angle)
 
     var k: (fx: Double, fy: Double, cx: Double, cy: Double) = (0, 0, 0, 0)
     if let calibration = converted.cameraCalibrationData {

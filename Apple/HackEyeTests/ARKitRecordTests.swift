@@ -177,15 +177,45 @@ struct ARKitRecordTests {
 
   // MARK: - settings
 
-  @Test func arkitSettingDefaultsOffAndReadsSavedValue() {
+  @Test func retiredArkitKeyIsRemovedByTheMigration() {
     let suite = UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
 
-    #expect(CaptureSettings.current(defaults).arkit == false)
-    #expect(CaptureSettings.Key.arkit == "captureFeed.arkit")
-    defaults.set(true, forKey: CaptureSettings.Key.arkit)
-    #expect(CaptureSettings.current(defaults).arkit == true)
+    defaults.set(true, forKey: "captureFeed.arkit")
+    defaults.set(true, forKey: CaptureSettings.Key.enabled)
+    LegacySettingsMigration.run(defaults)
+    #expect(defaults.object(forKey: "captureFeed.arkit") == nil)
+    #expect(defaults.bool(forKey: CaptureSettings.Key.enabled))
+    LegacySettingsMigration.run(defaults)  // idempotent
+    #expect(defaults.object(forKey: "captureFeed.arkit") == nil)
+  }
+
+  // MARK: - backend choice (HKA26.3)
+
+  @Test func backendIsArkitOnTheWideCameraWhenSupported() {
+    #expect(ARKitUnavailable.backend(isWideCamera: true, arkitSupported: true, sessionFailed: false) == nil)
+  }
+
+  @Test func backendFallbackReasons() {
+    #expect(ARKitUnavailable.backend(isWideCamera: true, arkitSupported: false, sessionFailed: false) == .unsupported)
+    #expect(ARKitUnavailable.backend(isWideCamera: false, arkitSupported: true, sessionFailed: false) == .camera)
+    #expect(ARKitUnavailable.backend(isWideCamera: true, arkitSupported: true, sessionFailed: true) == .sessionFailed)
+  }
+
+  @Test func headersCarryArkitUnavailableOnlyOnFallback() throws {
+    var h = header(arkit: nil, depth: false)
+    #expect(try object(h)["arkitUnavailable"] == nil)
+    h.arkitUnavailable = .camera
+    #expect(try object(h)["arkitUnavailable"] as? String == "camera")
+
+    let timings = TimingsHeader(
+      name: "n", device: "d", os: "27", configSha256: "a", labVersion: "v", models: [:], scheduler: "free",
+      stages: [], arkitUnavailable: .sessionFailed)
+    #expect(try object(timings)["arkitUnavailable"] as? String == "sessionFailed")
+    let live = LiveHeader(name: "n", configSha256: "a", labVersion: "v", arkitUnavailable: .unsupported)
+    #expect(try object(live)["arkitUnavailable"] as? String == "unsupported")
+    #expect(try object(LiveHeader(name: "n", configSha256: "a", labVersion: "v"))["arkitUnavailable"] == nil)
   }
 
   // MARK: - clock

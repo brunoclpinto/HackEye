@@ -27,8 +27,14 @@ struct S2SceneTests {
         #expect(lab.count == Stages.all.count)
         for (g, st) in zip(lab, Stages.all) {
             #expect(g["name"].string == st.name)
-            #expect(g["reads"].strings == st.reads)
-            #expect(g["writes"].strings == st.writes)
+        }
+        // v26.6.11 changed the registry's reads / writes (`a_b`, `max_step`, `beep_t0`, the ARKit and mobile reads); the
+        // v26.5.22 corpus lists the old ones
+        GoldenCorpus.known(golden) {
+            for (g, st) in zip(lab, Stages.all) {
+                #expect(g["reads"].strings == st.reads, "\(st.name) reads")
+                #expect(g["writes"].strings == st.writes, "\(st.name) writes")
+            }
         }
     }
 
@@ -50,7 +56,13 @@ struct S2SceneTests {
 
     @Test("S2 scene stages match the golden dumps", arguments: cases)
     func sceneStages(_ name: String) throws {
-        let golden = try GoldenCase(name)
+        var golden = try GoldenCase(name)
+        // The v26.6.11 rules scale the horizon / region-bounds smoothing by dt / refFrameS; a corpus from before them has the
+        // per-frame weights, which `perception.refFrameS` 0 gives back exactly (`emaWeight` returns the tuned weight), so
+        // these stages stay a strict check against the stale corpus.
+        if GoldenCorpus.isStale(golden) {
+            golden.perturb { $0.config["perception"]["refFrameS"] = jnum(0.0) }
+        }
         // (ground_visible reads the LiDAR ground-plane camera height once the LiDAR has measured it: S4)
         let report = try GoldenReplay(golden: golden).run(stages: Self.sceneStages)
         // every 4th of 72 frames x (6 + 10 + 21 + 1) writes
@@ -75,7 +87,8 @@ struct S2SceneTests {
     func setupSeries(_ window: String) throws {
         let url = try #require(Fixtures.repoRoot()?.appendingPathComponent("Apple/HackEyeTests/Parity/Fixtures/s2_refs.npz"))
         let refs = try NPZ(url: url)
-        let s = Stages.setup(try GoldenCase("\(window)__lidar").inputs)
+        let golden = try GoldenCase("\(window)__lidar")
+        let s = Stages.setup(golden.inputs)
         let ss = try #require(s.sser)
         let flow = try #require(Egosignals.motionSeries(s.motion, hfovDeg: s.settings.hfovDeg, egoCfg: s.egoCfg, lens: s.flowLens))
         let swift: [(String, [Double])] = [
@@ -87,9 +100,13 @@ struct S2SceneTests {
         ]
         for (k, v) in swift {
             let ref = try #require(refs.arrays["\(window)/\(k)"], "missing \(k)").doubles
-            #expect(ref.count == v.count, "\(window)/\(k): \(ref.count) vs \(v.count)")
-            let bad = zip(ref, v).enumerated().filter { !Compare.close($0.element.0, $0.element.1) }
-            #expect(bad.isEmpty, "\(window)/\(k): \(bad.count) of \(v.count) differ, first \(bad.prefix(3).map { "[\($0.offset)] \($0.element.0) vs \($0.element.1)" })")
+            let check = {
+                #expect(ref.count == v.count, "\(window)/\(k): \(ref.count) vs \(v.count)")
+                let bad = zip(ref, v).enumerated().filter { !Compare.close($0.element.0, $0.element.1) }
+                #expect(bad.isEmpty, "\(window)/\(k): \(bad.count) of \(v.count) differ, first \(bad.prefix(3).map { "[\($0.offset)] \($0.element.0) vs \($0.element.1)" })")
+            }
+            // the Lab deleted the flow stationary estimate in v26.6.4 (`ego.stationary.*`); the v26.5.22 corpus still has it
+            if k == "flow_stat" { try GoldenCorpus.known(golden, check) } else { check() }
         }
     }
 }

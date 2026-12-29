@@ -8,14 +8,14 @@ Inputs: `v26.6.md` (R7 walks, "Cross-recording consistency", "Phone cost: sensor
 
 | Version | Theme | Changes speech? |
 |---|---|---|
-| v26.6.12 | Remaining multi-source metrics (speed / step, depth-scale anchor) + a consistency objective | yes, reviewed |
-| v26.6.13 | Phone cost I: CPU stages faster at identical output | no (0 drift) |
-| v26.6.14 | Phone cost II: motion step rate / ARKit-derived motion | yes, A/B + guard |
-| v26.6.15 | Near-range depth bias + depth consistency across walks | yes, reviewed |
-| v26.6.16 | Parity root cause: phone stage record import, model vs rules split | no |
-| v26.6.17 | Freeze for the phone: device config, parity corpus, one consolidated Xcode prompt | n/a |
+| v26.6.13 | Remaining multi-source metrics (speed / step, depth-scale anchor) + a consistency objective | yes, reviewed |
+| v26.6.14 | Phone cost I: CPU stages faster at identical output | no (0 drift) |
+| v26.6.15 | Phone cost II: motion step rate / ARKit-derived motion | yes, A/B + guard |
+| v26.6.16 | Near-range depth bias + depth consistency across walks | yes, reviewed |
+| v26.6.17 | Parity root cause: phone stage record import, model vs rules split | no |
+| v26.6.18 | Freeze for the phone: device config, parity corpus, one consolidated Xcode prompt | n/a |
 
-Everything that changes behaviour comes before the freeze, because the device config is frozen once at the end. The identical-output items (v26.6.13, v26.6.16) can move if a walk or a blocker requires it.
+Everything that changes behaviour comes before the freeze, because the device config is frozen once at the end. The identical-output items (v26.6.14, v26.6.17) can move if a walk or a blocker requires it.
 
 ## 0. First: frame-rate independence (R7 batch 1, 2026-12-28)
 The rules give different output at different analysis fps: on the same walk, 6 fps gives ×1.9 the beeps and ×1.35 the speech and tones of ~3 fps (v26.6.md "R7 batch 1 results"). The phone's fps varies with thermal state, device and later optimisations (sections 2-3), so this has to be fixed before any tuning.
@@ -65,6 +65,9 @@ The user asked whether sensors matched to the live fps would save energy. IMU (1
 - Dusk or a yawed mount (ARKit degradation, known walk-yaw offset), if not in the R7 batch.
 - A Chest-center walk after the crash fix (section 6).
 - Live guidance ON for every walk (0029 was plain capture: no live / timings sidecars, so no parity data). After HKA26.3 it is always on (no option).
+
+## App side: HKA26.3 (2026-12-28)
+The app goes before v26.6.12 (user: "move to xcode"). Plan: `Apple/docs/plans/HKA26.3.md`. Its phase **L1** is Lab work on HKL26.6: device config v26.6.11, a config key audit, a golden corpus re-capture (+ 0032 ARKit, 10 fps and portrait cases), the 0024 walk golden, and resize vectors. The stage record import (section 5) lands after the first walk with HKA26.3 A2.
 
 ## App defaults the Lab can rely on
 - **ARKit always on** (user, 2026-12-28; HKA26.3): every phone session runs ARKit unless the hardware can't. So the ARKit-based defaults (pose, position, floor height, walk yaw, fused calibration) are the main path, and legacy / no-ARKit is a fallback that stays tested but is not the tuning target.

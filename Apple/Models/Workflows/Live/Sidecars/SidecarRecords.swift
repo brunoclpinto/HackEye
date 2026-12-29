@@ -14,6 +14,7 @@ import Foundation
 public nonisolated enum SidecarSpec {
   public static let timings = "hackeye-timings/1"
   public static let live = "hackeye-live/1"
+  public static let resources = "hackeye-resources/1"
 }
 
 /// Position of a part in a recorded chain (same meaning as the telemetry header's `segment`).
@@ -43,11 +44,26 @@ public nonisolated struct LiveSidecarInfo: Sendable, Equatable {
   public var stages: [String]
   /// The `motion` lines are written for every Nth source frame (1 = every frame); nil leaves the key out.
   public var motionEvery: Int?
+  /// HKA26.3: why the session runs on AVCapture instead of ARKit; nil when ARKit runs.
+  public var arkitUnavailable: ARKitUnavailable?
+  /// HKA26.3: the live pose of the session, `arkit` (ARKit backend) or `legacy` (AVCapture fallback).
+  public var poseSource: String?
+  /// HKA26.3 A0.7, for the resources header: `arkit` or `avcapture`, and whether LiDAR / ARKit `sceneDepth` run.
+  public var backend: String?
+  public var lidar: Bool?
+  public var sceneDepth: Bool?
 
   public init(
     configSha256: String, labVersion: String, models: [String: TimingsHeader.ModelInfo] = [:],
-    scheduler: String = "free", stages: [String] = [], motionEvery: Int? = nil
+    scheduler: String = "free", stages: [String] = [], motionEvery: Int? = nil,
+    arkitUnavailable: ARKitUnavailable? = nil, poseSource: String? = nil,
+    backend: String? = nil, lidar: Bool? = nil, sceneDepth: Bool? = nil
   ) {
+    self.backend = backend
+    self.lidar = lidar
+    self.sceneDepth = sceneDepth
+    self.arkitUnavailable = arkitUnavailable
+    self.poseSource = poseSource
     self.configSha256 = configSha256
     self.labVersion = labVersion
     self.models = models
@@ -79,6 +95,8 @@ public nonisolated struct TimingsHeader: Codable, Sendable, Equatable {
   public var os: String
   public var configSha256: String
   public var labVersion: String
+  /// HKA26.3: `arkit` or `legacy`, the live pose of the session.
+  public var poseSource: String?
   public var models: [String: ModelInfo]
   public var scheduler: String
   public var stages: [String]
@@ -86,12 +104,16 @@ public nonisolated struct TimingsHeader: Codable, Sendable, Equatable {
   public var every: Int?
   /// Which part of a chain this file belongs to.
   public var segment: SidecarSegment?
+  /// HKA26.3: set when the session runs on AVCapture instead of ARKit.
+  public var arkitUnavailable: ARKitUnavailable?
 
   public init(
     name: String, device: String, os: String, configSha256: String, labVersion: String,
     models: [String: ModelInfo], scheduler: String, stages: [String], every: Int? = nil,
-    segment: SidecarSegment? = nil
+    segment: SidecarSegment? = nil, arkitUnavailable: ARKitUnavailable? = nil, poseSource: String? = nil
   ) {
+    self.poseSource = poseSource
+    self.arkitUnavailable = arkitUnavailable
     self.name = name
     self.device = device
     self.os = os
@@ -125,11 +147,26 @@ public nonisolated struct TimingsFrame: Codable, Sendable, Equatable {
   public var totalMs: Double
   /// `ProcessInfo.ThermalState` as `nominal`, `fair`, `serious` or `critical`.
   public var thermal: String
+  /// HKA26.3: the frame came with the ARKit pose. Not written to the file: it only feeds the end line's `poseUsed`.
+  public var usedARKitPose = false
+  /// HKA26.3 A0.7: CPU milliseconds per stage (`CLOCK_THREAD_CPUTIME_ID` of the thread that ran it), same keys
+  /// as `stages`. Wall minus CPU is time spent waiting (Neural Engine, GPU, locks).
+  public var cpuMs: [String: Double]?
+  /// HKA26.3 A0.7: `phys_footprint` when the frame finished.
+  public var memFootprintMB: Double?
+
+  private enum CodingKeys: String, CodingKey {
+    case type, t, frameT, i, src, droppedSince, queueMs, stages, totalMs, thermal, cpuMs, memFootprintMB
+  }
 
   public init(
     t: Double, frameT: Double, i: Int, src: Int, droppedSince: Int, queueMs: Double,
-    stages: [String: Double], totalMs: Double, thermal: String
+    stages: [String: Double], totalMs: Double, thermal: String, usedARKitPose: Bool = false,
+    cpuMs: [String: Double]? = nil, memFootprintMB: Double? = nil
   ) {
+    self.cpuMs = cpuMs
+    self.memFootprintMB = memFootprintMB
+    self.usedARKitPose = usedARKitPose
     self.t = t
     self.frameT = frameT
     self.i = i
@@ -174,11 +211,26 @@ public nonisolated struct TimingsEnd: Codable, Sendable, Equatable {
   public var stagesP90: [String: Double]
   public var totalP50: Double
   public var totalP90: Double
+  /// HKA26.3: the processed frames that had the ARKit pose and those that had not (the session dropped to the
+  /// legacy pose); the two add up to `frames`.
+  public var poseUsed: PoseUsed
+
+  public struct PoseUsed: Codable, Sendable, Equatable {
+    public var arkit: Int
+    public var legacy: Int
+
+    public init(arkit: Int, legacy: Int) {
+      self.arkit = arkit
+      self.legacy = legacy
+    }
+  }
 
   public init(
     t: Double, frames: Int, sourceFrames: Int, dropped: Int, fps: Double,
-    stagesP50: [String: Double], stagesP90: [String: Double], totalP50: Double, totalP90: Double
+    stagesP50: [String: Double], stagesP90: [String: Double], totalP50: Double, totalP90: Double,
+    poseUsed: PoseUsed = PoseUsed(arkit: 0, legacy: 0)
   ) {
+    self.poseUsed = poseUsed
     self.t = t
     self.frames = frames
     self.sourceFrames = sourceFrames
@@ -199,9 +251,18 @@ public nonisolated struct LiveHeader: Codable, Sendable, Equatable {
   public var name: String
   public var configSha256: String
   public var labVersion: String
+  /// HKA26.3: `arkit` or `legacy`, the live pose of the session.
+  public var poseSource: String?
   public var segment: SidecarSegment?
+  /// HKA26.3: set when the session runs on AVCapture instead of ARKit.
+  public var arkitUnavailable: ARKitUnavailable?
 
-  public init(name: String, configSha256: String, labVersion: String, segment: SidecarSegment? = nil) {
+  public init(
+    name: String, configSha256: String, labVersion: String, segment: SidecarSegment? = nil,
+    arkitUnavailable: ARKitUnavailable? = nil, poseSource: String? = nil
+  ) {
+    self.poseSource = poseSource
+    self.arkitUnavailable = arkitUnavailable
     self.name = name
     self.configSha256 = configSha256
     self.labVersion = labVersion

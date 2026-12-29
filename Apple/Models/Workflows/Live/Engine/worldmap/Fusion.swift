@@ -107,7 +107,9 @@ public nonisolated final class Traffic: @unchecked Sendable {
     // py: engine/worldmap/traffic.py:enabled
     static func enabled(_ tcfg: JSONValue, phone: Bool) -> Bool {
         let mode = tcfg["mode"].string ?? "off"
-        return mode == "all" || (mode == "mobile" && phone)
+        // v26.6.4: "on" (the new export) and the frozen file's "all" / "mobile" are the same; every run is a phone's
+        _ = phone
+        return mode == "on" || mode == "all" || mode == "mobile"
     }
 
     // py: engine/worldmap/traffic.py:classify

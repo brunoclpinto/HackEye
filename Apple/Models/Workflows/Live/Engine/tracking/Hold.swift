@@ -25,13 +25,13 @@ public nonisolated final class NearHold: @unchecked Sendable {
     public let marginM: Double
     let maxS: Double
     let goneMarginM: Double
-    let goneFrames: Int
+    let goneS: Double
     public let surfaceShare: Double
     let rematch: Double
     let laneMarginM: Double
     var last = OrderedMap<Int, Last>()
     var active = OrderedMap<Int, [(String, JSONValue)]>()
-    var activeNum: [Int: (t0: Double, gone: Int, poseXY0: (Double, Double))] = [:]
+    var activeNum: [Int: (t0: Double, goneT0: Double?, poseXY0: (Double, Double))] = [:]
     public var episodes: [JSONValue] = []
 
     public init(_ cfg: JSONValue, mobile: Bool) {
@@ -39,7 +39,7 @@ public nonisolated final class NearHold: @unchecked Sendable {
         marginM = cfg["marginM"].double ?? 0.5
         maxS = cfg["maxS"].double ?? 10.0
         goneMarginM = cfg["goneMarginM"].double ?? 0.4
-        goneFrames = cfg["goneFrames"].int ?? 2
+        goneS = cfg["goneS"].double ?? 0.15  // v26.6.11: seconds (was `goneFrames` 2); the Swift default follows the config (Lab code default 0.3)
         surfaceShare = cfg["surfaceShare"].double ?? 0.8
         rematch = cfg["rematchRadiusM"].double ?? 1.0
         laneMarginM = cfg["laneMarginM"].double ?? 0.15
@@ -47,11 +47,11 @@ public nonisolated final class NearHold: @unchecked Sendable {
 
     /// Called for every real item of a keyframe after the roles: remember it while it qualifies.
     // py: engine/tracking/hold.py:NearHold.observe
-    public func observe(_ it: Item, _ t: Double, _ pose: (Double, Double, Double)?, _ groundVisible: Double?, _ confirm: Int) {
+    public func observe(_ it: Item, _ t: Double, _ pose: (Double, Double, Double)?, _ groundVisible: Double?, _ confirmS: Double) {
         guard on, let pose, !it.ghost, !it.coasting, it.held.isEmpty else { return }
         let tid = it.trackId
         let near = it.clipped || (groundVisible.map { it.distanceM <= $0 + marginM } ?? false)
-        if !(it.group == "static" && it.role == "danger" && it.collision && it.settled && it.roleRun >= confirm) {
+        if !(it.group == "static" && it.role == "danger" && it.collision && it.settled && it.roleS >= confirmS - 1e-9) {
             last[tid] = nil
             return
         }
@@ -126,10 +126,10 @@ public nonisolated final class NearHold: @unchecked Sendable {
                 active[tid] = [("track", jint(tid)), ("class", .string(it0.className)), ("t0", jnum(pyRound(t, 2))),
                                ("tExit", jnum(pyRound(e.t, 2))), ("exitM", jnum(pyRound(it0.distanceM, 2))),
                                ("exitClipped", .bool(it0.clipped)), ("groundVisibleM", jopt(groundVisible.map { pyRound($0, 2) })),
-                               ("place", .string(src)), ("gone", jint(0)),
+                               ("place", .string(src)), ("gone", jint(0)), ("gone_t0", .null),
                                ("steps0", jnum(pyRound(Geom.stepsTo(max(fwd, 0.0), stepLen), 1))), ("lastM", jnum(pyRound(fwd, 2))),
                                ("poseXY0", .array([jnum(pyRound(e.pose.0, 2)), jnum(pyRound(e.pose.1, 2))]))]
-                activeNum[tid] = (pyRound(t, 2), 0, (pyRound(e.pose.0, 2), pyRound(e.pose.1, 2)))
+                activeNum[tid] = (pyRound(t, 2), nil, (pyRound(e.pose.0, 2), pyRound(e.pose.1, 2)))
             }
             setEp(tid, "lastM", jnum(pyRound(fwd, 2)))
             guard let num = activeNum[tid] else { continue }
@@ -149,10 +149,11 @@ public nonisolated final class NearHold: @unchecked Sendable {
             }
             if keyframe, let view, let gv = groundVisible, fwd >= gv + goneMarginM {
                 let (inside, clear) = view(fwd, right)
-                let gone = inside && clear ? num.gone + 1 : 0
-                activeNum[tid]?.gone = gone
-                setEp(tid, "gone", jint(gone))
-                if gone >= goneFrames { end(tid, t, "gone", [("propagatedM", jnum(pyRound(fwd, 2)))]); continue }
+                // v26.6.11: seconds since the first clear-and-inside frame (`gone_t0`), not a count of frames
+                let g0: Double? = inside && clear ? (num.goneT0 ?? t) : nil
+                activeNum[tid]?.goneT0 = g0
+                setEp(tid, "gone_t0", g0.map { jnum($0) } ?? .null)
+                if let g0, t - g0 >= goneS - 1e-9 { end(tid, t, "gone", [("propagatedM", jnum(pyRound(fwd, 2)))]); continue }
             }
             let bearing = degrees(atan2(right, fwd))
             let lane = abs(right) <= laneHalf + laneMarginM
@@ -165,6 +166,7 @@ public nonisolated final class NearHold: @unchecked Sendable {
             tr.lastT = t; tr.lastDistance = fwd; tr.lastLateral = right
             tr.presentRun += keyframe ? 1 : 0
             g.presentRun = tr.presentRun
+            g.presentS = tr.presentT0.map { t - $0 } ?? 0.0
             out.append(g)
         }
         return out

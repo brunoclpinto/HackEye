@@ -90,7 +90,7 @@ extension Stages {
     }
 
     /// World-track defaults (engine/worldtracks/tracks.py `DEFAULTS`): the settings block of the hazards document.
-    static let worldTracksDefaults = #"{"enabled": true, "accelStaticMps2": 0.05, "accelMoverMps2": 1.5, "rangeSigmaFrac": 0.12, "bearingSigmaDeg": 1.0, "rangeSigmaMinM": 0.1, "nonDepthRangeFactor": 2.0, "initSpeedSigmaStaticMps": 0.3, "initSpeedSigmaMoverMps": 2.0, "gateChi2": 9.21, "fovMarginDeg": 3.0, "coastMaxS": 4.0, "missDropFrames": 3, "maxSigmaM": 3.0, "behindDropM": 2.0, "maxRangeM": 30.0, "horizonS": 8.0, "itemRadiusM": 0.3, "maxTracksOut": 40, "skipClasses": ["building", "structure bridge", "structure tunnel", "bridge", "tunnel"], "extendedClasses": ["curb", "crosswalk", "barrier", "barrier fence", "barrier guard-rail", "barrier wall", "divider", "nature vegetation", "vegetation", "terrain", "nature terrain", "fence", "wall", "guard-rail"], "headingSigmaDegPerS": 0.5, "poseSigmaMaxS": 4.0, "staticVelocityDamping": 0.5, "dampingDirectionalS": 1.0, "dampingDirectionalMinM": 0.15, "dampingDirectionalRatio": 0.6, "moverPromoteMps": 0.8, "moverPromoteS": 1.0, "missDropS": 1.0, "reviveS": 1.0, "reidOneToOne": true, "classMismatchCost": 2.0, "trustMinS": 0.5, "trustMaxSigmaM": 0.5, "trustMaxSpeedSigmaMps": 0.3, "model": "rule", "learnedWeights": "/hackeye-models/Tracks-HackEye26.4.6.pt", "assocMinP": 0.0, "assocPreGateChi2": 0.0}"#
+    static let worldTracksDefaults = #"{"enabled": true, "accelStaticMps2": 0.05, "accelMoverMps2": 1.5, "rangeSigmaFrac": 0.12, "bearingSigmaDeg": 1.0, "rangeSigmaMinM": 0.1, "nonDepthRangeFactor": 2.0, "initSpeedSigmaStaticMps": 0.3, "initSpeedSigmaMoverMps": 2.0, "gateChi2": 9.21, "fovMarginDeg": 3.0, "coastMaxS": 4.0, "maxSigmaM": 3.0, "behindDropM": 2.0, "maxRangeM": 30.0, "horizonS": 8.0, "itemRadiusM": 0.3, "maxTracksOut": 40, "skipClasses": ["building", "structure bridge", "structure tunnel", "bridge", "tunnel"], "extendedClasses": ["curb", "crosswalk", "barrier", "barrier fence", "barrier guard-rail", "barrier wall", "divider", "nature vegetation", "vegetation", "terrain", "nature terrain", "fence", "wall", "guard-rail"], "headingSigmaDegPerS": 0.5, "poseSigmaMaxS": 4.0, "staticVelocityDamping": 0.5, "dampingDirectionalS": 1.0, "dampingDirectionalMinM": 0.15, "dampingDirectionalRatio": 0.6, "moverPromoteMps": 0.8, "moverPromoteS": 1.0, "missDropS": 1.0, "reviveS": 1.0, "reidOneToOne": true, "classMismatchCost": 2.0, "trustMinS": 0.5, "trustMaxSigmaM": 0.5, "trustMaxSpeedSigmaMps": 0.3, "model": "rule", "learnedWeights": "/hackeye-models/Tracks-HackEye26.4.6.pt", "assocMinP": 0.0, "assocPreGateChi2": 0.0}"#
     static let learnedKeys = ["model", "learnedWeights", "assocMinP", "assocPreGateChi2"]
 
     /// The tone events, the sorted events list and the hazards document (`s.hazardsDoc`, `s.eventsDoc`).
@@ -99,6 +99,7 @@ extension Stages {
         let tones = s.config["tones"]
         let (toneEv, episodes) = Tones.toneEvents(s.frameCollision, s.times, tones, s.frameProximity, s.cwMarks,
                                                   Tones.resolveSounds(tones, s.sounds).kinds)
+        SpeechPolicy.exportSpoken(s.events)
         s.events += toneEv
         s.events += episodes
         s.events = s.events.stableSorted { a, b in
@@ -140,7 +141,10 @@ extension Stages {
             ("frames", .array(s.framesOut)),
         ]
         if s.onePose && s.smap != nil { settings.append(("onePose", .bool(true))) }
-        precondition(s.poseSource == "legacy", "ego.poseSource other than legacy is not ported")
+        // v26.4.4: only when the ARKit pose runs, so the legacy output is unchanged
+        if s.poseEffective == "arkit" {
+            settings.append(("ego", jobj([("poseSource", .string(s.poseSource)), ("poseSourceEffective", .string("arkit"))])))
+        }
         if s.mapMode {
             settings.append(("sourceMode", .string("map")))
             settings.append(("sourceCounts", jobj(["map", "track", "image"].map { ($0, jint(s.srcCounts[$0] ?? 0)) })))

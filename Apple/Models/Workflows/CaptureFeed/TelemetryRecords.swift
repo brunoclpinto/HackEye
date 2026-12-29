@@ -36,6 +36,8 @@ public nonisolated struct TelemetryHeader: Codable, Sendable {
   public var depth: Depth?
   /// ARKit mode (HKA26.2): format, world alignment, scene depth, plane detection.
   public var arkit: ARKitCaptureInfo?
+  /// HKA26.3: why the session runs on AVCapture instead of ARKit (`unsupported`, `camera`, `sessionFailed`).
+  public var arkitUnavailable: ARKitUnavailable?
 
   public struct Segment: Codable, Sendable {
     /// Name of the first part of the session.

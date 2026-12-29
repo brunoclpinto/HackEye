@@ -58,6 +58,12 @@ struct LiveRunnerTests {
             tones += o.tones.count
         }
         let s = try #require(r.finish())
+        // strict (config independent): the runner is the Swift batch pipeline on the same inputs
+        let batch = Pipeline().run(g.inputs)
+        #expect(s.eventsDoc == batch.eventsDoc, "\(name): events differ from the batch pipeline")
+        #expect(s.hazardsDoc == batch.hazardsDoc, "\(name): hazards differ from the batch pipeline")
+        let batchSpeech = (batch.eventsDoc["events"].array ?? []).filter { $0["type"].string == "speech" }.count
+        #expect(speech == batchSpeech, "\(name): \(speech) speech events streamed, \(batchSpeech) in the batch events")
         var out: [String] = []
         var sha = 0
         let gEvents = try JSONValue.parse(Data(contentsOf: g.dir.appendingPathComponent("events.json")))
@@ -65,12 +71,14 @@ struct LiveRunnerTests {
         var gHaz = try JSONValue.parse(Data(contentsOf: g.dir.appendingPathComponent("hazards.json")))
         gHaz["settings"]["walkingFrame"] = S6EventsTests.strip(gHaz["settings"]["walkingFrame"])
         Compare.values(gHaz, Canon.json(s.hazardsDoc), "hazards", &out, &sha)
-        #expect(out.isEmpty, "\(name): \(out.count) mismatches:\n\(out.prefix(25).joined(separator: "\n"))")
         // what the live audio would have been handed while running
         let ev = gEvents["events"].array ?? []
         let gSpeech = ev.filter { $0["type"].string == "speech" }.count
         let gTones = ev.filter { $0["type"].string == "tone" }.count
-        #expect(speech == gSpeech, "\(name): \(speech) speech events streamed, \(gSpeech) in events.json")
+        GoldenCorpus.known(g) {
+            #expect(out.isEmpty, "\(name): \(out.count) mismatches:\n\(out.prefix(25).joined(separator: "\n"))")
+            #expect(speech == gSpeech, "\(name): \(speech) speech events streamed, \(gSpeech) in events.json")
+        }
         print("LIVE|\(name)|streamed speech \(speech)/\(gSpeech) tones \(tones)/\(gTones)")
     }
 

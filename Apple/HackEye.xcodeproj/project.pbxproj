@@ -96,17 +96,17 @@
 		B33EE2D130BC6A5E0049C83B /* Exceptions for "HackEyeBenchmarks" folder in "HackEyeBenchmarks" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				"DepthCandidates/Depth-HKM26.1.5-fastvit-1280x736-fp16.mlpackage",
-				"DepthCandidates/Depth-HKM26.1.5-fastvit-1280x736-int8.mlpackage",
 				"DepthCandidates/Depth-HKM26.1.5-fastvit-640x352-fp16.mlpackage",
 				"DepthCandidates/Depth-HKM26.1.5-fastvit-640x352-int8.mlpackage",
 				"DepthCandidates/Depth-HKM26.1.5-fastvit-960x544-fp16.mlpackage",
 				"DepthCandidates/Depth-HKM26.1.5-fastvit-960x544-int8.mlpackage",
-				"DepthCandidates/export_report.json",
-				"DepthCandidates/manifest.json",
-				"DepthCandidates/ref/Depth-HKM26.1.5-fastvit-1280x736.npz",
+				"DepthCandidates/Depth-HKM26.1.5-fastvit-1280x736-fp16.mlpackage",
+				"DepthCandidates/Depth-HKM26.1.5-fastvit-1280x736-int8.mlpackage",
+				DepthCandidates/export_report.json,
+				DepthCandidates/manifest.json,
 				"DepthCandidates/ref/Depth-HKM26.1.5-fastvit-640x352.npz",
 				"DepthCandidates/ref/Depth-HKM26.1.5-fastvit-960x544.npz",
+				"DepthCandidates/ref/Depth-HKM26.1.5-fastvit-1280x736.npz",
 			);
 			target = B33EE2B730BC6A5E0049C83B /* HackEyeBenchmarks */;
 		};
@@ -735,7 +735,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 26.1;
+				MARKETING_VERSION = 26.3.16;
 				PRODUCT_BUNDLE_IDENTIFIER = pt.brulai.HackEye;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -778,7 +778,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 26.1;
+				MARKETING_VERSION = 26.3.16;
 				PRODUCT_BUNDLE_IDENTIFIER = pt.brulai.HackEye;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;

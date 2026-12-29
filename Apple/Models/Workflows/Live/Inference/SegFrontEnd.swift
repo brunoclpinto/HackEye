@@ -218,11 +218,16 @@ public nonisolated final class SegModel: @unchecked Sendable {
 
     /// The stored grid (240 wide) of a letterboxed BGRA canvas made by the phone's front end (`LiveFrontEnd.segInput`).
     public func grid(canvas: CVPixelBuffer, meta: Letterbox.Meta) throws -> ImageU8 {
+        try gridAndLogits(canvas: canvas, meta: meta).grid
+    }
+
+    /// The same, with the model's raw output (the logits, by reference) for the stage record's digest.
+    public func gridAndLogits(canvas: CVPixelBuffer, meta: Letterbox.Meta) throws -> (grid: ImageU8, logits: MLMultiArray) {
         let model = CVPixelBufferGetWidth(canvas) >= CVPixelBufferGetHeight(canvas) ? landscape : portrait
         let out = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: canvas)]))
         guard let logits = out.featureValue(for: "seg")?.multiArrayValue else { throw CocoaError(.coderValueNotFound) }
         let gh = SegGrid.gridHeight(gridW: config.grid.w, srcW: Int(meta.srcW), srcH: Int(meta.srcH))
-        return SegGrid.sampledGrid(logits, meta: meta, gridW: config.grid.w, gridH: gh, skyClass: skyClass)
+        return (SegGrid.sampledGrid(logits, meta: meta, gridW: config.grid.w, gridH: gh, skyClass: skyClass), logits)
     }
 
     /// The stored grid (240 wide) of an RGB source frame.

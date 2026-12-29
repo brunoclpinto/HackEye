@@ -43,6 +43,15 @@ public nonisolated struct ItemBox: Sendable, Equatable {
 }
 
 public nonisolated enum Clock {
+    /// v26.6.11: the weight of a per-frame EMA at any frame rate. `alphaRef` is the weight tuned for one frame of `refS`
+    /// seconds (`perception.refFrameS`); a frame `dt` seconds after the previous one weighs
+    /// `1 - (1 - alphaRef)^(dt / refS)`. `dt <= 0`, `dt >= refS`, `refS <= 0` or a degenerate alpha gives `alphaRef`.
+    // py: engine/core/clock.py:ema_weight
+    public static func emaWeight(_ alphaRef: Double, _ dt: Double, _ refS: Double) -> Double {
+        if dt <= 0.0 || dt >= refS || refS <= 0.0 || alphaRef <= 0.0 || alphaRef >= 1.0 { return alphaRef }
+        return 1.0 - pow(1.0 - alphaRef, dt / refS)
+    }
+
     /// Bearing, + = right (a calibrated lens: its own principal point and focal).
     // py: engine/core/clock.py:bearing_deg
     public static func bearingDeg(_ xNorm: Double, hfovDeg: Double, projection: String = "rectilinear", lens: Lens? = nil) -> Double {
@@ -138,6 +147,8 @@ public nonisolated final class Item: @unchecked Sendable {
     public var settled = false
     public var family = ""
     public var roleRun = 0
+    /// v26.6.11: seconds the track has held `role` (0 on the first frame; `roles.confirmS`).
+    public var roleS = -1.0
     public var closingRaw: Double?
     public var landmark = false
     public var receding = false
@@ -151,8 +162,12 @@ public nonisolated final class Item: @unchecked Sendable {
     public var thin = false
     public var collision = false
     public var proxRun = 0
+    /// v26.6.11: seconds as a proximity item (-1 = not one).
+    public var proxS = -1.0
     public var proximity = false
     public var presentRun = 0
+    /// v26.6.11: seconds the track has been seen (0 on the first frame, -1 = not tracked).
+    public var presentS = -1.0
     public var wx = 0.0
     public var wy = 0.0
     public var memId: Int?
@@ -230,10 +245,11 @@ public nonisolated final class Item: @unchecked Sendable {
                      clockText: clockText)
         c.contactYRaw = contactYRaw; c.areaM2 = areaM2; c.trackId = trackId; c.closing = closing; c.moving = moving
         c.approaching = approaching; c.steps = steps; c.label = label; c.role = role; c.urgency = urgency
-        c.settled = settled; c.family = family; c.roleRun = roleRun; c.closingRaw = closingRaw; c.landmark = landmark
+        c.settled = settled; c.family = family; c.roleRun = roleRun; c.roleS = roleS; c.closingRaw = closingRaw; c.landmark = landmark
         c.receding = receding; c.egoKnown = egoKnown; c.ownFast = ownFast; c.egoSettled = egoSettled
         c.summaryOk = summaryOk; c.people = people; c.fast = fast; c.speak = speak; c.thin = thin
-        c.collision = collision; c.proxRun = proxRun; c.proximity = proximity; c.presentRun = presentRun
+        c.collision = collision; c.proxRun = proxRun; c.proxS = proxS; c.proximity = proximity; c.presentRun = presentRun
+        c.presentS = presentS
         c.wx = wx; c.wy = wy; c.memId = memId; c.memNamed = memNamed; c.memApproach = memApproach
         c.memDanger = memDanger; c.shape = shape; c.depthM = depthM; c.depthOn = depthOn; c.depthRaw = depthRaw
         c.fromDepth = fromDepth; c.latVel = latVel; c.crossMps = crossMps; c.depthCells = depthCells
@@ -269,8 +285,12 @@ public nonisolated final class Track: @unchecked Sendable {
     public var thinDone = false
     public var contactS: Double?
     public var presentRun = 0
+    /// v26.6.11: when the present run started (`presentS` = now - this).
+    public var presentT0: Double?
     public var role = "none"
     public var roleRun = 0
+    /// v26.6.11: when the track started holding `role`.
+    public var roleT0: Double?
     public var memId: Int?
     public var linkedT = 0.0
     public var underLast: Double?
@@ -283,9 +303,14 @@ public nonisolated final class Track: @unchecked Sendable {
     public var alongS: Double?
     public var alongT = 0.0
     public var featureFrames = 0
+    /// v26.6.11: ... in seconds (the sum of the gaps between those frames, a gap capped at 1 s).
+    public var featureS = 0.0
+    public var featureLastT: Double?
     public var approachDone = false
     public var mstate: String?
     public var proxRun = 0
+    /// v26.6.11: when the proximity run started.
+    public var proxT0: Double?
     public var contextSeen = false
     public var ghostSrc: Item?
     public var ghostT0: Double?

@@ -77,6 +77,12 @@ public nonisolated enum Tones {
             var events: [SpeechEvent] = [], marks: [Mark] = [], active: [(Double, Double)] = []
             var nextDue = -Double.infinity, lastBeep = -Double.infinity
             var held: (Item, Double)?
+            // v26.6.11 (`tones.kindHoldS`): the sector (pitch / kind) of the same driving track changes only after the new
+            // sector held for this long: a frame that crosses a sector line is a chance per frame (the Swift default
+            // follows the config; the Lab code default is 0)
+            let kindHold = tones["kindHoldS"].double ?? 0.3
+            var kindCur: String?, kindTrk: Int?, cand: String?
+            var candT0 = 0.0
             for (i, fr) in frames.enumerated() {
                 var top = fr.0
                 let present = fr.1
@@ -88,11 +94,25 @@ public nonisolated enum Tones {
                     top = h.0
                 } else {
                     held = nil
+                    kindCur = nil
                     continue
                 }
                 let it = top!
                 active.append((t0, t1))
-                let kind = soft ? "proximity" : collisionKind(it.clockQ, centerQ)
+                var kind = "proximity"
+                if !soft {
+                    let rawKind = collisionKind(it.clockQ, centerQ)
+                    if kindCur == nil || it.trackId != kindTrk {
+                        kindCur = rawKind; cand = nil
+                    } else if rawKind == kindCur {
+                        cand = nil
+                    } else {
+                        if cand != rawKind { cand = rawKind; candT0 = t0 }
+                        if t0 - candT0 >= kindHold - 1e-9 { kindCur = rawKind; cand = nil }
+                    }
+                    kindTrk = it.trackId
+                    kind = kindCur ?? rawKind
+                }
                 let snd = kinds[kind]
                 let freq = snd["pitchHz"].double ?? 0, dur = (snd["durationMs"].double ?? 0) / 1000.0
                 let interval: Double, length: Double

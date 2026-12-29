@@ -1,15 +1,15 @@
 //
 //  ObjectCanon.swift
-//  HackEyeTests
+//  HackEye
 //
 //  The canonical values (contract section 2.1) of the S3 / S4 writes: items and tracks as dicts of their dataclass
 //  fields, the depth map as a float16 digest, the frame / run attributes of detection ... depthscale_report.
+//  Moved into the app target by HKA26.3 A2: shared by the golden replay and the stage record.
 //
 
 import Foundation
-@testable import HackEye
 
-enum ObjectCanon {
+nonisolated enum ObjectCanon {
     static func box(_ b: ItemBox) -> Canon {
         .dict([("x1", .double(b.x1)), ("y1", .double(b.y1)), ("x2", .double(b.x2)), ("y2", .double(b.y2))])
     }
@@ -43,11 +43,12 @@ enum ObjectCanon {
             ("closing", .opt(it.closing)), ("moving", .opt(it.moving)), ("approaching", .bool(it.approaching)),
             ("steps", .double(it.steps)), ("label", .string(it.label)), ("role", .string(it.role)),
             ("urgency", .string(it.urgency)), ("settled", .bool(it.settled)), ("family", .string(it.family)),
-            ("role_run", .int(it.roleRun)), ("closing_raw", .opt(it.closingRaw)), ("landmark", .bool(it.landmark)),
+            ("role_run", .int(it.roleRun)), ("role_s", .double(it.roleS)), ("closing_raw", .opt(it.closingRaw)), ("landmark", .bool(it.landmark)),
             ("receding", .bool(it.receding)), ("ego_known", .bool(it.egoKnown)), ("own_fast", .bool(it.ownFast)),
             ("ego_settled", .bool(it.egoSettled)), ("summary_ok", .bool(it.summaryOk)), ("people", .bool(it.people)),
             ("fast", .bool(it.fast)), ("speak", .bool(it.speak)), ("thin", .bool(it.thin)), ("collision", .bool(it.collision)),
-            ("prox_run", .int(it.proxRun)), ("proximity", .bool(it.proximity)), ("present_run", .int(it.presentRun)),
+            ("prox_run", .int(it.proxRun)), ("prox_s", .double(it.proxS)), ("proximity", .bool(it.proximity)),
+            ("present_run", .int(it.presentRun)), ("present_s", .double(it.presentS)),
             ("wx", .double(it.wx)), ("wy", .double(it.wy)), ("mem_id", .opt(it.memId)), ("mem_named", .bool(it.memNamed)),
             ("mem_approach", .bool(it.memApproach)), ("mem_danger", .bool(it.memDanger)), ("shape", shape),
             ("clock_q", .int(it.clockQ)), ("clock_text", .string(it.clockText)), ("depth_m", .opt(it.depthM)),
@@ -77,13 +78,15 @@ enum ObjectCanon {
             ("last_lateral", .double(t.lastLateral)), ("history", pairs(t.history)), ("closing", .opt(t.closing)),
             ("moving", .opt(t.moving)), ("danger_done", .bool(t.dangerDone)), ("final_done", .bool(t.finalDone)),
             ("feature_done", .bool(t.featureDone)), ("thin_done", .bool(t.thinDone)), ("contact_s", .opt(t.contactS)),
-            ("present_run", .int(t.presentRun)), ("role", .string(t.role)), ("role_run", .int(t.roleRun)),
+            ("present_run", .int(t.presentRun)), ("present_t0", .opt(t.presentT0)), ("role", .string(t.role)),
+            ("role_run", .int(t.roleRun)), ("role_t0", .opt(t.roleT0)),
             ("mem_id", .opt(t.memId)), ("linked_t", .double(t.linkedT)), ("under_last", .opt(t.underLast)),
             ("under_fired", .bool(t.underFired)), ("dhist", pairs(t.dhist)),
             ("lhist", .list(t.lhist.map { .list($0.map { .opt($0) }) })), ("lp_strong_t", .opt(t.lpStrongT)),
             ("lane_part", .bool(t.lanePart)), ("along_s", .opt(t.alongS)), ("along_t", .double(t.alongT)),
-            ("feature_frames", .int(t.featureFrames)), ("approach_done", .bool(t.approachDone)), ("mstate", .opt(t.mstate)),
-            ("prox_run", .int(t.proxRun)), ("context_seen", .bool(t.contextSeen)),
+            ("feature_frames", .int(t.featureFrames)), ("feature_s", .double(t.featureS)), ("feature_last_t", .opt(t.featureLastT)),
+            ("approach_done", .bool(t.approachDone)), ("mstate", .opt(t.mstate)),
+            ("prox_run", .int(t.proxRun)), ("prox_t0", .opt(t.proxT0)), ("context_seen", .bool(t.contextSeen)),
             ("ghost_src", t.ghostSrc.map(item) ?? .null), ("ghost_t0", .opt(t.ghostT0)), ("still_t0", .opt(t.stillT0)),
             ("d_prev", .opt(t.dPrev)), ("d_prev_t", .double(t.dPrevT)), ("df_prev", .opt(t.dfPrev)),
             ("df_prev_t", .double(t.dfPrevT)), ("jump_t", .double(t.jumpT)), ("said", doubles(t.said)),
@@ -197,6 +200,7 @@ enum ObjectCanon {
         case "txt": return .opt(f.txt)
         case "speech": return f.speech.map { Canon.json($0.json) } ?? .null
         case "beep_run": return .int(s.beepRun)
+        case "beep_t0": return .opt(s.beepT0)
         case "beeping": return f.beeping.map { .list($0.map(item)) } ?? .null
         case "near_soft": return f.nearSoft.map { .list($0.map(item)) } ?? .null
         case "speed_known": return .opt(f.speedKnown)

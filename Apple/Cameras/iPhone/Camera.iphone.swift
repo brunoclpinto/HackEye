@@ -152,6 +152,12 @@ public actor CameraIphone: Camera {
   private var delegate: NSObject?
   /// ARKit mode (HKA26.2): replaces `session` and its outputs.
   private var arkit: ARKitCapture?
+  /// HKA26.3: why this camera runs on AVCapture instead of ARKit; nil while ARKit runs.
+  private var arkitUnavailable: ARKitUnavailable?
+  /// Set when the ARSession failed: later connects of this camera stay on AVCapture.
+  private var arkitSessionFailed = false
+  /// Set when a failed ARSession was replaced by AVCapture and the view model should restart the workflows.
+  private var restartedAfterFailure = false
   private var events: (@Sendable (CameraEvent) -> Void)?
   private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
   private var rotationObservation: NSKeyValueObservation?
@@ -198,17 +204,23 @@ public actor CameraIphone: Camera {
       return
     }
     
-    // ARKit recording (HKA26.2): the Wide camera only, and only where ARKit world tracking runs.
-    let captureSettings = CaptureSettings.current()
-    if captureSettings.enabled, captureSettings.arkit, device.deviceType == .builtInWideAngleCamera,
-      ARKitCapture.isSupported
-    {
+    // ARKit is the session on the Wide camera wherever world tracking runs (HKA26.3), for Capture feed, Live
+    // guidance or both. Anything else uses AVCapture, and the reason goes into the headers.
+    arkitUnavailable = ARKitUnavailable.backend(
+      isWideCamera: device.deviceType == .builtInWideAngleCamera, arkitSupported: ARKitCapture.isSupported,
+      sessionFailed: arkitSessionFailed
+    )
+    if arkitUnavailable == nil {
       await connectARKit(events: events)
       return
     }
+    await connectCapture(events: events)
+  }
 
-    // LiDAR for the recording and for Live guidance (HKA26.2)
-    let useLidar = lidarDevice != nil && (CaptureSettings.current().enabled || LiveSettings.enabled())
+  /// The AVCapture session (the fallback backend).
+  private func connectCapture(events: @escaping @Sendable (CameraEvent) -> Void) async {
+    // LiDAR whenever the device has one: Live guidance always runs (HKA26.3)
+    let useLidar = lidarDevice != nil
     let activeDevice = useLidar ? (lidarDevice ?? device) : device
     self.activeDevice = activeDevice
     activeDevice.configureForRecording(lidar: useLidar)
@@ -595,6 +607,7 @@ public extension CameraIphone {
     if let arkit {
       return arkit.captureInfo(uniqueID: device.uniqueID, orientation: orientationBox.value)
     }
+
     guard let videoConnection else { return nil }
     let format = activeDevice.activeFormat
     let dims = format.videoDimensions
@@ -616,7 +629,8 @@ public extension CameraIphone {
       fps: 30,
       orientation: orientationBox.value,
       rotationAppliedDeg: 0,
-      hasDepth: depthOutput != nil
+      hasDepth: depthOutput != nil,
+      arkitUnavailable: arkitUnavailable
     )
   }
 }
@@ -639,7 +653,9 @@ private extension CameraIphone {
     lastReportedAngle = angle
     orientationBox = DeviceOrientationBox(VideoOrientation(rotationAngle: angle) ?? .portrait)
     
-    let capture = ARKitCapture(orientation: orientationBox, events: events)
+    let capture = ARKitCapture(orientation: orientationBox, events: events) { [weak self] in
+      Task { await self?.arkitSessionDidFail() }
+    }
     self.arkit = capture
     self.delegate = capture
     self.events = events
@@ -647,5 +663,28 @@ private extension CameraIphone {
     observeRotation(of: coordinator)
     observeDeviceOrientation()
     setState(.connected)
+  }
+
+  /// The ARSession failed (`didFailWithError`): tear ARKit down and rebuild the session on AVCapture, marked
+  /// `sessionFailed`. The `.stopped` on the way finishes the recording files (the new backend has another
+  /// frame size); `.connected` follows and `takeRestartedAfterFailure()` lets the view model start again.
+  func arkitSessionDidFail() async {
+    guard arkit != nil, state == .started, let events else { return }
+    arkitSessionFailed = true
+    await disconnect()  // from `.started`: stops (`.stopped` finishes the files), then tears down
+    setState(.connecting)
+    arkitUnavailable = .sessionFailed
+    restartedAfterFailure = true
+    await connectCapture(events: events)
+    if state != .connected { restartedAfterFailure = false }
+  }
+}
+
+public extension CameraIphone {
+  /// True once after a failed ARSession was replaced by AVCapture: the caller starts the camera and its
+  /// workflows again.
+  func takeRestartedAfterFailure() -> Bool {
+    defer { restartedAfterFailure = false }
+    return restartedAfterFailure
   }
 }

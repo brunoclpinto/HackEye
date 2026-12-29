@@ -11,6 +11,7 @@
 import AVFoundation
 import CoreMedia
 import Foundation
+import os
 
 /// Records the feed as a chain of parts, one per orientation. iPhone frames arrive in the sensor's orientation
 /// and each part's writer rotates them upright for the part's orientation. When the phone turns, the next part
@@ -53,6 +54,9 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingS
     /// Sidecars of the live workflow (`LiveRecordingSink`); nil until `beginLive`. One pair per part.
     var timings: TimingsWriter?
     var live: LiveEventsWriter?
+    var resources: ResourcesWriter?
+    /// HKA26.3 A2: the stage record (`<name>.stages.jsonl` + `.bin`); nil when the debug switch is off.
+    var stages: StagesWriter?
     /// The last frames written to the `.mov` (host time and telemetry index), to give sidecar lines their `src`.
     var recentFrames: [(t: Double, i: Int)] = []
     var lidarHeaderWritten = false
@@ -96,6 +100,8 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingS
   private var startUTC = ""
   /// Set by `beginLive`: from then on every part gets a timings and a live sidecar.
   private var liveInfo: LiveSidecarInfo?
+  /// The current part's stage writer, readable from the analysis thread without a hop (`stageCapture`).
+  private let stagesGate = OSAllocatedUnfairLock<StagesWriter?>(initialState: nil)
   /// ARKit mode: the planes known now (not removed), so a new part can start with them.
   private var planeState: [String: TelemetryPlane] = [:]
   private var lastFrameHostT = 0.0
@@ -113,6 +119,8 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingS
   private var prepFailed = false
   private var lastSlowLog = 0.0
   private var finishTasks: [Task<Void, Never>] = []
+  /// The folder of the last part saved with frames (on `queue`): the MetricKit payloads go next to it at stop.
+  private var exportFolder: URL?
 
   private var videoClock: String?
   private var depthClock: String?
@@ -226,6 +234,15 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingS
       }
     }
     for task in tasks { await task.value }
+    // 4. HKA26.3 A0.7: the MetricKit payloads written since the last export go next to the recording.
+    let folder = await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
+      queue.async {
+        let f = self.exportFolder
+        self.exportFolder = nil
+        continuation.resume(returning: f)
+      }
+    }
+    if let folder { MetricKitArchive.shared.exportNew(to: folder) }
   }
 
   // MARK: - Events (on `queue`)
@@ -448,7 +465,8 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingS
           name: part.name, device: DeviceInfo.modelIdentifier,
           os: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
           configSha256: info.configSha256, labVersion: info.labVersion, models: info.models,
-          scheduler: info.scheduler, stages: info.stages, every: info.motionEvery, segment: segment
+          scheduler: info.scheduler, stages: info.stages, every: info.motionEvery, segment: segment,
+          arkitUnavailable: info.arkitUnavailable, poseSource: info.poseSource
         )
       )
       part.timings = timings
@@ -459,13 +477,41 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingS
       let live = try LiveEventsWriter(url: part.folder.appendingPathComponent("\(part.name).live.jsonl"))
       live.writeHeader(
         LiveHeader(
-          name: part.name, configSha256: info.configSha256, labVersion: info.labVersion, segment: segment
+          name: part.name, configSha256: info.configSha256, labVersion: info.labVersion, segment: segment,
+          arkitUnavailable: info.arkitUnavailable, poseSource: info.poseSource
         )
       )
       part.live = live
     } catch {
       print("[CaptureFeed] cannot create the live sidecar: \(error)")
     }
+    do {
+      let resources = try ResourcesWriter(url: part.folder.appendingPathComponent("\(part.name).resources.jsonl"))
+      let app = Bundle.main.infoDictionary
+      let appVersion = "\(app?["CFBundleShortVersionString"] as? String ?? "?") (\(app?["CFBundleVersion"] as? String ?? "?"))"
+      resources.writeHeader(
+        ResourcesHeader(
+          name: part.name, device: DeviceInfo.modelIdentifier,
+          os: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)", appVersion: appVersion,
+          labVersion: info.labVersion, backend: info.backend, lidar: info.lidar, sceneDepth: info.sceneDepth,
+          battery: DeviceStatus.latestBattery, segment: segment))
+      part.resources = resources
+    } catch {
+      print("[CaptureFeed] cannot create the resources sidecar: \(error)")
+    }
+    if StageRecordSwitch.isOn() {
+      do {
+        let stages = try StagesWriter(url: part.folder.appendingPathComponent("\(part.name).stages.jsonl"))
+        stages.writeHeader(
+          StagesHeader(
+            name: part.name, configSha256: info.configSha256, labVersion: info.labVersion, poseSource: info.poseSource,
+            segment: segment))
+        part.stages = stages
+      } catch {
+        print("[CaptureFeed] cannot create the stages sidecar: \(error)")
+      }
+    }
+    stagesGate.withLock { $0 = part.stages }
   }
 
   // MARK: - LiveRecordingSink
@@ -495,6 +541,26 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingS
       var line = motion
       if let index = part.index(forFrameT: motion.frameT) { line.src = index }
       writer.append(line)
+    }
+  }
+
+  public func resources(sample: ResourcesSample) {
+    queue.async {
+      self.part?.resources?.append(sample)
+    }
+  }
+
+  public func stageCapture() -> StageFrameCapture? {
+    guard let writer = stagesGate.withLock({ $0 }), writer.admit() else { return nil }
+    return StageFrameCapture()
+  }
+
+  public func stages(frame: StageSnapshot) {
+    queue.async {
+      guard let part = self.part, let writer = part.stages else { return }
+      var snap = frame
+      if let index = part.index(forFrameT: frame.frameT) { snap.src = index }
+      writer.append(snap)
     }
   }
 
@@ -621,6 +687,9 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingS
     let endT = HostClock.now()
     part.timings?.finish(t: endT, sourceFrames: c.frames)
     part.live?.finish(t: endT)
+    part.resources?.finish(t: endT)
+    part.stages?.finish(t: endT)
+    if c.frames > 0 { exportFolder = part.folder }
     if c.frames == 0 {
       try? FileManager.default.removeItem(at: part.folder)
       print("[CaptureFeed] no frames, removed \(part.name)")
@@ -687,7 +756,8 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingS
           : TelemetryHeader.Depth(
             enabled: camera.hasDepth, sensor: "arkit", file: camera.hasDepth ? "\(name).lidar.bin" : nil
           ),
-        arkit: camera.arkit
+        arkit: camera.arkit,
+        arkitUnavailable: camera.arkitUnavailable
       )
     )
   }

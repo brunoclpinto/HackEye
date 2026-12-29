@@ -128,7 +128,7 @@ public nonisolated final class WorldTracks: @unchecked Sendable {
     // config
     let accelStatic: Double, accelMover: Double, rangeSigmaFrac: Double, bearingSigmaDeg: Double, rangeSigmaMin: Double
     let nonDepthRangeFactor: Double, initSpeedSigmaStatic: Double, initSpeedSigmaMover: Double, gateChi2: Double
-    let fovMarginDeg: Double, coastMaxS: Double, missDropFrames: Int, maxSigmaM: Double, behindDropM: Double
+    let fovMarginDeg: Double, coastMaxS: Double, maxSigmaM: Double, behindDropM: Double
     let maxRangeM: Double, horizonS: Double, itemRadiusM: Double, maxTracksOut: Int
     let headingSigmaDegPerS: Double, poseSigmaMaxS: Double, staticVelocityDamping: Double
     let dampingDirectionalS: Double, dampingDirectionalMinM: Double, dampingDirectionalRatio: Double
@@ -153,7 +153,7 @@ public nonisolated final class WorldTracks: @unchecked Sendable {
         rangeSigmaMin = d("rangeSigmaMinM", 0.1); nonDepthRangeFactor = d("nonDepthRangeFactor", 2.0)
         initSpeedSigmaStatic = d("initSpeedSigmaStaticMps", 0.3); initSpeedSigmaMover = d("initSpeedSigmaMoverMps", 2.0)
         gateChi2 = d("gateChi2", 9.21); fovMarginDeg = d("fovMarginDeg", 3.0); coastMaxS = d("coastMaxS", 4.0)
-        missDropFrames = cfg["missDropFrames"].int ?? 3; maxSigmaM = d("maxSigmaM", 3.0); behindDropM = d("behindDropM", 2.0)
+        maxSigmaM = d("maxSigmaM", 3.0); behindDropM = d("behindDropM", 2.0)
         maxRangeM = d("maxRangeM", 30.0); horizonS = d("horizonS", 8.0); maxTracksOut = cfg["maxTracksOut"].int ?? 40
         headingSigmaDegPerS = d("headingSigmaDegPerS", 0.5); poseSigmaMaxS = d("poseSigmaMaxS", 4.0)
         staticVelocityDamping = d("staticVelocityDamping", 0.5); dampingDirectionalS = d("dampingDirectionalS", 1.0)
@@ -420,7 +420,7 @@ public nonisolated final class WorldTracks: @unchecked Sendable {
                     tr.state = "missing"
                     tr.miss += 1
                     if tr.missT0 == nil { tr.missT0 = t }
-                    let gone = tr.miss >= missDropFrames && t - (tr.missT0 ?? t) >= missDropS - 1e-9
+                    let gone = t - (tr.missT0 ?? t) >= missDropS - 1e-9  // v26.6.11: seconds only (the 3-frame floor went)
                     if gone && !drop && reviveS > 0 {  // kept (unseen in the output) for re-identification
                         tracks[tr.id] = nil
                         if link[tr.tid] == tr.id { link[tr.tid] = nil }

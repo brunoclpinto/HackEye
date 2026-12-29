@@ -24,28 +24,30 @@ public nonisolated struct LegacyRandomState: Sendable {
         pos = 624
     }
 
-    private mutating func generate() {
+    /// The twist of all 624 words (`mt19937_gen`), on a raw pointer.
+    @inline(__always)
+    private static func twist(_ key: UnsafeMutablePointer<UInt32>) {
         let n = 624, m = 397
         let upper: UInt32 = 0x8000_0000, lower: UInt32 = 0x7fff_ffff, matrixA: UInt32 = 0x9908_b0df
         var i = 0
         while i < n - m {
             let y = (key[i] & upper) | (key[i + 1] & lower)
-            key[i] = key[i + m] ^ (y >> 1) ^ ((y & 1) == 0 ? 0 : matrixA)
+            key[i] = key[i + m] ^ (y >> 1) ^ ((0 &- (y & 1)) & matrixA)
             i += 1
         }
         while i < n - 1 {
             let y = (key[i] & upper) | (key[i + 1] & lower)
-            key[i] = key[i + m - n] ^ (y >> 1) ^ ((y & 1) == 0 ? 0 : matrixA)
+            key[i] = key[i + m - n] ^ (y >> 1) ^ ((0 &- (y & 1)) & matrixA)
             i += 1
         }
         let y = (key[n - 1] & upper) | (key[0] & lower)
-        key[n - 1] = key[m - 1] ^ (y >> 1) ^ ((y & 1) == 0 ? 0 : matrixA)
-        pos = 0
+        key[n - 1] = key[m - 1] ^ (y >> 1) ^ ((0 &- (y & 1)) & matrixA)
     }
 
-    /// `mt19937_next32` (genrand_int32).
-    public mutating func nextUInt32() -> UInt32 {
-        if pos == 624 { generate() }
+    /// `mt19937_next32` on a raw pointer and a local position.
+    @inline(__always)
+    private static func next32(_ key: UnsafeMutablePointer<UInt32>, _ pos: inout Int) -> UInt32 {
+        if pos == 624 { twist(key); pos = 0 }
         var y = key[pos]
         pos += 1
         y ^= y >> 11
@@ -55,60 +57,131 @@ public nonisolated struct LegacyRandomState: Sendable {
         return y
     }
 
-    public mutating func nextUInt64() -> UInt64 { (UInt64(nextUInt32()) << 32) | UInt64(nextUInt32()) }
+    /// The smallest all-ones mask covering `max` (numpy's shift cascade), for `max > 0`.
+    @inline(__always)
+    private static func mask(_ max: UInt64) -> UInt64 { UInt64.max >> UInt64(max.leadingZeroBitCount) }
 
-    /// `random_interval(max)`: uniform in [0, max] by masked rejection.
-    public mutating func randomInterval(_ max: UInt64) -> UInt64 {
+    /// `random_interval(max)` on a raw pointer and a local position.
+    @inline(__always)
+    private static func interval(_ key: UnsafeMutablePointer<UInt32>, _ pos: inout Int, _ max: UInt64) -> UInt64 {
         if max == 0 { return 0 }
-        var mask = max
-        mask |= mask >> 1; mask |= mask >> 2; mask |= mask >> 4; mask |= mask >> 8; mask |= mask >> 16; mask |= mask >> 32
+        let mask = mask(max)
         if max <= 0xffff_ffff {
+            let m32 = UInt32(truncatingIfNeeded: mask), max32 = UInt32(truncatingIfNeeded: max)
             while true {
-                let v = UInt64(nextUInt32()) & mask
-                if v <= max { return v }
+                let v = next32(key, &pos) & m32
+                if v <= max32 { return UInt64(v) }
             }
         }
         while true {
-            let v = nextUInt64() & mask
+            let hi = UInt64(next32(key, &pos))
+            let v = ((hi << 32) | UInt64(next32(key, &pos))) & mask
             if v <= max { return v }
         }
     }
 
-    /// `permutation(n)`: `arange(n)` shuffled (Fisher-Yates from the end, `random_interval`).
-    public mutating func permutation(_ n: Int) -> [Int] {
-        var a = Array(0..<n)
-        var i = n - 1
-        while i >= 1 {
-            let j = Int(randomInterval(UInt64(i)))
-            a.swapAt(i, j)
-            i -= 1
-        }
-        return a
+    /// `mt19937_next32` (genrand_int32).
+    public mutating func nextUInt32() -> UInt32 {
+        var p = pos
+        let v = key.withUnsafeMutableBufferPointer { Self.next32($0.baseAddress!, &p) }
+        pos = p
+        return v
     }
 
+    public mutating func nextUInt64() -> UInt64 { (UInt64(nextUInt32()) << 32) | UInt64(nextUInt32()) }
+
+    /// `random_interval(max)`: uniform in [0, max] by masked rejection.
+    public mutating func randomInterval(_ max: UInt64) -> UInt64 {
+        var p = pos
+        let v = key.withUnsafeMutableBufferPointer { Self.interval($0.baseAddress!, &p, max) }
+        pos = p
+        return v
+    }
+
+    /// The first `keep` entries of `permutation(n)`: `arange(n)` shuffled (Fisher-Yates from the end,
+    /// `random_interval`). The whole shuffle is drawn (the stream is the same as the full permutation's).
+    private mutating func shuffled(_ n: Int, keep: Int) -> [Int] {
+        var p = pos
+        if keep >= 1, keep <= 4, keep < n, n - 1 <= 0xffff_ffff {
+            // Only the first `keep` entries are wanted: draw every j (the stream is the full shuffle's), then undo the
+            // swaps backwards on the `keep` final positions; where they started is their value (arange).
+            let js = [UInt32](unsafeUninitializedCapacity: n - 1) { b, count in
+                key.withUnsafeMutableBufferPointer { kb in
+                    let k = kb.baseAddress!
+                    var i = n - 1, w = 0
+                    while i >= 1 {
+                        b[w] = UInt32(truncatingIfNeeded: Self.interval(k, &p, UInt64(i)))
+                        w += 1
+                        i -= 1
+                    }
+                }
+                count = n - 1
+            }
+            pos = p
+            var q = (0, 1, 2, 3)
+            js.withUnsafeBufferPointer { jb in
+                var i = 1
+                while i < n {
+                    let j = Int(jb[n - 1 - i])
+                    q.0 = q.0 == i ? j : (q.0 == j ? i : q.0)
+                    q.1 = q.1 == i ? j : (q.1 == j ? i : q.1)
+                    q.2 = q.2 == i ? j : (q.2 == j ? i : q.2)
+                    q.3 = q.3 == i ? j : (q.3 == j ? i : q.3)
+                    i += 1
+                }
+            }
+            return Array([q.0, q.1, q.2, q.3][0..<keep])
+        }
+        let out = [Int](unsafeUninitializedCapacity: n) { a, count in
+            for i in 0..<n { a[i] = i }
+            key.withUnsafeMutableBufferPointer { kb in
+                let k = kb.baseAddress!
+                var i = n - 1
+                while i >= 1 {
+                    let j = Int(Self.interval(k, &p, UInt64(i)))
+                    let t = a[i]; a[i] = a[j]; a[j] = t
+                    i -= 1
+                }
+            }
+            count = n
+        }
+        pos = p
+        return keep >= n ? out : Array(out[0..<keep])
+    }
+
+    /// `permutation(n)`: `arange(n)` shuffled (Fisher-Yates from the end, `random_interval`).
+    public mutating func permutation(_ n: Int) -> [Int] { shuffled(n, keep: n) }
+
     /// `choice(n, size, replace=False)` without weights = `permutation(n)[:size]`.
-    public mutating func choiceNoReplace(_ n: Int, _ size: Int) -> [Int] { Array(permutation(n).prefix(size)) }
+    public mutating func choiceNoReplace(_ n: Int, _ size: Int) -> [Int] { shuffled(n, keep: max(0, size)) }
 
     /// `randint(low, high, size=count)` (int64): masked rejection on 32-bit draws while the range fits.
     public mutating func randint(_ low: Int, _ high: Int, count: Int) -> [Int] {
         let rng = UInt64(high - 1 - low)
         if rng == 0 { return [Int](repeating: low, count: count) }
-        var mask = rng
-        mask |= mask >> 1; mask |= mask >> 2; mask |= mask >> 4; mask |= mask >> 8; mask |= mask >> 16; mask |= mask >> 32
+        let mask = Self.mask(rng)
+        var p = pos
         var out = [Int]()
         out.reserveCapacity(count)
-        for _ in 0..<count {
-            if rng <= 0xffff_ffff {
-                if rng == 0xffff_ffff { out.append(low + Int(nextUInt32())); continue }
-                var v: UInt64
-                repeat { v = UInt64(nextUInt32()) & mask } while v > rng
-                out.append(low + Int(v))
-            } else {
-                var v: UInt64
-                repeat { v = nextUInt64() & mask } while v > rng
-                out.append(low + Int(v))
+        key.withUnsafeMutableBufferPointer { kb in
+            let k = kb.baseAddress!
+            for _ in 0..<count {
+                if rng <= 0xffff_ffff {
+                    if rng == 0xffff_ffff { out.append(low + Int(Self.next32(k, &p))); continue }
+                    var v: UInt64
+                    repeat { v = UInt64(Self.next32(k, &p)) & mask } while v > rng
+                    out.append(low + Int(v))
+                } else {
+                    var v: UInt64
+                    repeat {
+                        let hi = UInt64(Self.next32(k, &p))
+                        v = ((hi << 32) | UInt64(Self.next32(k, &p))) & mask
+                    } while v > rng
+                    out.append(low + Int(v))
+                }
             }
         }
+        pos = p
         return out
     }
 }

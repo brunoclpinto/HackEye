@@ -2,7 +2,7 @@
 //  DeviceConfig.swift
 //  HackEye
 //
-//  The frozen device config (HKA26.2, common/docs/device-parity.md section 1): `hkm-v26.5.22.json`, bundled from
+//  The device config (common/docs/device-parity.md section 1): `hkm-v26.6.11.json` (frozen at v26.5.22 in HKA26.2), bundled from
 //  Models/Workflows/Live/Resources. The app reads every constant of the Lab default from here and never hardcodes
 //  one that is in it. `collision`, `worldmap` and `sounds` are kept as JSON trees (the Python reads them as dicts);
 //  `inference` is typed.
@@ -11,7 +11,8 @@
 import Foundation
 
 public nonisolated struct DeviceConfig: Sendable {
-    public static let resourceName = "hkm-v26.5.22"
+    /// The bundled device config (HKA26.3 A1.1: Lab v26.6.11, provisional until the Lab re-export L1.1 reproduces its sha).
+    public static let bundledName = "hkm-v26.6.11"
 
     public let spec: String
     public let labVersion: String
@@ -35,7 +36,7 @@ public nonisolated struct DeviceConfig: Sendable {
 
     /// The bundled config. Throws when it is missing, malformed or its hash does not match.
     public static func bundled(_ bundle: Bundle = .main) throws -> DeviceConfig {
-        guard let url = bundle.url(forResource: resourceName, withExtension: "json") else {
+        guard let url = bundle.url(forResource: bundledName, withExtension: "json") else {
             throw ConfigError.missingResource
         }
         return try DeviceConfig(data: Data(contentsOf: url))

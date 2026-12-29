@@ -72,4 +72,29 @@ struct CaptureSettingsTests {
       #expect(settings.side == .center)
     }
   }
+
+  @Test func migrationRemovesTheRetiredKeysAndKeepsTheRest() {
+    withDefaults { defaults in
+      defaults.set(false, forKey: "live.guidance")
+      defaults.set(true, forKey: "captureFeed.arkit")
+      defaults.set("head", forKey: CaptureSettings.Key.location)
+
+      LegacySettingsMigration.run(defaults)
+      LegacySettingsMigration.run(defaults)  // idempotent
+
+      #expect(defaults.object(forKey: "live.guidance") == nil)
+      #expect(defaults.object(forKey: "captureFeed.arkit") == nil)
+      #expect(CaptureSettings.current(defaults).location == .head)
+    }
+  }
+
+  @MainActor
+  @Test func liveRunsWithoutCaptureFeedAndRecordsWithIt() {
+    var off = CaptureSettings.current(UserDefaults(suiteName: UUID().uuidString)!)
+    off.enabled = false
+    #expect(CameraViewModel.workflows(capture: off).map(\.id) == ["live"])
+    var on = off
+    on.enabled = true
+    #expect(CameraViewModel.workflows(capture: on).map(\.id) == ["CaptureFeed", "live"])
+  }
 }

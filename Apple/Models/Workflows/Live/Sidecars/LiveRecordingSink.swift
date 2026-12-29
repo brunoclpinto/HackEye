@@ -11,7 +11,7 @@
 import Foundation
 
 public nonisolated protocol LiveRecordingSink: AnyObject, Sendable {
-  /// Opens `<name>.timings.jsonl` and `<name>.live.jsonl` in the current part (and in every later part) with
+  /// Opens `<name>.timings.jsonl`, `<name>.live.jsonl` and `<name>.resources.jsonl` in the current part (and in every later part) with
   /// the headers built from `info`. Call once, after the recording started.
   func beginLive(info: LiveSidecarInfo)
   /// One processed frame.
@@ -20,4 +20,17 @@ public nonisolated protocol LiveRecordingSink: AnyObject, Sendable {
   func timings(motion: TimingsMotion)
   /// One speech / tone / beeps event.
   func live(event: LiveEvent)
+  /// HKA26.3 A0.7: one resources sample (once a second while the session runs).
+  func resources(sample: ResourcesSample)
+  /// HKA26.3 A2: a capture for the next analysed frame's stage record, or nil when no stage record is being written
+  /// (no recording, the switch is off, or the writer is behind: that frame is dropped and counted).
+  func stageCapture() -> StageFrameCapture?
+  /// HKA26.3 A2: the analysed frame's stage record (the snapshot's `src` is filled in by the recorder).
+  func stages(frame: StageSnapshot)
+}
+
+extension LiveRecordingSink {
+  public func resources(sample: ResourcesSample) {}
+  public func stageCapture() -> StageFrameCapture? { nil }
+  public func stages(frame: StageSnapshot) {}
 }

@@ -175,13 +175,16 @@ public nonisolated struct CameraCaptureInfo: Sendable {
   /// Set when the frames come from an ARKit session (HKA26.2): the header gets `depth.sensor = "arkit"` and
   /// an `arkit` block.
   public var arkit: ARKitCaptureInfo?
+  /// Set when the session runs on AVCapture although ARKit is the default (HKA26.3).
+  public var arkitUnavailable: ARKitUnavailable?
 
   public init(
     source: Source, deviceType: String, position: String, uniqueID: String,
     formatW: Int, formatH: Int, fieldOfViewDeg: Double?, geometricDistortionCorrection: Bool?,
     stabilization: String, zoom: Double?, hdr: Bool?, colorSpace: String?,
     intrinsicsDelivery: Bool, fps: Double, orientation: VideoOrientation?,
-    rotationAppliedDeg: Int, hasDepth: Bool, arkit: ARKitCaptureInfo? = nil
+    rotationAppliedDeg: Int, hasDepth: Bool, arkit: ARKitCaptureInfo? = nil,
+    arkitUnavailable: ARKitUnavailable? = nil
   ) {
     self.source = source
     self.deviceType = deviceType
@@ -201,6 +204,7 @@ public nonisolated struct CameraCaptureInfo: Sendable {
     self.rotationAppliedDeg = rotationAppliedDeg
     self.hasDepth = hasDepth
     self.arkit = arkit
+    self.arkitUnavailable = arkitUnavailable
   }
 }
 

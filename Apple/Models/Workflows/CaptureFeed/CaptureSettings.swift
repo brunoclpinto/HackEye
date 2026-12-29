@@ -32,8 +32,6 @@ public nonisolated struct CaptureSettings: Sendable {
     public static let side = "captureFeed.side"
     /// Metres; 0 means not set.
     public static let userHeightM = "captureFeed.userHeightM"
-    /// ARKit recording mode (HKA26.2): an ARSession replaces the AVCapture session. Default off.
-    public static let arkit = "captureFeed.arkit"
     /// Record the video at the analysis resolution (long side `workLongSide`) instead of the camera's. Default on.
     public static let workResolution = "captureFeed.workResolution"
   }
@@ -45,13 +43,10 @@ public nonisolated struct CaptureSettings: Sendable {
   public var location: MountLocation
   public var side: MountSide
   public var userHeightM: Double?
-  /// Record through ARKit (world tracking, sceneDepth, planes) instead of the AVCapture session. Only used
-  /// while `enabled` is on.
-  public var arkit = false
   /// Write the video at work resolution (`workLongSide`); the telemetry K is scaled to it.
   public var workResolution = true
 
-  /// Reads the saved settings (defaults: off, chest, center, no height, ARKit off).
+  /// Reads the saved settings (defaults: off, chest, center, no height).
   public static func current(_ defaults: UserDefaults = .standard) -> CaptureSettings {
     let height = defaults.double(forKey: Key.userHeightM)
     return CaptureSettings(
@@ -59,8 +54,18 @@ public nonisolated struct CaptureSettings: Sendable {
       location: MountLocation(rawValue: defaults.string(forKey: Key.location) ?? "") ?? .chest,
       side: MountSide(rawValue: defaults.string(forKey: Key.side) ?? "") ?? .center,
       userHeightM: height > 0 ? height : nil,
-      arkit: defaults.bool(forKey: Key.arkit),
       workResolution: defaults.object(forKey: Key.workResolution) as? Bool ?? true
     )
+  }
+}
+
+/// Settings that no longer exist (HKA26.3): a one-time, idempotent clean-up of their stored values.
+public nonisolated enum LegacySettingsMigration {
+  /// The ARKit switch and the Live guidance switch (both always on since HKA26.3).
+  public static let retiredKeys = ["captureFeed.arkit", "live.guidance"]
+
+  /// Removes `retiredKeys`. Safe to call at every launch.
+  public static func run(_ defaults: UserDefaults = .standard) {
+    for key in retiredKeys { defaults.removeObject(forKey: key) }
   }
 }

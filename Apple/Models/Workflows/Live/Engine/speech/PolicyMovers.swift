@@ -139,7 +139,7 @@ extension SpeechPolicy {
                 st.outSince = nil
             }
             guard it.ownOk, let own = it.own, !own.isEmpty, !stationary else {
-                st.cutRun = 0; st.aheadT0 = nil
+                st.cutRun = 0; st.cutT0 = nil; st.aheadT0 = nil
                 continue
             }
             let vf = own[0], vr = own[1]
@@ -151,13 +151,14 @@ extension SpeechPolicy {
                 && it.steps <= (cut["maxSteps"].double ?? 4.0)
                 && !cutWarned(t, tid, tracks)
             st.cutRun = into ? st.cutRun + 1 : 0
+            st.cutT0 = into ? (st.cutT0 ?? t) : nil  // v26.6.11: seconds, not frames
             let away = (it.distanceM * vf + lat * vr) / rng
             let ahead = abs(lat) <= lane && it.steps <= (ah["maxSteps"].double ?? 5.0)
                 && away >= (ah["minAwayMps"].double ?? 0.4) && abs(vr) <= (ah["maxLatMps"].double ?? 0.3)
                 && it.ownClosing != nil && it.ownClosing! <= (ah["maxCloseMps"].double ?? 0.3)
             if ahead { st.aheadT0 = st.aheadT0 ?? t } else { st.aheadT0 = nil }
             if fire != nil { continue }
-            if st.cutRun >= (cut["confirmFrames"].int ?? 2) && t - st.cutFired >= (cut["cooldownS"].double ?? 10.0) - 1e-9 {
+            if let c0 = st.cutT0, t - c0 >= (cut["confirmS"].double ?? 0.15) - 1e-9 && t - st.cutFired >= (cut["cooldownS"].double ?? 10.0) - 1e-9 {
                 fire = ("cut", it)
             } else if let a0 = st.aheadT0, t - a0 >= (ah["stableS"].double ?? 1.0) - 1e-9, !st.aheadDone,
                       t - st.aheadFired >= (ah["cooldownS"].double ?? 10.0) - 1e-9 {
@@ -171,7 +172,7 @@ extension SpeechPolicy {
         var st = moverState[it.trackId]!
         defer { moverState[it.trackId] = st }
         if kind == "cut" {
-            st.cutFired = t; st.cutRun = 0
+            st.cutFired = t; st.cutRun = 0; st.cutT0 = nil
             st.aheadDone = false
             let tpl = cfg["templates"]["cut"].string ?? "{label} cutting in front"
             return event(t, "final", Self.format(tpl, ["label": it.label]), it, "final")

@@ -188,39 +188,6 @@ public nonisolated protocol HorizonSource: AnyObject {
     func update(t: Double, pitchDeg: Double, hImg: Double, source: String) -> Double
 }
 
-/// The horizon row from the gravity pitch plus a slow image level ("gravity" / "fused").
-// py: engine/surface/horizon.py:HorizonGravity
-public nonisolated final class HorizonGravity: HorizonSource {
-    let rowsPerDeg: Double, tau: Double, weight: Double, lo: Double, hi: Double
-    var level: Double?
-    var n = 0
-    var prevT: Double?
-
-    public init(cfg: JSONValue, gh: Int, gw: Int, hfovDeg: Double, projection: String, lens: Lens?) {
-        let geo = Geometry(gh: gh, gw: gw, hfovDeg: hfovDeg, projection: projection, camH: 1.0, lens: lens)
-        rowsPerDeg = (geo.fisheye ? geo.fEq : geo.fPin) * Double.pi / 180.0 / Double(gh)
-        tau = cfg["levelTauS"].double ?? 30.0
-        weight = cfg["gravityWeight"].double ?? 0.5
-        let r = cfg["horizonValidRange"].doubles ?? [0.25, 0.75]
-        lo = r[0]; hi = r[1]
-    }
-
-    public func update(t: Double, pitchDeg: Double, hImg: Double, source: String) -> Double {
-        let raw = pitchDeg * rowsPerDeg
-        let dt = prevT.map { max(0.0, t - $0) } ?? 0.0
-        prevT = t
-        let d = hImg - raw
-        n += 1
-        if let l = level {
-            level = l + max(1.0 / Double(n), min(1.0, tau > 0 ? dt / tau : 1.0)) * (d - l)
-        } else {
-            level = d
-        }
-        let hg = min(hi, max(lo, (level ?? 0) + raw))
-        return source == "gravity" ? hg : hImg + weight * (hg - hImg)
-    }
-}
-
 /// The horizon row of a pinhole camera from its absolute IMU tilt alone (the mobile default): no level, no clamp.
 // py: engine/surface/horizon.py:HorizonAbsolute
 public nonisolated final class HorizonAbsolute: HorizonSource {

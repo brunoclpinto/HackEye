@@ -46,20 +46,11 @@ class CameraViewModel: ObservableObject {
     
     switch state {
       case .connected, .stopped:
+        LocationRecorder.requestAuthorizationIfNeeded()  // first camera start (was the Live guidance switch)
         await device.start()
         let capture = CaptureSettings.current()
-        let live = LiveSettings.enabled()
-        if
-          !camera.isRegistration,
-          capture.enabled || live,
-          await device.state == .started
-        {
-          // Capture feed records; Live guidance (HKA26.2) speaks and beeps, and writes its sidecars into the recording.
-          let recorder = capture.enabled ? CaptureFeedWorkflow(settings: capture) : nil
-          var workflows: [any FeedWorkflow] = []
-          if let recorder { workflows.append(recorder) }
-          if live { workflows.append(LiveWorkflow(sink: recorder, capture: capture)) }
-          hub.setWorkflows(workflows)
+        if !camera.isRegistration, await device.state == .started {
+          hub.setWorkflows(Self.workflows(capture: capture))
           if let info = await device.captureInfo() {
             await hub.start(camera: info)
           }
@@ -74,6 +65,17 @@ class CameraViewModel: ObservableObject {
     }
   }
   
+  /// The workflows of a camera session (HKA26.3): Live guidance always runs; Capture feed adds the recording,
+  /// and then the live workflow writes its timings and live sidecars into it. With Capture feed off nothing is
+  /// written.
+  static func workflows(capture: CaptureSettings) -> [any FeedWorkflow] {
+    let recorder = capture.enabled ? CaptureFeedWorkflow(settings: capture) : nil
+    var workflows: [any FeedWorkflow] = []
+    if let recorder { workflows.append(recorder) }
+    workflows.append(LiveWorkflow(sink: recorder, capture: capture))
+    return workflows
+  }
+
   /// Ends the recording, if any: finishes the files. Safe to call at any time.
   func endCapture() async {
     await hub.stop()
@@ -87,6 +89,13 @@ class CameraViewModel: ObservableObject {
       for await state in await camera.stateUpdates() {
         self.state = state
         self.action = self.actionForState(state)
+        if
+          state == .connected, let iphone = camera as? CameraIphone,
+          await iphone.takeRestartedAfterFailure()
+        {
+          // The ARSession failed and the camera is back on AVCapture: start it and its workflows again.
+          await self.performAction()
+        }
         switch state {
           case .stopping, .stopped, .disconnecting, .disconnected, .forceDisconnect:
             // The camera stopped or was lost: finish the files (no-op when nothing records).

@@ -60,11 +60,13 @@ public nonisolated func resolveSettings(
     userHeightM: Double? = nil, cameraLocation: String? = nil, cameraSide: String? = nil,
     objectDistance odIn: String? = nil, useHorizon: Bool? = nil
 ) -> CollisionSettings {
-    let defMount = config["defaultMount"].string ?? ""
-    var mount = mountIn ?? defMount
-    if config["mountPresets"][mount].isNull { mount = defMount }
-    let preset = config["mountPresets"][mount]
-    let hfov = hfovDeg ?? config["defaultHfovDeg"].double ?? 0
+    // v26.6.2: the one phone default (`defaultCamera`; `mount` is only its label and the argument is ignored: a phone
+    // recording carries its mount in the header). v26.6.3: no default field of view (the Lab raises `NoLensError`;
+    // every caller here passes the device's)
+    _ = mountIn
+    let preset = config["defaultCamera"]
+    let mount = preset["mount"].string ?? ""
+    let hfov = hfovDeg ?? 0
     let distanceSource = EngineSettings.distanceSources.contains(dsIn) ? dsIn : "ground"
     let body = config["body"]
     var bodyH: Double?, loc: String?, side: String?

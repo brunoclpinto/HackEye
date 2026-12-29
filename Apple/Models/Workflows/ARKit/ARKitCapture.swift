@@ -3,7 +3,7 @@
 //  HackEye
 //
 //  The ARKit capture backend (HKA26.2, contract `common/docs/device-parity.md` section 5). It replaces the
-//  AVCapture session of `CameraIphone` while Capture feed and the ARKit toggle are on: an `ARSession` with
+//  AVCapture session of `CameraIphone` on the Wide camera wherever world tracking runs (HKA26.3): an `ARSession` with
 //  world tracking delivers the same `CameraEvent`s, so the recording workflow stays as it is.
 //
 //  - Frames: `ARFrame.capturedImage` (420f, sensor-landscape like the AVCapture buffers, so the writers rotate
@@ -33,13 +33,19 @@ public nonisolated final class ARKitCapture: NSObject, ARSessionDelegate, @unche
   private let events: @Sendable (CameraEvent) -> Void
   private let orientation: DeviceOrientationBox
   private let clock: ARKitClock
+  /// Called once when the session fails (`didFailWithError`), after the interruption event.
+  private let onFailure: @Sendable () -> Void
 
   // Plane state, touched only on `queue` (the session's delegate queue).
   private var knownPlanes: [UUID: TelemetryPlane] = [:]
   private var lastPlaneEmit: [UUID: Double] = [:]
   private static let planeUpdateInterval = 0.5
 
-  init(orientation: DeviceOrientationBox, events: @escaping @Sendable (CameraEvent) -> Void) {
+  init(
+    orientation: DeviceOrientationBox, events: @escaping @Sendable (CameraEvent) -> Void,
+    onFailure: @escaping @Sendable () -> Void = {}
+  ) {
+    self.onFailure = onFailure
     self.orientation = orientation
     self.events = events
     let clock = ARKitClock.measure()
@@ -179,6 +185,7 @@ public nonisolated final class ARKitCapture: NSObject, ARSessionDelegate, @unche
         hostTime: HostClock.now(), began: true, reason: "runtimeError: \(error.localizedDescription)"
       )
     )
+    onFailure()
   }
 
   // MARK: - Helpers
