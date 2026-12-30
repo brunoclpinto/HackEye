@@ -1,5 +1,12 @@
 # HackEye iOS Project Memory
 
+## Xcode implementation rules (user, 2026-12-30: standing for every milestone)
+1. **Full development, with light testing on the simulators.** Build, plus the unit and parity suites a step touches, on the simulator. No device runs during development.
+2. **The whole plan in one go.** Run every step of the plan back to back, without stopping for approval between steps. Stop only for a real blocker that needs the user.
+3. **Full test and deep corrections at the end, on the device.** When development is done, ask the user for the device session: the full suites on the A14, the device checks and the walks. Then make the deep corrections from the results.
+
+Current plan: `docs/plans/HKA26.5.md` (branch `HKL26.7`).
+
 ## Project Overview
 iOS camera-based computer vision app to help visually impaired users perceive their surroundings. The perception pipeline is being rebuilt under new specs (v26.4 perception student: seg + metric depth, see `memory/a14_student_benchmark.md`).
 Version **HackEye 26.1** (`MARKETING_VERSION = 26.1`, branch `HK26.1`, since merged into main and deleted; new branches are `HKA<YY>.<major>`): bus detection (model, detector, tracker, flows, `BusApproachTracker`), the `DevDebug` frame saver (`SaveMov.swift` / `DebugFrameSaver`), the `HackEye-cli` target, and the Cityscapes safety segmentation (`SafetySegmentation.swift`, `YOLOModel.parseDetections`) were removed; the `yolo26s-semINT8512x896` model moved to `HackEyeBenchmarks/` as the timing baseline for the student. `CameraViewModel.processFrame` is an empty frame sink until the new pipeline lands. Offline debugging moves to Lab recordings (see In-progress work).
