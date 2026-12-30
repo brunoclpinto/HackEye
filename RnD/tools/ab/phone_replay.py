@@ -31,10 +31,12 @@ frame 0, ``--start`` only limits the comparison), ``--stride`` (compare every N-
 frames, in the json under ``dump``).
 
 Replay inputs the Lab only approximates (the phone's real values are not in any sidecar), with switches to test what they cost:
-``--finish-lead S`` sets each frame's sensor cutoff to ``frame finish time - S`` (default: the Lab's ``read_frame_timings`` rule,
-``finish - totalMs``; on 0066 / 0063 the phone's frame 0 matches exactly with S about 0.017), ``--lens first`` takes the lens K from
-the median of the first frames' K like the phone's K ring (default: the whole recording's median K, the Lab's), ``--cutoff-shift``
-adds a constant to every cutoff. Image motion is the source-frame times with NaN values (the ARKit-live phone computes none)."""
+``--finish-lead S`` sets each frame's sensor cutoff to ``frame finish time - S`` (default: the Lab's ``requests.frame_cutoff``,
+finish minus the rule stages' time, the moment ``LiveRunner.step`` pulls the samples), ``--lens`` ``phone`` (default: the median K of
+the frames the phone's analysis was offered up to its first analysed frame, ``requests.lens_frame_times``) | ``median`` (the whole
+recording) | ``first`` (every telemetry frame up to the first cutoff), ``--cutoff-shift`` adds a constant to every cutoff. The LiDAR
+frame is ``collision.lidar_provider``'s estimate of the phone's own depth frame (``lidar.bin`` keeps every 2nd depth frame, never
+an analysed one). Image motion is the source-frame times with NaN values (the ARKit-live phone computes none)."""
 
 from __future__ import annotations
 
@@ -430,13 +432,14 @@ def build_inputs(
     end_t: float | None,
     cutoff_shift: float = 0.0,
     finish_lead: float | None = None,
-    lens_mode: str = "median",
+    lens_mode: str = "phone",
 ) -> tuple[Inputs, PhoneRecord]:
     """Everything the runner needs, from the recording's folder: the phone's frame list + cutoffs (timings), its grids (bin), the
     telemetry sensors, the LiDAR provider, the settings the Lab derives for the recording."""
     import dataclasses
 
     import collision
+    from engine.egosignals import iphone
     from lab import collisions, recordings
     from lab.stages import collision as stage_collision
     from lab.store import requests as store_requests
@@ -482,8 +485,8 @@ def build_inputs(
         times[k] = fr.video_t if fr is not None else t_host
         if fr is not None:
             max_dt = max(max_dt, abs(fr.video_t - t_host))
-        tt, tm = d.get("t"), d.get("totalMs")
-        cutoff[k] = float(tt) - float(tm) / 1000.0 - t0 if tt is not None and tm is not None else times[k] + 0.1
+        tt = d.get("t")
+        cutoff[k] = store_requests.frame_cutoff(d) - t0 if tt is not None else times[k] + 0.1
         if finish_lead is not None and tt is not None:
             cutoff[k] = float(tt) - finish_lead - t0
         cutoff[k] += cutoff_shift
@@ -512,9 +515,15 @@ def build_inputs(
         raise SystemExit(f"{name}: no telemetry")
     header_hfov = (rec.get("headerDefaults") or {}).get("hfovDeg")
     stored = recordings.get_settings(name, device["collision"]["defaultCamera"]["mount"])
-    if lens_mode == "first":  # the phone's lens = the median K of the frames it has when its run starts
+    if lens_mode == "first":  # diagnostic: every telemetry frame up to the first cutoff
         sens, header_hfov = _lens_of_first_frames(sens, float(cutoff[0]))
         stored = {**stored, "hfovDeg": header_hfov}
+    elif lens_mode == "phone":  # the phone's lens = the median K of the frames its analysis was offered up to its first frame
+        lens_t = store_requests.lens_frame_times(rec, timings_path.name)
+        new = iphone.lens_of_frames(sens, lens_t) if lens_t else None
+        if new is not None:
+            sens, header_hfov = new, float(new["lens"]["hfovDeg"])
+            stored = {**stored, "hfovDeg": header_hfov}
     cfg = pg.config_for_mode(device, "lidar")
     settings = collision.resolve_settings(
         cfg,
@@ -729,7 +738,7 @@ def replay(
     dump_below: int = 0,
     cutoff_shift: float = 0.0,
     finish_lead: float | None = None,
-    lens_mode: str = "median",
+    lens_mode: str = "phone",
     ignore: tuple[str, ...] = KNOWN_LIVE_DIFFERENCES,
 ) -> dict[str, Any]:
     """Run the replay and return the report document (``dump`` = both full values of the differing writes of the first
@@ -813,7 +822,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dump-frames", type=int, default=0, help="keep both full values of every differing write of the first N frames")
     ap.add_argument("--cutoff-shift", type=float, default=0.0, help="diagnostic: seconds added to every sensor cutoff")
     ap.add_argument("--finish-lead", type=float, default=None, help="diagnostic: cutoff = frame finish time minus this (s)")
-    ap.add_argument("--lens", choices=("median", "first"), default="median", help="diagnostic: lens K = whole-recording median | the frames up to the first analysed frame")
+    ap.add_argument("--lens", choices=("phone", "median", "first"), default="phone", help="lens K = the phone's (frames offered to its analysis up to the first frame) | whole-recording median | every telemetry frame up to the first cutoff")
     ap.add_argument("--ignore", default=",".join(KNOWN_LIVE_DIFFERENCES), help="comma list of stage.attr left out of the diff ('' = none)")
     ap.add_argument("--device-config", default=None, help=f"path of the device config (default common/config/device/{DEFAULT_DEVICE})")
     ap.add_argument("--out", default="/tmp/phone_replay", help="output directory")

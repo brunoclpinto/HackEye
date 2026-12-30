@@ -302,6 +302,38 @@ def lens_from(header: dict[str, Any], frame_k: Arr) -> dict[str, Any] | None:
     }
 
 
+def lens_of_frames(sens: dict[str, Any], frame_times: Any, tol_s: float = 1e-3) -> dict[str, Any] | None:
+    """v26.7.0: ``sens["lens"]`` rebuilt from the per-frame K of the given frames only.
+
+    ``frame_times`` are video-clock times; each takes the telemetry frame nearest to it within ``tol_s`` (a time
+    with no such frame is left out). The phone builds its lens once, when its runner is created, from the K of
+    the frames offered to its analysis so far (``LiveSensors`` median), not of the whole recording. Returns a
+    copy of the sensors with the new ``lens`` (the cached original is never touched), or None when no frame is
+    usable (the caller keeps the whole-recording lens)."""
+    lens = sens.get("lens")
+    ft, fk = sens.get("frame_t"), sens.get("frame_K")
+    if not lens or ft is None or fk is None or not len(ft):
+        return None
+    ft, fk = np.asarray(ft, dtype=float), np.asarray(fk, dtype=float)
+    order = np.argsort(ft, kind="stable")
+    ft, fk = ft[order], fk[order]
+    pick = []
+    for t in np.asarray(frame_times, dtype=float):
+        j = int(np.clip(np.searchsorted(ft, t), 1, len(ft) - 1)) if len(ft) > 1 else 0
+        c = j if len(ft) == 1 or abs(ft[j] - t) < abs(ft[j - 1] - t) else j - 1
+        if abs(ft[c] - t) <= tol_s and np.isfinite(fk[c]).all():
+            pick.append(c)
+    if not pick:
+        return None
+    k = np.median(fk[pick], axis=0)
+    if not k[0] > 0:
+        return None
+    new = dict(lens)
+    new.update(fx=float(k[0]), fy=float(k[1]), cx=float(k[2]), cy=float(k[3]))
+    new["hfovDeg"] = float(math.degrees(2.0 * math.atan(float(lens["w"]) / (2.0 * k[0]))))
+    return {**sens, "lens": new}
+
+
 def extract(path: str) -> dict[str, Any] | None:
     """The sensors dict of one recording's telemetry (see the module docstring), or None without any IMU."""
     tel = read_telemetry(path)

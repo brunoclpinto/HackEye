@@ -243,8 +243,13 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
     if tick_cutoffs is not None:  # v26.6.0: read by the collision pass, aligned with the de-duplicated frames
         cutoffs = store_requests.collapse_cutoffs(seen)
         if len(cutoffs) == len(times):
+            # v26.7.0: ``lens_t`` = the frames the phone's lens is the median K of (``store_requests.lens_frame_times``)
+            lens_t = store_requests.lens_frame_times(rec, str(req["frameTimesFrom"])) or []
             np.savez_compressed(
-                out / "sensor_cutoff.npz", t=np.array(times, np.float64), cutoff=np.array(cutoffs, np.float64)
+                out / "sensor_cutoff.npz",
+                t=np.array(times, np.float64),
+                cutoff=np.array(cutoffs, np.float64),
+                lens_t=np.array(lens_t, np.float64),
             )
     if depth_model is not None:
         depth_fields: dict[str, Any] = {

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from engine.egosignals import iphone
 from lab import recordings
 from lab.stages import worldmap as stage_worldmap
 from lab.store import constants, runs, util
@@ -38,29 +39,57 @@ def ego_sources(sens: dict[str, Any] | None) -> dict[str, Any] | None:
     return {"source": sens.get("source"), "body": "host", "tilt": tilt}
 
 
+LIDAR_EXACT_S = 0.001  # a LiDAR record this close (video time) to the frame time is the frame's own sample
+
+
 def lidar_provider(rec: dict[str, Any] | None, depth_hw: tuple[int, int], hold_out: int = 0) -> Any:
-    """v26.5.2: the engine's LiDAR input: ``t -> (h, w) float32 LiDAR depth (m, NaN = none) on the depth grid`` of
-    the LiDAR frame
-    nearest to video time ``t`` (within 70 ms, ``stages.lidar.to_grid``: the spec's alignment rule), or None.
-    ``hold_out`` n > 0:
-    every n-th LiDAR frame (record index % n == 0) is withheld (None), for the held-out score. None without LiDAR
-    (the engine
-    never reads files)."""
+    """v26.5.2: the engine's LiDAR input: ``t -> (h, w) float32 LiDAR depth (m, NaN = none) on the depth grid`` at
+    video time ``t`` (``stages.lidar.to_grid``: the spec's alignment rule), or None. v26.7.0: the phone uses
+    the depth of the analysed frame itself, but ``lidar.bin`` keeps every 2nd depth frame
+    (``CaptureFeedWorkflow.depthStride``) and the analysed frames (every 6th, even) are never among them, so
+    no record sits at the frame time. The frame's sample is estimated as the time-weighted mean of the two
+    records around ``t`` (a cell is NaN when either has no measurement; on 0066 / 0063 the median error of the
+    LiDAR scale against the phone's is 0.0027 / 0.0029, nearest record 0.0057 / 0.0062, equal weights fit
+    best); a record within ``LIDAR_EXACT_S`` of ``t`` is used as it is, and a single record within 70 ms stays
+    the answer when there is none on the other side. ``hold_out`` n > 0: the frames whose nearest record
+    (index % n == 0) is withheld give None, for the held-out score. None without LiDAR (the engine never reads
+    files)."""
+    from engine.egosignals.lidar import MAX_VIDEO_GAP_S as gap
     from lab.stages import lidar as stage_lidar
 
     reader = stage_lidar.open_reader(rec)
     if reader is None:
         return None
     cache: dict[int, np.ndarray[Any, Any]] = {}
+    vt = np.asarray(reader.video_t, dtype=float)
+    order = np.argsort(vt, kind="stable")
+    sv = vt[order]
+
+    def grid(k: int) -> np.ndarray[Any, Any]:
+        if k not in cache:
+            if len(cache) >= 4:
+                cache.pop(next(iter(cache)))
+            cache[k] = stage_lidar.to_grid(reader.read(k)[0], depth_hw[1], depth_hw[0])
+        return cache[k]
 
     def at(t: float) -> np.ndarray[Any, Any] | None:
         k = reader.at_video_t(float(t))
         if k is None or (hold_out > 0 and k % hold_out == 0):
             return None
-        if k not in cache:
-            cache.clear()
-            cache[k] = stage_lidar.to_grid(reader.read(k)[0], depth_hw[1], depth_hw[0])
-        return cache[k]
+        tt = float(t)
+        if abs(vt[k] - tt) <= LIDAR_EXACT_S:
+            return grid(k)
+        j = int(np.searchsorted(sv, tt))  # the records either side of t, in time order
+        if not 0 < j < len(sv):
+            return grid(k)
+        lo, hi = int(order[j - 1]), int(order[j])
+        if tt - sv[j - 1] > gap or sv[j] - tt > gap or sv[j] <= sv[j - 1]:
+            return grid(k)
+        w = (tt - sv[j - 1]) / (sv[j] - sv[j - 1])
+        a, b = grid(lo), grid(hi)
+        with np.errstate(invalid="ignore"):
+            g = np.where(np.isfinite(a) & np.isfinite(b), (1.0 - w) * a + w * b, np.nan)
+        return g.astype(np.float32)
 
     return at
 
@@ -120,6 +149,17 @@ def sensor_cutoff_for(run_dir: Path, times: np.ndarray[Any, Any]) -> np.ndarray[
     if len(t) != len(times) or not np.allclose(t, times):
         return None
     return np.asarray(c, dtype=np.float64)
+
+
+def lens_times_for(run_dir: Path) -> np.ndarray[Any, Any] | None:
+    """v26.7.0: the video times of the frames the phone built its lens from (``sensor_cutoff.npz`` ``lens_t``), or None
+    (a run made before v26.7.0, or without the phone's frame list): the lens is then the whole recording's median K."""
+    f = run_dir / "sensor_cutoff.npz"
+    if not f.exists():
+        return None
+    with np.load(f) as z:
+        lt = z["lens_t"] if "lens_t" in z.files else None
+    return None if lt is None or not len(lt) else np.asarray(lt, dtype=np.float64)
 
 
 def collision_pass(
@@ -198,6 +238,9 @@ def collision_pass(
     sens = mask_sensors(sens, sim_drop)  # v26.5.15: a copy; the sensors_for cache is never touched
     # v26.5.1: the recording's calibrated lens (telemetry K scaled to the run's grid); no K: the hfov-only lens
     rec = recordings.get_recording(doc["request"]["recording"]) or {}
+    lens_t = lens_times_for(out)
+    if lens_t is not None and sens is not None:  # v26.7.0: the phone's lens = the K of its frames up to the first
+        sens = iphone.lens_of_frames(sens, lens_t) or sens
     k_lens = collisions.source_lens(
         sens,
         settings.hfov_deg,

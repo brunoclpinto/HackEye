@@ -96,19 +96,20 @@ def test_an_unusable_sidecar_falls_back_to_6_fps(env):
     assert "frameTimes" not in analysis._normalise_request(_req(tmp))
 
 
-def test_cutoff_is_finish_minus_total_on_the_video_clock(env):
+def test_cutoff_is_finish_minus_the_rule_stages_on_the_video_clock(env):
     rec, tmp = env
     _sidecar(tmp, [(1.0, 1.20, 100.0), (1.5, 1.75, 150.0)])
     times, cuts = requests.read_frame_timings(rec, "rec1.timings.jsonl")
     assert times == pytest.approx([1.0, 1.5])
-    assert cuts == pytest.approx([1.10, 1.60])  # (t_finish - totalMs / 1000) - firstFrameHostT
-    assert requests.sensor_cutoffs(rec, "rec1.timings.jsonl", [1.0, 1.5]) == pytest.approx([1.10, 1.60])
+    # v26.7.0: no ``stages`` on the lines: finish - 0.017 s, on the video clock (finish - firstFrameHostT)
+    assert cuts == pytest.approx([1.20 - 0.017, 1.75 - 0.017])
+    assert requests.sensor_cutoffs(rec, "rec1.timings.jsonl", [1.0, 1.5]) == pytest.approx([1.183, 1.733])
 
 
-def test_cutoffs_are_none_when_a_line_has_no_total(env):
+def test_cutoffs_are_none_when_a_line_has_no_finish_time(env):
     rec, tmp = env
     (tmp / "rec1.timings.jsonl").write_text(
-        json.dumps({"type": "frame", "frameT": HOST0 + 1.0, "t": HOST0 + 1.2}) + "\n"
+        json.dumps({"type": "frame", "frameT": HOST0 + 1.0, "totalMs": 100.0}) + "\n"
     )
     assert requests.sensor_cutoffs(rec, "rec1.timings.jsonl", [1.0]) is None
 
@@ -116,7 +117,7 @@ def test_cutoffs_are_none_when_a_line_has_no_total(env):
 def test_listed_times_on_one_rounded_time_take_the_larger_cutoff(env):
     rec, tmp = env
     _sidecar(tmp, [(1.0, 1.2, 100.0), (1.0000001, 1.5, 100.0), (2.0, 2.2, 100.0)])
-    assert requests.sensor_cutoffs(rec, "rec1.timings.jsonl", [1.0, 2.0]) == pytest.approx([1.4, 2.1])
+    assert requests.sensor_cutoffs(rec, "rec1.timings.jsonl", [1.0, 2.0]) == pytest.approx([1.5 - 0.017, 2.2 - 0.017])
 
 
 def test_collapse_keeps_cutoffs_aligned_with_the_deduplicated_frames():
