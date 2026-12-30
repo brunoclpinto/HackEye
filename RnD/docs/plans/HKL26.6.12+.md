@@ -1,5 +1,7 @@
 # HKL26.6.12+: pre-plan for the Lab after v26.6.11
 
+> **Renumber note (2026-12-30):** the Lab's parity with the app took the next version: **v26.7.0 = parity** (`plans/v26.7.0.md`, branch HKL26.7, milestone HKL26.7). The fusion and every pre-plan version below move to **v26.7.1+** (v26.6.12 -> v26.7.1, v26.6.13 -> v26.7.2, and so on; the HKL26.6 branch is closed at v26.6.11).
+
 Status: **pre-plan** (user, 2026-12-28). **Numbering update 2026-12-28:** the fps fix (section 0) shipped first as v26.6.11 and the fusion moved to v26.6.12, so the versions below shift by one (v26.6.12 → v26.6.13 ... freeze v26.6.18). We start it once v26.6.11 (calibrated fusion + joint rule re-tune) has shipped, and it becomes per-version plans (`v26.6.x.md`) then. It replaces the version list after v26.6.11 in `v26.6.md`. The v26.6.12 and v26.6.13 contents from that list are kept here, and the freeze moves to the end.
 
 Inputs: `v26.6.md` (R7 walks, "Cross-recording consistency", "Phone cost: sensor rates vs live fps"), the R7 batch 0027-0032 (2026-12-28) and `Apple/docs/plans/HKA26.3.md`.

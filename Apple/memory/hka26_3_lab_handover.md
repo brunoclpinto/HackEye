@@ -61,3 +61,19 @@ Phone efficiency takes full priority; the Lab follows later. Value-changing phon
 - Live-only ARKit runs take the smallest 30 fps wide-camera format of the default's 4:3 aspect that the seg (1280x736) and depth (640x352) inputs still read without upscaling (e.g. 1024x768 instead of 1920x1440); recording keeps 1920x1440. The seg / depth inputs of those runs come from a lower-resolution source (other resampling); Lab replays are unaffected. Device check owed (supported list, chosen format, LiDAR, tracking, A/B walk); plane detection is off unless Capture feed is on.
 - **v26.4.14 (2026-12-30):** the phone no longer runs the plane fit when LiDAR is in effect (live runner `planeFitWithLidar` false): LiDAR's scale replaces the anchor; frames without a LiDAR scale have no plane fallback and `depthPitchDeg` is null. The Lab batch path is unchanged.
 - **v26.4.15 (2026-12-30):** the phone's analysis pace is static: 5 fps while recording, 8 fps live-only (was free-running); `-debug.analysisFps` overrides it. Recordings from now on carry "paced-5fps" in the timings header.
+
+## Lab v26.7.0 (2026-12-30)
+**DRAFT (W4), finalised after the replay gate.** Lab branch HKL26.7: the Lab's `CausalRunner` now follows the phone (run-anchored series, ARKit walking frame + pan, image motion skipped on ARKit-live runs, no plane fit with LiDAR / after the freeze, 5 fps fallback, the app's runner switches). Details: `common/docs/device-parity.md` section 7, `RnD/lab/CONTRACTS.md` 7.3p, RnD DECISIONS "v26.7.0".
+
+**Answers to the two adoption questions of HKA26.4:**
+- *Does the Lab fix the cadence `dt` like the phone (26.4.4)?* **Yes, adopted.** The Lab fixes `dt` at the first ready frame (median diff of the vertical grid + the window / stride tie check) and holds it for the run; the anchored series equal the brute-force whole-run batch with that `dt`, bitwise.
+- *Is the Lab's default walking frame "arkit" for recordings with `arpose` (26.4.10)?* The Lab's **live path follows the phone's runner override** (ARKit pose in effect -> walking frame "arkit", pan from the ARKit yaw); the **config is unchanged** (walkingFrame "auto", `arkitWalk.auto` false), so the whole-run setup and the golden replay stay as they are. The override is the Lab-only `runner` group (`arkit_walking`, `arkit_panning`, `plane_fit_with_lidar`, `anchored`), not a config key: the app needs no new key, and `hkm-v26.7.0.json` has no `runner` group.
+
+**L1 status:**
+1. **L1.1 re-export:** done. The container export at labVersion v26.6.11 reproduces `hkm-v26.6.11.json` byte for byte (sha256 `eaed4ca2...fcc89`, so the provisional file stands). The v26.7.0 file is written at the VERSION bump; its values equal v26.6.11's (only `labVersion` and `sha256` differ). Bundle it with the new corpus.
+2. **L1.2:** done on the iOS side.
+3. **L1.3 golden corpus at v26.7.0** (the 6 cases of 0014, an ARKit + LiDAR case from 0066, its 10 fps twin, a portrait case from 0062): after the replay gate (W5 closing LiDAR grid, lens K, sensor cutoff). The 29 known issues turn strict with the re-capture.
+4. **L1.4 walk golden** `walks/iphone0024-0-180.events.json`: with L1.3.
+5. **L1.5 resize vectors:** re-run in the Lab container (opencv 5.0.0, numpy 2.2.5). Inputs byte-identical; outputs differ from your opencv 5.1.0 files: portrait 825 cells within 1 ulp, landscape 524 cells within 12 ulp (max 1.9e-6, same NaN cells). The committed vectors were left as they are; the container's cv2 and yours differ by the same order as the Swift tests' own limits (portrait 1 ulp, landscape 4e-6 absolute), so the Swift tests cannot tell which cv2 is right; your files are the pinned reference.
+6. **L1.6 portrait:** confirmed. The Lab's seg grid for 0062 (960x1280) is 240x320 = Swift `240 x round(240 * H / W)`; the depth grid stays 120x68 squashed. Your stage record of 0062 agrees on all 2147 frames (seg `[320, 240]`, depth `[68, 120]`).
+
