@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 
     from numpy.typing import ArrayLike
 
+    from engine.egosignals.grid import Grid
+
 FloatArray = npt.NDArray[np.floating[Any]]
 
 
@@ -154,7 +156,7 @@ def window_cadence(
     return f0
 
 
-def estimate_cadence(
+def estimate_cadence_raw(
     t: ArrayLike,
     dy: ArrayLike,
     window_s: float,
@@ -163,35 +165,44 @@ def estimate_cadence(
     dx: ArrayLike | None = None,
     min_step_hz: float = 1.4,
     harmonic_ratio: float = 0.25,
+    dt: float | None = None,
+    grid: Grid | None = None,
 ) -> FloatArray:
-    """Per-sample step cadence in Hz (nan while unknown) from the vertical camera bob.
+    """``estimate_cadence`` before the hold: per-sample latest window estimate (nan where none or no clear peak).
 
-    Stride-aware (see ``window_cadence``); ``dx`` is the optional cross-check.
-    Causal: the estimate at time ``t`` only uses samples in (t - window_s, t],
-    as the on-device version must. Needs at least 60 percent of the window. A
-    value is held for one window length when a later window has no clear peak.
-    """
+    ``dt`` (default: the median step of ``t``) fixes the resampling step. v26.7.0 (run-anchored series): ``grid`` is the
+    lattice of the resampling grid ``np.arange(t0, ., dt)`` of the whole run, read from its point ``grid.first`` on, and
+    ``t`` / ``dy`` / ``dx`` then start there; only the windows that lie inside it are estimated (a window is the same
+    values of the same lattice points, so its estimate is the whole run's, bit for bit)."""
     t = np.asarray(t, dtype=float)
     dy = np.asarray(dy, dtype=float)
     out = np.full(len(t), np.nan)
     if len(t) < 8:
         return out
-    dt = float(np.median(np.diff(t)))
+    if dt is None:
+        dt = float(np.median(np.diff(t)))
     if not dt > 0:
         return out
-    tu = np.arange(t[0], t[-1] + 1e-9, dt)  # uniform resampling for the FFT
+    first = 0 if grid is None else grid.first
+    tu = (
+        np.arange(t[0], t[-1] + 1e-9, dt) if grid is None else grid.points(t[-1] + 1e-9)
+    )  # uniform resampling for the FFT
     yu = np.interp(tu, t, dy)
     xu = None if dx is None else np.interp(tu, t, np.asarray(dx, dtype=float))
     win = max(8, int(round(window_s / dt)))  # noqa: RUF046
     min_n = max(8, int(0.6 * win))
     stride = max(1, int(round(0.1 / dt)))  # noqa: RUF046
     band = (float(band_hz[0]), float(band_hz[1]))
+    j0 = min_n - 1
+    if first:  # the first window whose samples all lie in the tail, on the whole run's window lattice
+        j0 = max(j0, first + win - 1)
+        j0 += -(j0 - (min_n - 1)) % stride
     est_t: Any  # list while collecting, ndarray afterwards
     est_f: Any
     est_t, est_f = [], []
-    for j in range(min_n - 1, len(tu), stride):
-        sl = slice(max(0, j - win + 1), j + 1)
-        est_t.append(tu[j])
+    for j in range(j0, first + len(tu), stride):
+        sl = slice(max(0, j - win + 1 - first), j + 1 - first)
+        est_t.append(tu[j - first])
         est_f.append(
             window_cadence(
                 yu[sl], dt, band, min_peak_ratio, None if xu is None else xu[sl], min_step_hz, harmonic_ratio
@@ -203,14 +214,42 @@ def estimate_cadence(
     idx = np.searchsorted(est_t, t + 1e-9, side="right") - 1  # latest estimate <= t
     ok = idx >= 0
     out[ok] = est_f[idx[ok]]
-    return hold_last(t, out, window_s)
+    return out
 
 
-def hold_last(t: FloatArray, series: FloatArray, hold_s: float) -> FloatArray:
+def estimate_cadence(
+    t: ArrayLike,
+    dy: ArrayLike,
+    window_s: float,
+    band_hz: Sequence[float],
+    min_peak_ratio: float,
+    dx: ArrayLike | None = None,
+    min_step_hz: float = 1.4,
+    harmonic_ratio: float = 0.25,
+    dt: float | None = None,
+) -> FloatArray:
+    """Per-sample step cadence in Hz (nan while unknown) from the vertical camera bob.
+
+    Stride-aware (see ``window_cadence``); ``dx`` is the optional cross-check.
+    Causal: the estimate at time ``t`` only uses samples in (t - window_s, t],
+    as the on-device version must. Needs at least 60 percent of the window. A
+    value is held for one window length when a later window has no clear peak.
+    ``dt``: the resampling step, fixed by the caller (v26.7.0: the run-anchored series fix it at the first update);
+    default the median step of ``t``.
+    """
+    t = np.asarray(t, dtype=float)
+    raw = estimate_cadence_raw(t, dy, window_s, band_hz, min_peak_ratio, dx, min_step_hz, harmonic_ratio, dt)
+    return hold_last(t, raw, window_s)
+
+
+def hold_last(
+    t: FloatArray, series: FloatArray, hold_s: float, last: float = math.nan, last_t: float = -math.inf
+) -> FloatArray:
     """Forward-fill nan for up to ``hold_s`` after the last valid value: cadence changes slowly,
-    and a window that momentarily has no clear peak should not blank the estimate."""
+    and a window that momentarily has no clear peak should not blank the estimate.
+    ``last`` / ``last_t``: the last valid value and its time before ``t[0]`` (v26.7.0: a run-anchored tail resumes
+    there)."""
     out = series.copy()
-    last, last_t = math.nan, -math.inf
     for i in range(len(t)):
         if not math.isnan(series[i]):
             last, last_t = series[i], t[i]
@@ -219,7 +258,14 @@ def hold_last(t: FloatArray, series: FloatArray, hold_s: float) -> FloatArray:
     return out
 
 
-def estimate_stationary(t: ArrayLike, resid: ArrayLike, cfg: dict[str, Any]) -> npt.NDArray[np.bool_]:
+def estimate_stationary(
+    t: ArrayLike,
+    resid: ArrayLike,
+    cfg: dict[str, Any],
+    seed: tuple[bool, float | None] | None = None,
+    start: int = 0,
+    since_out: list[float] | None = None,
+) -> npt.NDArray[np.bool_]:
     """Per-sample "the user is standing still" flag from the residual image flow (``egoflow``; v26.1.11, review 4).
 
     The cadence detector cannot tell standing from walking (a standing user's chest camera bobs at 1-2 Hz too: review 4,
@@ -227,7 +273,12 @@ def estimate_stationary(t: ArrayLike, resid: ArrayLike, cfg: dict[str, Any]) -> 
     ``m`` = causal median of the residual flow (px) over ``medianSeconds`` (needs half the window valid). Stationary is
     entered after ``m < enterPx`` for ``enterSeconds`` and left after ``m >= leavePx`` for ``leaveSeconds``. A frame
     without texture (m unknown) never enters, and counts as walking evidence when leaving (a false "stationary" silences
-    the warnings, a false "walking" only says too much). 4929: standing 308-346 s m 0.07-0.58, walking m >= 1.34."""
+    the warnings, a false "walking" only says too much). 4929: standing 308-346 s m 0.07-0.58, walking m >= 1.34.
+
+    v26.7.0 (run-anchored series): the machine can resume. ``seed`` = (state, since) after row ``start - 1`` of the
+    whole run, ``start`` = the first row to run (the rows before it only give the median window their values; their
+    flags are False); ``since_out`` collects the ``since`` time (nan = none) after every row run, the seed of a later
+    resume."""
     t = np.asarray(t, dtype=float)
     r = np.asarray(resid, dtype=float)
     out = np.zeros(len(t), dtype=bool)
@@ -239,8 +290,8 @@ def estimate_stationary(t: ArrayLike, resid: ArrayLike, cfg: dict[str, Any]) -> 
     n = max(3, int(round(float(cfg.get("medianSeconds", 1.0)) / dt)))  # noqa: RUF046
     enter_px, leave_px = float(cfg.get("enterPx", 0.8)), float(cfg.get("leavePx", 1.0))
     enter_s, leave_s = float(cfg.get("enterSeconds", 1.5)), float(cfg.get("leaveSeconds", 1.0))
-    state, since = False, None
-    for i in range(len(t)):
+    state, since = (False, None) if seed is None else seed
+    for i in range(start, len(t)):
         w = r[max(0, i - n + 1) : i + 1]
         w = w[~np.isnan(w)]
         m = float(np.median(w)) if len(w) >= 0.5 * n else math.nan
@@ -259,4 +310,6 @@ def estimate_stationary(t: ArrayLike, resid: ArrayLike, cfg: dict[str, Any]) -> 
             else:
                 since = None
         out[i] = state
+        if since_out is not None:
+            since_out.append(math.nan if since is None else float(since))
     return out

@@ -89,6 +89,14 @@ Sensor dict `s` as returned by `sensors.extract` (`gyro`, `gyro_t`, `accl`, `acc
 
 Used by `engine.pipeline.stages` (`_arkit_pose`, `_arkit_heading`, the `egostate` speed branch, `memory`) under `ego.poseSource` "arkit" / "auto". `imu.crop` and `live.crop_sensors` keep `arpose*` (and `planes`).
 
+## anchored.py, grid.py (v26.7.0 P1: the run-anchored ego series of the live path)
+
+`CausalRunner` hands the stages the series the app's `EgoIncremental` (HKA26.4 26.4.4) gives: at every frame the values of the whole-run batch (`ego_series` + `walking_frame`, `gps_step=False`) over the motion samples and sensors so far, bit for bit, with the cadence step `dt` fixed at the first update, cut to the last `ego.setupWindowS` (30 s) of motion rows. No heading stitching. `AnchoredEgo.create` returns None where the app's engine is unsupported (non-corrected gyro bias, device / GPS heading, a walking frame other than FOE / ARKit, IMU streams on different axes, samples out of order, a rounding tie of the cadence window / stride / stationary median, no FOE track): the runner then keeps the 30 s rebuild with stitching.
+
+- **Fast path:** a whole-recording batch with the fixed `dt` is computed once. Per frame only the tail is recomputed (the last `H` = `activityWindowS / 2` + the time offsets + 0.5 s FOE lookahead + 2 s slack, about 3.1 s of rows), with the batch's own functions on a short crop of the IMU. The crop starts on the whole run's lattices (`Grid`: the points of `np.arange`, independent of `stop`) and is seeded with the whole batch's running sums (`imu.IMUSeed`: `smooth` sums, the heading sum, `h[0]`), the stationary machine's state (`estimate_stationary(seed=, start=)`), the `hold_last` state and the FOE estimates before the tail. Cost about 2.5 ms per frame, flat in the run length (the 30 s rebuild: 22 ms).
+- **Defaults unchanged:** every new parameter of `imu.py` / `cadence.py` / `series.py` / `foe.py` defaults to the old behaviour; `sensor_series(cad_dt=, tail=, trace=)`, `estimate_cadence_raw`, `foe_bearing` / `foe_gate` / `foe_estimates` / `foe_hold` are splits and additions.
+- **Reference:** `AnchoredEgo.prefix_rows` is the definition by brute force (also the first seconds of a run, where a tail has no lattice start yet); `tests/test_anchored_ego.py` compares the fast path with the stage functions' own batch bit for bit at every frame (golden clips, a 776 s tiled run with standing spans, the real walk 0066 via `tests/anchored_walk_check.py`).
+
 ## npzcache.py (v26.6.2; `save` / `load` were part of `gpmf.py`)
 
 | name | kind | purpose |

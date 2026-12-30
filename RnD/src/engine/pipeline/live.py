@@ -24,6 +24,7 @@ import numpy as np
 import numpy.typing as npt
 
 from engine.core.config import RUNNER_KEYS
+from engine.egosignals.anchored import AnchoredEgo
 from engine.pipeline import keyframe
 from engine.pipeline.stages import STAGES, Stage, arkit_pose_in_effect, ego_series, finish, setup, walking_frame
 from engine.pipeline.state import FrameState, RunState
@@ -181,6 +182,10 @@ class CausalRunner:
     ``plane_fit_with_lidar`` (26.4.14: False = no plane fit on a LiDAR run) and ``anchored`` (the run-anchored ego history; a plain flag,
     read by ``_refresh``). ``RUNNER_KEYS`` has the defaults."""
 
+    ego_engine: AnchoredEgo | None = (
+        None  # v26.7.0 P1: the run-anchored series of the run in progress (None: the 30 s rebuild)
+    )
+
     def __init__(
         self,
         stages: list[Stage] = STAGES,
@@ -272,6 +277,10 @@ class CausalRunner:
             s.ego_cfg = {**s.ego_cfg, "walkingFrame": "arkit"}  # a copy: the caller's config is never mutated
             walking_frame(s)
         s.plane_fit_off = s.lidar is not None and not self.plane_fit_with_lidar
+        # v26.7.0 P1: the run-anchored series (the app's ``EgoIncremental``); None = unsupported run (or ``anchored`` off): the 30 s rebuild
+        self.ego_engine = (
+            AnchoredEgo.create(s, motion, sensors, float(tms[i0]), float(cut[i0])) if self.anchored else None
+        )
         if s.ar_track is not None and sensors is not None:  # v26.6.7: the phone feeds each pose as its frame arrives
             s.ar_src = (sensors["arpose_t"], sensors["arpose"], sensors["arpose_tracking"])
         if (
@@ -291,7 +300,7 @@ class CausalRunner:
             f.t = float(tms[i])
             if s.progress is not None:
                 s.progress(i, n)
-            if i > i0:
+            if i > i0 or self.ego_engine is not None:
                 t0 = _time.perf_counter()
                 self._refresh(s, motion, sensors, f.t, float(cut[i]), win_s, margin_s)
                 self.refresh_ms.append((_time.perf_counter() - t0) * 1000.0)
@@ -339,8 +348,8 @@ class CausalRunner:
             ]
         return hazards, events
 
-    @staticmethod
     def _refresh(
+        self,
         s: RunState,
         motion: dict[str, Any],
         sensors: dict[str, Any] | None,
@@ -349,6 +358,11 @@ class CausalRunner:
         win_s: float,
         margin_s: float,
     ) -> None:
+        """The series for the frame at ``t``: the run-anchored engine's last ``win_s`` seconds, else the 30 s rebuild with the
+        headings stitched."""
+        if self.ego_engine is not None:
+            self.ego_engine.apply(s, t, cutoff, win_s)
+            return
         t_prev = s.prev_t
         old = s.mser
         old_flow = s.flow_hcum
