@@ -209,7 +209,7 @@ def image_motion_pass(
         reader.finish_motion()
     finally:
         reader.close()
-    motion = reader.motion_track()
+    motion: dict[str, Any] = reader.motion_track()
     arrays: dict[str, Any] = {**motion, "imageMotion": np.array(True)}
     np.savez_compressed(out / "motion.npz", **arrays)
     util._log(f"run {run_id}: image motion pass {len(motion['t'])} source frames in {time.perf_counter() - t0:.1f}s")
