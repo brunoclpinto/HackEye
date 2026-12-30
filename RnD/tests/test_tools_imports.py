@@ -215,6 +215,7 @@ FACADE_READS: dict[str, dict[str, tuple[str, ...]]] = {
         "lab.analysis": ("LAB_DIR", "run_dir"),
         "segmentation": ("_CONFIG_DIR", "_load_mapping"),
     },
+    "resize_vectors.py": {},  # HKA26.3 A0.2: cv2 resize vectors for the app (no Lab reads)
     "worldtracks_metrics.py": {
         "collision": ("LAST_WORLD_TRACKS_MS", "load_config"),
         "lab.analysis": ("run_dir",),
