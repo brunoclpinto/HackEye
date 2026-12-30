@@ -2953,3 +2953,14 @@ The app (HKA26.3 + HKA26.4, main 9832243) moved ahead under "phone first, the La
 - **L1.1 / L1.5 / L1.6:** above.
 
 **Tests:** `tests/test_anchored_ego.py`, `tests/test_arkit_live_parity.py`, `tests/test_phone_replay.py`, `tests/anchored_walk_check.py` (the real-walk check); `tests/test_device_parity.py` (new config / runner manifest test, the stored-case xfail removed), the re-captured fixtures; `check.sh --full` result: 2853 passed, 5 skipped, 4 xfailed in 11 min; ruff, pyflakes, mypy --strict ok.
+
+**Lab runs at v26.7.0 (2026-12-30, the phone's frame lists, default c1; `tools/ab/app_parity.py`):**
+
+| walk | run | speech same or steps-only | tones Lab/app |
+|---|---|---|---|
+| 0062 (portrait, cold start) | bbee8d22237c | 54.4 % | 315/299 = 1.05 |
+| 0063 | d9743df493ff | 60.6 % | 106/111 = 0.95 |
+| 0065 | fa86c3e4f7c9 | 55.2 % | 98/84 = 1.17 |
+| 0066 | bb77e163fbed | 38.5 % | 79/93 = 0.85 |
+
+The v26.6.0 app-parity gate (speech >= 90 %, tones +-10 %) fails on every walk. Known issue, not a blocker (phone priority): the Lab run uses its own seg / depth inference and the recorded LiDAR, which never holds the phone's analysed samples (`depthStride` 2), so detection and every later stage diverge. The stage-level match is proven on the golden corpus instead. Exact walk parity needs the app-side records proposed above.
