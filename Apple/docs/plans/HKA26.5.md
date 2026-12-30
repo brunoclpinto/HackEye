@@ -1,6 +1,6 @@
 # HKA26.5: app parity records + golden gate on Lab v26.7.0 (Xcode, branch HKL26.7)
 
-**Status:** approved plan (user, 2026-12-30). Development not started. The Xcode session runs it on branch `HKL26.7`, starting with 26.5.0.
+**Status:** development done on `HKL26.7` (2026-12-30, v26.5.0-v26.5.5, simulator); device phase owed (see Progress).
 
 ## Context
 Lab v26.7.0 (HKL26.7 29c4681) ports the app's HKA26.4 behaviour. Replaying the phone's own stage record (`RnD/tools/ab/phone_replay.py`) on walks 0062, 0063, 0065 and 0066 still can't be exact, because the recordings miss four inputs the phone used:
@@ -143,3 +143,6 @@ So in this plan, the device items of 26.5.1 (A14 suites) and 26.5.5 (device chec
 - `Apple/Models/Workflows/Live/Pipeline/LiveRunner.swift`: `egoMode` exposure
 - `Apple/Models/Workflows/Live/Config/DeviceConfig.swift`, `Resources/hkm-v26.7.0.json`
 - `Apple/HackEyeTests/Parity/GoldenReplay.swift`, `S1FrontEndTests.swift`, `S2SceneTests.swift`, `S6EventsTests.swift`; `HackEyeTests/StageRecordTests.swift`, `SidecarTests.swift`, `IncrementalEgoTests.swift`
+
+## Progress
+- 2026-12-30: 26.5.0-26.5.5 developed and committed (simulator builds and the suites each step touches). 26.5.1: all 9 cases replay through `LiveReplay`; green except two Lab-owned differences (ARKit poses float32 vs float64 on the 3 phone cases; `walkingFrame` totals of anchored FOE runs in S6 on the 0014 cases), reported in `memory/hka26_3_lab_handover.md`. Next: the device phase (A14 suites, 240 s device check, cold / warm walks).

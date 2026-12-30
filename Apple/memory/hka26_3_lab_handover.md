@@ -93,3 +93,10 @@ App-side fixes made in 26.5.1 (no change to what the phone says or computes):
 - `detection.j` is not compared on the live path: the live runner holds one depth map (j = 0); `CausalRunner` keeps the series (j = i).
 - `flow_stat` is no longer compared in the S2 setup series (gone from both sides since v26.6.4; `s2_refs.npz` still has it).
 - A1.5's walk golden (`walks/iphone0024-0-180.events.json`, events only, no inputs) is retired: the cold / warm stage-record walks of 26.5.5 replace it.
+
+### 26.5.2-26.5.4 what the Lab should read (Lab v26.7.1, `phonerecord.py` / `phone_replay.py`)
+Spec in `common/docs/device-parity.md` §4.4 and §4.5. In short:
+- **Stage record:** `header.bin.lidar` and, per frame line, `lidar` ([68, 120] or null) and `lidarT` (host s of the depth frame). The bin block follows `depth` (float16 LE, metres, NaN = 0x7E00); `binLength` covers it. Use it instead of the two-record mean of `lidar.bin`.
+- **Timings `runner` line** (one per run, after its first step): `lens` (settings.lens, hfov) or null, `lensFrames` (host times of the K rows in the median), `imuStartT` / `gpsStartT` (oldest samples held at setup: crop the telemetry IMU / GPS there on a cold start), `incremental`, `switches`, `poseEffective`, `gen`.
+- **Timings `sensorCut`** per frame: `imu` / `gps` (newest sample the incremental series took in: the per-frame cutoff), `ar` (newest ARKit pose held when the step began), `snap` (newest IMU sample of the snapshot: the first frame and the 30 s rebuild), `egoMode` (incremental | rebuild | none: which cutoff applies). Host seconds; convert with `firstFrameHostT`.
+- **Stage `end`:** `maxPending` (writer high-water mark); capacity is 16 now.

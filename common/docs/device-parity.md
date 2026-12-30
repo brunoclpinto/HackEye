@@ -163,23 +163,50 @@ Written with every recording, next to the other sidecars, so the Lab can tell a 
 {"type": "header", "spec": "hackeye-stages/1", "name": "...", "configSha256": "...", "labVersion": "v26.5.22", "poseSource": "arkit",
  "stages": [{"name": "surface_region", "writes": ["adopted", "group", "..."]}],
  "skipped": {"detection.geo": "engine object ...", "output_frame": "not run live ..."},
- "bin": {"seg": {"dtype": "uint8", "layout": "..."}, "depth": {"dtype": "float16", "shape": [68, 120], "layout": "..."}},
+ "bin": {"seg": {"dtype": "uint8", "layout": "..."}, "depth": {"dtype": "float16", "shape": [68, 120], "layout": "..."},
+         "lidar": {"dtype": "float16", "shape": [68, 120], "layout": "row-major little-endian, metres, NaN = none; after depth"}},
  "canonical": {"listMax": 63, "sameMinChars": 256}, "segRaw": "...", "segment": {"session": "...", "part": 1}}
 {"type": "frame", "i": 17, "src": 412, "frameT": 123456.77, "t": 123456.80, "videoT": 41.2, "binOffset": 833000, "binLength": 48720,
- "seg": [135, 240], "depth": [68, 120],
+ "seg": [135, 240], "depth": [68, 120], "lidar": [68, 120], "lidarT": 123456.75,
  "segRaw": {"shape": [1, 48, 184, 320], "dtype": "float16", "mean": -3.1, "min": -21.0, "max": 14.5, "sha256": "..."},
  "stages": {"surface_region": {"group": "road", "region": {"...": "..."}}, "detection": {"items": [], "dmap": {"shape": [68, 120], "dtype": "float16", "...": "..."}}}}
-{"type": "end", "t": 124050.3, "frames": 3600, "dropped": 12, "bytes": 175392000}
+{"type": "end", "t": 124050.3, "frames": 3600, "dropped": 0, "bytes": 233472000, "maxPending": 3}
 ```
 
 - One `frame` line per **analysed** frame (`i`, `src`, `frameT` and `t` as in the timings `frame` line, so the two files join on `i`); `videoT` is the pipeline's `t` (seconds on the run's video clock, the corpus' `t`). `stages` holds each stage's declared `writes` after the stage ran, in pipeline order, the stages that write nothing left out. Unlike the corpus (every 4th frame) every analysed frame is written.
 - **Skipped attributes** (`header.skipped`): `worldtracks._t_wt` (a timer), `detection.geo` (an engine object) and the whole `output_frame` stage (not run live); `egostate_pathchange.dscale` / `gait_check` are `null` while there is no depth scale (no LiDAR) and left out once the engine object exists, as in the corpus.
 - **Live differences from the corpus:** the live runner keeps one depth map and one grid, so `detection.j` (the index into the depth series) is always 0, and the series attributes (`mt`, `cad`, `hcum`, `stat`, `j` of `egosignals_lookup`) are those of the last 30 s window the frame was rebuilt from (§7), not of the whole run.
-- **`<name>.stages.bin`:** little-endian, one block per written frame appended at `binOffset`, `binLength` bytes: the seg class grid exactly as `setup()` receives it (uint8, row-major, `seg` = [rows, columns] from the frame line; 240 columns, rows follow the video aspect: 135 for 16:9 landscape), then, when `depth` is not `null`, the stored depth grid (float16, 68 x 120, metres, NaN = none). About 49 KB per landscape frame. A dropped frame writes neither a line nor bin bytes, so the offsets stay contiguous.
+- **`<name>.stages.bin`:** little-endian, one block per written frame appended at `binOffset`, `binLength` bytes: the seg class grid exactly as `setup()` receives it (uint8, row-major, `seg` = [rows, columns] from the frame line; 240 columns, rows follow the video aspect: 135 for 16:9 landscape), then, when `depth` is not `null`, the stored depth grid (float16, 68 x 120, metres, NaN = none), then (HKA26.5), when `lidar` is not `null`, the LiDAR grid (below). About 49 KB per landscape frame, 65 KB with LiDAR. A dropped frame writes neither a line nor bin bytes, so the offsets stay contiguous.
+- **`lidar` / `lidarT` (HKA26.5 26.5.2):** the LiDAR grid exactly as the live runner received it for this frame (`LiveRunner.Frame.lidar`, from `LiveFrontEnd.lidarGrid` on the depth grid: float16 little-endian, 68 x 120 row-major, metres; a cell without a value is the quiet NaN `0x7E00`), appended after the depth block. The frame line has `"lidar": [68, 120]` and `"lidarT"`, the host time (s) of the depth frame the grid came from, or both `null` when the frame had no LiDAR (then no bytes). `binLength` covers the whole block, so readers that do not know `lidar` skip it; the spec stays `hackeye-stages/1`. With it the Lab replays the phone's own LiDAR per analysed frame instead of the nearest saved `lidar.bin` record (`lidar.bin` keeps every 2nd depth frame). +16 KB per frame (82 KB/s at 5 fps).
 - **`segRaw`:** the digest of the seg model's raw output (the logits, shape `[1, classes, h, w]`, in C order whatever the strides of the Core ML array), computed on the writer's queue. The raw output itself is not stored.
-- `end`: `frames` written, `dropped` (frames the writer was too far behind for), `bytes` of the `.bin`.
-- **Writer:** the same never-block rule as 4.1 / 4.3. The analysis thread builds the canonical values of each stage's writes right after the stage (`Canon` values, so later stages cannot change them; timed as the `record` stage in the timings `frame` line, with its `cpuMs`) and hands the frame over; the JSON text, the `$same` detection, every sha256 and digest and the file writes run on a background serial queue with a bounded buffer (4 frames). When the buffer is full the frame is dropped before anything is built and counted. A frame the writer drops leaves a gap in `i`.
+- `end`: `frames` written, `dropped` (frames the writer was too far behind for), `bytes` of the `.bin`, and (HKA26.5 26.5.4) `maxPending`, the most frames that waited in the writer's buffer at once.
+- **Writer:** the same never-block rule as 4.1 / 4.3. The analysis thread builds the canonical values of each stage's writes right after the stage (`Canon` values, so later stages cannot change them; timed as the `record` stage in the timings `frame` line, with its `cpuMs`) and hands the frame over; the JSON text, the `$same` detection, every sha256 and digest and the file writes run on a background serial queue with a bounded buffer (16 frames since HKA26.5 26.5.4, was 4; a queued frame is about 0.2 MB). When the buffer is full the frame is dropped before anything is built and counted. A frame the writer drops leaves a gap in `i`.
 - **Debug switch:** the stage record is on by default while recording. The `UserDefaults` key `debug.stageRecord` (`defaults write <bundle id> debug.stageRecord -bool NO`, or the launch argument `-debug.stageRecord NO`) turns it off; there is no UI toggle. It is the app's only debug switch (DevDebug was removed in v26.1).
+
+### 4.5 Timings parity fields (HKA26.5)
+
+Two additions to `<name>.timings.jsonl` (§4.1) that record what the phone's runner used, so the Lab's replay of a recording can be exact. Every time is **host seconds** (the telemetry's clock, as `frameT`); the Lab converts to the video clock with the telemetry's `firstFrameHostT`.
+
+```json
+{"type": "runner", "t": 123400.12, "frameT": 123400.05, "src": 12, "gen": 1,
+ "lens": {"hfovDeg": 65.0, "fx": 176.9, "fy": 176.9, "cx": 120.0, "cy": 67.5, "w": 240.0, "h": 135.0},
+ "lensFrames": [123399.62, 123399.85, 123400.05], "imuStartT": 123391.9, "gpsStartT": 123392.4,
+ "incremental": true, "switches": {"arkitWalking": true, "arkitPanning": true, "planeFitWithLidar": false}, "poseEffective": "arkit"}
+{"type": "frame", "...": "...", "sensorCut": {"imu": 123401.31, "gps": 123400.9, "ar": 123401.28, "egoMode": "incremental"}}
+```
+
+- **`runner` line:** one per runner, i.e. per run: the first analysed frame of a session and the first after every new run (an orientation change starts a new generation). Written after that frame's step, so `incremental` and `poseEffective` are the values the run was set up with.
+  - `t`: when the line was made; `frameT` / `src`: the run's first analysed frame (as in the `frame` line; `src` is the part's telemetry index); `gen`: the run's generation.
+  - `lens`: `settings.lens` of the run (`RunInputs.sourceLens` on the grid: the median per-frame K scaled to the grid, `hfovDeg` = the run's hfov), or `null` when the K did not give one.
+  - `lensFrames`: the host times of the analysed frames whose K entered that median (`LiveSensors.lens(frames:)` over the frames held, up to 40 s, at setup).
+  - `imuStartT` / `gpsStartT`: the host time of the oldest device-motion IMU / GPS sample the live sensors held at setup, or `null`. The run's ego source starts reading there (its cursor starts at the oldest row at its first drain, in the same frame), so on a cold start this is where the run's IMU history begins.
+  - `incremental`: the run-anchored series (`EgoIncremental`) were valid after setup; `switches`: the runner switches (`LiveRunner.arkitWalking`, `arkitPanning`, `planeFitWithLidar`; the Lab's `arkit_walking`, `arkit_panning`, `plane_fit_with_lidar`); `poseEffective`: "arkit" | "legacy".
+- **`sensorCut` (frame line, optional):** which sensor samples the frame's step saw; a key is left out when it has no value.
+  - `imu` / `gps`: the time of the newest IMU / GPS sample the incremental series had taken in after the step (`EgoIncremental.ingest`, which drains `LiveEgoSource` both on the side queue and in `runner.step`). Every sample up to it was available to the frame; none after it. Absent when the incremental series do not run.
+  - `ar`: the time of the newest ARKit pose the run's pose track held when the step began (the track is fed by the motion queue as frames arrive).
+  - `snap`: the newest IMU sample of the sensors snapshot handed to the step: the first frame's setup and the 30 s rebuild read the samples up to it. Absent when the frame used the incremental series (no snapshot is built).
+  - `egoMode`: "incremental" (the run-anchored series: cut at `imu` / `gps`), "rebuild" (the series built from the snapshot: the first frame without the incremental series, or the 30 s fallback: cut at `snap`) or "none" (no refresh).
+- The fields only record: nothing the phone computes or says depends on them.
 
 ## 5. ARKit recording mode
 

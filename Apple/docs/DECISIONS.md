@@ -442,3 +442,18 @@ Value-changing for live-only ARKit runs (seg / depth source resolution), exact o
 - Value-changing for the app's runs (free-running before), exact for the replays (the live runner is not paced). Tests: `SchedulerPaceTests/staticPacePerMode`, `OutputFingerprintTests` (unchanged), `AppVersionTests`.
 - First check: the user's walk after this version (live-only at 8 fps or recording at 5 fps): throttling, thermal state, fps held.
 
+
+## HKA26.5: app parity records + golden gate on Lab v26.7.0 (branch HKL26.7, 2026-12-30, v26.5.0-v26.5.5)
+**Prompt.** The Lab's replay of the phone's stage record (`RnD/tools/ab/phone_replay.py`) can't be exact on 0062 / 0063 / 0065 / 0066: the recordings miss the LiDAR grid of each analysed frame, the sensor history at setup, which samples each frame saw, and which frames the lens came from. The app's golden suites still ran the old v26.5.22 corpus with 29 known issues through the batch `Pipeline`. Plan `plans/HKA26.5.md` (approved 2026-12-30); the Xcode implementation rules (full development with simulator tests, the whole plan in one go, device session at the end) apply.
+
+**What was done (development, simulator only):**
+- **26.5.1** Bundled `hkm-v26.7.0.json` (body equal to v26.6.11). The golden harness replays a `CausalRunner` capture through the live path (`LiveReplay`: `LiveRunner(incremental:)` with the manifest's runner switches, motion up to t, IMU / GPS / ARKit up to t + `setupSensorLeadS`, tones streamed per frame, `settings.egoSetup`). The known-issue path is gone; the 3 phone cases (0066 5 / 10 fps, 0062 portrait) were added. App-side fixes with no phone value change: hazards `bbox` rounds as numpy (`npRound`, a 4-decimal tie on the 320-row portrait grid), registry reads `arkit_pan` / `plane_fit_off`. `detection.j` is not compared on the live path (one depth map live), `flow_stat` no longer in the setup series refs. The 0024 walk golden is retired.
+- **26.5.2** The stage record carries the LiDAR grid handed to `runner.step` (float16 after depth, NaN 0x7E00) and `lidarT`.
+- **26.5.3** Timings: a `runner` line per run (lens, lens frames, oldest IMU / GPS at setup, incremental, switches, pose) and `sensorCut` per frame (`imu`, `gps`, `ar`, `snap`, `egoMode`).
+- **26.5.4** Stage writer capacity 4 -> 16; the `end` line reports `maxPending`.
+- **26.5.5** `common/docs/device-parity.md` §4.4 (LiDAR block) and §4.5 (timings parity fields); Lab hand-over in `memory/hka26_3_lab_handover.md`.
+
+**Known limitations / owed:**
+- Two golden differences are Lab-owned and stay red until the Lab fixes and re-captures (detail in the hand-over): ARKit poses parsed as float64 instead of the phone's float32 (the 3 phone cases: walk yaw up to 1.7e-4 deg, ARKit speed ~3e-6 relative), and the `CausalRunner`'s `walkingFrame` totals on anchored FOE runs (the 6 cases of 0014, a hazards field only).
+- `sensorCut.ar` is the newest pose when the step began; the motion queue may add a pose during the step that a later stage reads (bounded by the frame time the stages query).
+- Device phase owed (rule 3): the A14 suites, the 240 s device check (`run_metrics.py`) and the cold / warm walks; the 26.5.4 pass (0 drops on a 7-min walk) is judged there.
