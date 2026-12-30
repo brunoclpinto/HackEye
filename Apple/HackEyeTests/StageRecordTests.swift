@@ -217,7 +217,27 @@ struct StageRecordTests {
         #expect(lines.filter { $0["type"].string == "frame" }.count == 2)
         let end = try #require(lines.last)
         #expect(end["frames"].int == 2 && end["dropped"].int == 9)
+        #expect(end["maxPending"].int == 2, "the high-water mark is the capacity the stalled queue filled")
         #expect(mem.bin.count == 2 * 4)
+    }
+
+    @Test("HKA26.5 26.5.4: the default capacity is 16; maxPending stays at 1 for a writer that keeps up")
+    func writerCapacityAndHighWater() throws {
+        #expect(StagesWriter.defaultCapacity == 16)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("stages-\(UUID().uuidString).stages.jsonl")
+        let fileWriter = try StagesWriter(url: url)
+        #expect(fileWriter.capacityLimit == 16)
+        fileWriter.finish(t: 0)
+        let mem = MemorySink()
+        let writer = StagesWriter(capacity: 16, sink: mem.sink)
+        let snap = StageSnapshot(i: 0, src: 0, frameT: 1, t: 1, videoT: 1, stages: [], seg: ClassGrid(width: 1, height: 1, data: [0]),
+                                 depth: nil, segRaw: nil)
+        for _ in 0..<5 { writer.append(snap); writer.drain() }
+        #expect(writer.maxPendingCount == 1 && writer.droppedCount == 0)
+        writer.finish(t: 1)
+        mem.closed.wait()
+        let end = try #require(try mem.json().last)
+        #expect(end["type"].string == "end" && end["maxPending"].int == 1 && end["dropped"].int == 0 && end["frames"].int == 5)
     }
 
     @Test("A frame line carries the $same reference for a repeated big value, and the raw seg digest")

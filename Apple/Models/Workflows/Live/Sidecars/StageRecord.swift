@@ -118,6 +118,8 @@ public nonisolated struct StagesEnd: Codable, Sendable, Equatable {
     public var dropped: Int
     /// Bytes written to the `.bin`.
     public var bytes: Int
+    /// HKA26.5 26.5.4: the most frames that waited in the writer's queue at once (its high-water mark).
+    public var maxPending: Int = 0
 }
 
 /// The model's raw seg output (the logits), kept by reference until the writer's queue digests it.
@@ -322,13 +324,17 @@ public nonisolated struct StagesSink: Sendable {
 
 /// Never blocks the caller: a frame goes to a serial background queue and, when `capacity` frames already wait,
 /// it is dropped and counted (`dropped` in the `end` line). The JSON, the digests and the writes all happen on the queue.
+/// HKA26.5 26.5.4: the default capacity is 16 (was 4, which dropped frames on 0063 and 0066 walks); a queued snapshot is
+/// about 0.2 MB, so the worst case holds about 3 MB. The `end` line reports the queue's high-water mark (`maxPending`).
 public nonisolated final class StagesWriter: @unchecked Sendable {
+    public static let defaultCapacity = 16
     private let queue = DispatchQueue(label: "hackeye.stages.writer", qos: .utility)
     private let capacity: Int
     private let sink: StagesSink
     private let lock = NSLock()
     // `lock`: callers' view.
     private var pending = 0
+    private var maxPending = 0
     private var dropped = 0
     private var finished = false
     // writer queue only
@@ -339,7 +345,7 @@ public nonisolated final class StagesWriter: @unchecked Sendable {
     private var encodeMsMax = 0.0
     private var encodedFrames = 0
 
-    public convenience init(url: URL, capacity: Int = 4) throws {
+    public convenience init(url: URL, capacity: Int = StagesWriter.defaultCapacity) throws {
         try self.init(
             capacity: capacity, sink: .files(jsonl: url, bin: url.deletingPathExtension().appendingPathExtension("bin")))
     }
@@ -370,6 +376,7 @@ public nonisolated final class StagesWriter: @unchecked Sendable {
             if finished { return false }
             if pending >= capacity { dropped += 1; return false }
             pending += 1
+            maxPending = max(maxPending, pending)
             return true
         }
         guard ok else { return false }
@@ -387,6 +394,9 @@ public nonisolated final class StagesWriter: @unchecked Sendable {
     }
 
     public var droppedCount: Int { lock.withLock { dropped } }
+    /// The queue's high-water mark so far.
+    public var maxPendingCount: Int { lock.withLock { maxPending } }
+    public var capacityLimit: Int { capacity }
 
     /// v26.4.9: the writer queue's cost per frame (wall ms, off the analysis thread): mean and max, and the frames.
     public var writerCost: (frames: Int, meanMs: Double, maxMs: Double) {
@@ -407,7 +417,8 @@ public nonisolated final class StagesWriter: @unchecked Sendable {
         }
         guard go else { return }
         queue.async { [self] in
-            let end = StagesEnd(t: t, frames: written, dropped: lock.withLock { dropped }, bytes: offset)
+            let (d, hw) = lock.withLock { (dropped, maxPending) }
+            let end = StagesEnd(t: t, frames: written, dropped: d, bytes: offset, maxPending: hw)
             if let data = try? JSONLineFile.encodeLine(end) { sink.line(data) }
             sink.close()
             let c = writerCost
