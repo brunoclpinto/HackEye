@@ -4,6 +4,8 @@ Reads `recordings.get_recording`, `models.list_models` and the constants as attr
 time, so the patches tests make on the flat modules (which forward here) are seen.
 """
 
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 import hashlib
@@ -71,6 +73,20 @@ def read_frame_timings(rec: dict[str, Any], name: str) -> tuple[list[float], lis
         raise RunError(f"frameTimesFrom: {name!r} is not a timings.jsonl or a JSON list of seconds") from None
 
 
+def read_timings_scheduler(rec: dict[str, Any], name: str) -> str | None:
+    """v26.7.0: the ``scheduler`` of a ``*.timings.jsonl`` header ("free", "paced-5fps", ...), None when the file is not a
+    timings sidecar, has no header or no such key."""
+    if not name.endswith(".jsonl") or Path(name).name != name or not rec.get("chapters"):
+        return None
+    try:
+        with open(Path(rec["chapters"][0]["file"]).parent / name, encoding="utf-8", errors="replace") as f:
+            head = json.loads(f.readline())
+    except (OSError, ValueError):
+        return None
+    v = head.get("scheduler") if isinstance(head, dict) and head.get("type") == "header" else None
+    return str(v) if isinstance(v, str) and v else None
+
+
 def read_frame_times_sidecar(rec: dict[str, Any], name: str) -> list[float]:
     """The analysed-frame times (video-clock seconds) of a sidecar in the recording's folder: ``*.timings.jsonl``
     (``common/docs/device-parity.md`` section 4.1: the ``frame`` lines' ``frameT`` host times minus
@@ -111,8 +127,8 @@ def collapse_cutoffs(seen: list[tuple[float, float]]) -> list[float]:
 
 def _auto_sidecar(req: dict[str, Any], rec: dict[str, Any]) -> str | None:
     """v26.6.0: the sidecar a request without its own frame schedule (no ``frameTimes`` / ``frameTimesFrom`` / ``fps``)
-    analyses: the phone's ``<name>.timings.jsonl`` when the recording has one that holds frames, else None (3 fps,
-    v26.6.11)."""
+    analyses: the phone's ``<name>.timings.jsonl`` when the recording has one that holds frames, else None (``constants.FALLBACK_FPS``,
+    5 fps since v26.7.0)."""
     if any(req.get(k) is not None for k in ("frameTimes", "frameTimesFrom", "fps")) or not rec.get("timings"):
         return None
     name = Path(str(rec["timings"])).name
@@ -124,7 +140,7 @@ def _auto_sidecar(req: dict[str, Any], rec: dict[str, Any]) -> str | None:
 
 def _frame_times(req: dict[str, Any], rec: dict[str, Any]) -> tuple[list[float], str | None] | None:
     """See ``_explicit_frame_times``; v26.6.0: a request with no frame schedule of its own takes the phone's sidecar
-    list, and falls back to the fixed rate (3 fps, the phone's typical rate, v26.6.11) when that list is unusable."""
+    list, and falls back to the fixed rate (``constants.FALLBACK_FPS``, 5 fps = the phone's static pace, v26.7.0) when that list is unusable."""
     auto = _auto_sidecar(req, rec)
     if auto is None:
         return _explicit_frame_times(req, rec)
@@ -179,7 +195,9 @@ def _normalise_request(req: dict[str, Any]) -> dict[str, Any]:
     else:
         try:
             start, end = float(req["start"]), float(req["end"])
-            fps = 3.0 if req.get("fps") is None else float(req["fps"])  # v26.6.11: was 6.0 (gate failed at 5-10 fps)
+            fps = (
+                constants.FALLBACK_FPS if req.get("fps") is None else float(req["fps"])
+            )  # v26.7.0: 5 (the phone's static pace; v26.6.11: 3)
         except (KeyError, TypeError, ValueError):
             raise RunError("start, end and fps must be numbers") from None
     # An end past the footage is clamped (the UI's default range may overshoot

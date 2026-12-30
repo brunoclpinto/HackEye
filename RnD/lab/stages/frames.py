@@ -1,5 +1,7 @@
 """Sequential frame reader over a recording's chapters (v26.3.0 p5-04), with the ego-motion track (CONTRACTS 5)."""
 
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 import time
@@ -9,6 +11,8 @@ import cv2
 import numpy as np
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from numpy.typing import NDArray
 
 MOTION_W, MOTION_H = 160, 90
@@ -23,14 +27,26 @@ class _FrameReader:
     reduced to 160x90 gray and phase-correlated against its predecessor. The
     track continues across chapter boundaries (the rest of a chapter is
     drained before the next one is opened, and decoding of the next starts at
-    its frame 0), so no long-gap seek is used in that mode."""
+    its frame 0), so no long-gap seek is used in that mode.
+
+    ``image_motion`` False (v26.7.0, an ARKit-live run whose pose gives the walking frame and the pan: ``live.arkit_live_plan``) records
+    only the time of every source frame in the motion track (``dx`` / ``dy`` / ``resid`` / ``foe`` NaN): source frames that are not
+    sampled are only ``grab()``bed (decoded, never retrieved, converted or correlated). ``progress`` (optional) is called with the
+    number of source frames the motion track has so far."""
 
     MAX_GRAB_GAP = 240  # frames; beyond this a seek is cheaper than decoding through (no-motion mode only)
 
     def __init__(
-        self, rec: dict[str, Any], motion_end: float | None = None, frame_times: NDArray[Any] | None = None
+        self,
+        rec: dict[str, Any],
+        motion_end: float | None = None,
+        frame_times: NDArray[Any] | None = None,
+        image_motion: bool = True,
+        progress: Callable[[int], None] | None = None,
     ) -> None:
         self.rec = rec
+        self.image_motion = image_motion
+        self.progress = progress
         self.fps = rec["fps"]
         self.chapters = rec["chapters"]
         # v26.5.1: the video time of every frame of a one-file recording that carries telemetry (``frame_t``, the
@@ -85,8 +101,13 @@ class _FrameReader:
                 return i, max(0, f)
         return len(self.chapters), 0
 
-    def _motion(self, bgr: NDArray[Any], frame_t: float) -> None:
+    def _motion(self, bgr: NDArray[Any] | None, frame_t: float) -> None:
         if self.motion_end is None or frame_t >= self.motion_end:
+            return
+        if not self.image_motion or bgr is None:  # times only
+            self._m_t.append(frame_t)
+            if self.progress is not None and len(self._m_t) % 256 == 0:
+                self.progress(len(self._m_t))
             return
         t0 = time.perf_counter()
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
@@ -103,6 +124,8 @@ class _FrameReader:
         self._m_resid.append(self._m_flow.push(small_u8))
         self._m_foe.append(self._m_flow.foe)
         self.motion_seconds += time.perf_counter() - t0
+        if self.progress is not None and len(self._m_t) % 256 == 0:
+            self.progress(len(self._m_t))
 
     def _step_skipped(self) -> bool:
         """Decode the frame at self.pos without returning it (motion only)."""
@@ -111,6 +134,9 @@ class _FrameReader:
             return self.cap.grab()  # type: ignore[union-attr]
         if not self.cap.grab():  # type: ignore[union-attr]
             return False
+        if not self.image_motion:
+            self._motion(None, frame_t)
+            return True
         ok, bgr = self.cap.retrieve()  # type: ignore[union-attr]
         if not ok:
             return False
@@ -175,13 +201,36 @@ class _FrameReader:
             self.pos += 1
 
     def motion_track(self) -> dict[str, NDArray[Any]]:
+        t = np.array(self._m_t, np.float64)
+        if (
+            not self.image_motion
+        ):  # v26.7.0: the times only; the image motion is NaN (``imageMotion`` False in motion.npz)
+            nan = np.full(len(t), np.nan, np.float32)
+            return {"t": t, "dx": nan, "dy": nan.copy(), "resid": nan.copy(), "foe": nan.copy()}
         return {
-            "t": np.array(self._m_t, np.float64),
+            "t": t,
             "dx": np.array(self._m_dx, np.float32),
             "dy": np.array(self._m_dy, np.float32),
             "resid": np.array(self._m_resid, np.float32),
             "foe": np.array(self._m_foe, np.float32),  # v26.5.3: horizontal focus of expansion (fraction of width)
         }
+
+    def source_times(self, first_tick: float) -> NDArray[Any]:
+        """The times of every source frame the motion track will hold (from the frame at ``first_tick`` to ``motion_end``), computed
+        from the container's frame counts and ``frame_t`` only (no decoding). Used to plan a times-only pass before it starts."""
+        i, f = self._locate(first_tick)
+        out: list[NDArray[Any]] = []
+        end = self.motion_end if self.motion_end is not None else float("inf")
+        for ch in range(i, len(self.chapters)):
+            n = int(self.chapters[ch]["frames"])
+            f0 = f if ch == i else 0
+            if self.frame_t is not None:
+                tt = self.chapters[ch]["start"] + self.frame_t[f0:n]
+            else:
+                tt = self.chapters[ch]["start"] + np.arange(f0, n) / self.fps
+            out.append(np.asarray(tt, dtype=np.float64))
+        t = np.concatenate(out) if out else np.zeros(0)
+        return t[t < end]
 
     def close(self) -> None:
         if self.cap is not None:

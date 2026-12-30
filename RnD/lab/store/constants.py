@@ -1,5 +1,7 @@
 """Constants of the analysis runs (moved verbatim from lab/analysis.py; `analysis.<NAME>` forwards here)."""
 
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 import os
@@ -68,3 +70,5 @@ MODEL_DIRS = [
     (Path(os.environ.get("HACKEYE_MODELS_DIR", "/models")), "*.pt"),
     (Path(os.environ.get("HACKEYE_RELEASES_DIR", "/hackeye-models")), "*HackEye*.pt"),
 ]
+
+FALLBACK_FPS = 5.0  # v26.7.0: the analysis rate of a recording without a usable timings sidecar (the phone's static pace, HKA26.4 26.4.15; was 3.0)

@@ -36,6 +36,7 @@ SIGNATURE_PARAMS: list[tuple[str, str]] = [
     ("sensors", "None"),
     ("lidar", "None"),
     ("sensor_cutoff_t", "None"),  # v26.6.0
+    ("runner", "None"),  # v26.7.0
 ]
 LEGACY_MODULES = ("collision", "worldmap", "groundfuse", "worldtracks", "faceedge")
 

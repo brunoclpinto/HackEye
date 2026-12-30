@@ -95,7 +95,7 @@ def test_validate_overrides_valid() -> None:
     "bad, msg",
     [
         (5, "overrides must be an object"),
-        ({"foo": {}}, "overrides: unknown config 'foo' (expected collision or worldmap)"),
+        ({"foo": {}}, "overrides: unknown config 'foo' (expected collision, worldmap or runner)"),
         ({"collision": [1]}, "overrides.collision must be an object of dotted keys"),
         ({"worldmap": None}, "overrides.worldmap must be an object of dotted keys"),
     ],
