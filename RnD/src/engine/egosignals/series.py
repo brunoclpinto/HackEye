@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
 
 from engine.egosignals import imu
-from engine.egosignals.cadence import estimate_cadence, estimate_stationary
+from engine.egosignals.cadence import estimate_cadence_raw, estimate_stationary, hold_last
 
 if TYPE_CHECKING:
     from engine.core.lens import Lens
+    from engine.egosignals.grid import Grid
 
 Arr = npt.NDArray[Any]
 
@@ -56,12 +58,31 @@ def nearest(tu: Arr, t: Arr) -> Arr:
     return np.clip(np.searchsorted(tu, t + 1e-9, side="right") - 1, 0, len(tu) - 1)
 
 
+@dataclass(frozen=True)
+class Tail:
+    """v26.7.0 (run-anchored series, ``egosignals.anchored``): where a tail crop of the run sits on the whole run's
+    lattices, and the state of each running machine just before it. ``sensor_series`` then returns the whole run's
+    cadence / stationary values of the tail's motion rows (a bounded cost instead of the run's length), bit for bit."""
+
+    imu: imu.IMUSeed  # running sums before the first IMU sample of the tail
+    vt: Grid  # the 60 Hz vertical lattice, from its first tail point
+    cad: Grid  # the cadence resampling lattice, from its first tail point
+    hold_from: int  # first row of the tail's vertical lattice that has a window estimate
+    hold: tuple[float, float]  # (last, last_t) of ``hold_last`` before that row
+    stat: Grid  # the 10 Hz stationary lattice, from its first tail point
+    stat_start: int  # rows of it that only give the median their values (the machine runs from the next)
+    stat_seed: tuple[bool, float | None]  # (state, since) after the row before ``stat_start``
+
+
 def sensor_series(
     sens: dict[str, Any] | None,
     pan_t: Arr | None,
     times: Arr,
     ego_cfg: dict[str, Any],
     hfov_deg: float,
+    cad_dt: float | None = None,
+    tail: Tail | None = None,
+    trace: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """v26.2.11: everything the device sensors (the phone's telemetry) give the pass, on the motion track's time
     base ``mt`` (the motion track's own times ``pan_t``; the analysed frame times when the run has none). None
@@ -72,25 +93,41 @@ def sensor_series(
     deg, 0 at the start);
     heading_gps (the same pulled toward the GPS course); info {biasDegPerS, biasSource, gps updates}.
     ``stationary`` for the bias is the final stationary series (computed by the caller through
-    ``select_stationary``)."""
+    ``select_stationary``).
+
+    v26.7.0 (run-anchored series): ``cad_dt`` fixes the cadence resampling step (default: the median step of the
+    vertical lattice); ``tail`` = ``sens`` is a tail crop of the run's IMU and ``pan_t`` the tail's motion rows: only
+    ``mt``, ``cad`` and ``stat_imu`` of them are returned; ``trace`` (the whole run) receives the intermediate arrays
+    the tails resume from."""
     if not sens or "gyro" not in sens or "accl" not in sens:
         return None
     mt = np.asarray(pan_t if pan_t is not None else times, dtype=float)
     if len(mt) < 2:
         return None
-    s = imu.crop(sens, float(mt[0]) - 6.0, float(mt[-1]) + 6.0)
+    s = sens if tail is not None else imu.crop(sens, float(mt[0]) - 6.0, float(mt[-1]) + 6.0)
     if len(s.get("gyro_t", ())) < 200 or len(s.get("accl_t", ())) < 100:
         return None
     icfg = ego_cfg.get("imu") or {}
     out: dict[str, Any] = {"mt": mt, "s": s}
     # stationary: accelerometer + gyro activity, on a 10 Hz grid
-    et, en = imu.motion_energy(s, float(icfg.get("activityWindowS", 1.0)))
-    tu = np.arange(mt[0], mt[-1] + 0.05, 0.1)
+    et, en = imu.motion_energy(s, float(icfg.get("activityWindowS", 1.0)), None if tail is None else tail.imu)
+    tu = np.arange(mt[0], mt[-1] + 0.05, 0.1) if tail is None else tail.stat.points(mt[-1] + 0.05)
     st_cfg = {**IMU_STATIONARY_DEFAULT, **(icfg.get("stationary") or {})}
-    out["stat_imu"] = estimate_stationary(tu, np.interp(tu, et, en), st_cfg)[nearest(tu, mt)]
+    since: list[float] = []
+    flags = estimate_stationary(
+        tu,
+        np.interp(tu, et, en),
+        st_cfg,
+        None if tail is None else tail.stat_seed,
+        0 if tail is None else tail.stat_start,
+        since if trace is not None else None,
+    )
+    out["stat_imu"] = flags[nearest(tu, mt)]
     # cadence from the vertical acceleration (same estimator, band and window as the image cadence)
-    vt, vert, side = imu.vertical_signals(s, float(icfg.get("cadenceRateHz", 60.0)))
-    cad = estimate_cadence(
+    vt, vert, side = imu.vertical_signals(
+        s, float(icfg.get("cadenceRateHz", 60.0)), None if tail is None else tail.vt, None if tail is None else tail.imu
+    )
+    raw = estimate_cadence_raw(
         vt,
         vert,
         ego_cfg["cadenceWindowSeconds"],
@@ -99,8 +136,19 @@ def sensor_series(
         dx=side,
         min_step_hz=ego_cfg.get("minStepHz", 1.4),
         harmonic_ratio=ego_cfg.get("harmonicMinRatio", 0.25),
+        dt=cad_dt,
+        grid=None if tail is None else tail.cad,
     )
+    if trace is not None:
+        trace.update(vt=vt, cad_raw=raw, stat_tu=tu, stat_flags=flags, stat_since=np.asarray(since, dtype=float))
+    if tail is None:
+        cad = hold_last(vt, raw, ego_cfg["cadenceWindowSeconds"])
+    else:  # the held series resumes at the first row with a window estimate
+        vt = vt[tail.hold_from :]
+        cad = hold_last(vt, raw[tail.hold_from :], ego_cfg["cadenceWindowSeconds"], *tail.hold)
     out["cad"] = cad[nearest(vt, mt)]
+    if tail is not None:
+        return out
     pt, pitch, roll = imu.gravity_angles(s, {**icfg, "gravityTauS": ego_cfg.get("gravityTauS", 0.5)})
     # v26.5.7 (the phone's wobble: 1.6 deg per frame median): the pitch / roll at the frame's own instant, from
     # the device gravity vector when it has one (``mobilePitchSource`` "grav"; "accl" = the low-passed

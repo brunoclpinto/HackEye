@@ -364,9 +364,10 @@ def widen_roles(roles: dict[str, Any], margin: float) -> dict[str, Any]:
     return out
 
 
-def ego_series(s: RunState, gps_step: bool = True) -> None:
+def ego_series(s: RunState, gps_step: bool = True, cad_dt: float | None = None) -> None:
     """The ego series of the motion track and the sensors (part of ``setup``; ``CausalRunner`` calls it again per frame): flow / IMU
     cadence, stationary, heading, the GPS step length. ``gps_step`` False skips the GPS step length (a whole-run median).
+    ``cad_dt``: the cadence resampling step fixed by the run-anchored series (v26.7.0; default the median step of the grid).
     Mirrors Swift ``Stages.egoSeries``."""
     pan = _flow_pan(s.motion, s.settings.hfov_deg, s.flow_lens)
     s.pan_deg_per_frac = (
@@ -375,7 +376,9 @@ def ego_series(s: RunState, gps_step: bool = True) -> None:
     s.flow_hcum = (
         None if pan is None else pan[1]
     )  # the image pan the track matching needs (v26.6.4: the flow heading is gone)
-    s.sser = _sensor_series(s.sensors, None if pan is None else pan[0], s.times, s.ego_cfg, s.settings.hfov_deg)
+    s.sser = _sensor_series(
+        s.sensors, None if pan is None else pan[0], s.times, s.ego_cfg, s.settings.hfov_deg, cad_dt=cad_dt
+    )
     if s.sser is None:
         raise NoImuError(
             "This recording carries no usable IMU (a gyroscope and an accelerometer with enough samples): "

@@ -4,23 +4,48 @@ step length."""
 from __future__ import annotations
 
 import math
-from typing import Any, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import numpy.typing as npt
 
+if TYPE_CHECKING:
+    from engine.egosignals.grid import Grid
+
 Arr = npt.NDArray[Any]
 
 
-def smooth(t: Arr, x: Arr, win_s: float) -> Arr:
+@dataclass(frozen=True)
+class IMUSeed:
+    """v26.7.0 (run-anchored series): what the whole run holds before the first sample of a tail crop of the IMU
+    stream. The running sums are the whole run's ``smooth`` / heading sums at that sample (numpy adds in order, so a
+    tail seeded with them gives the whole run's values bit for bit); the first rows of the tail (one smoothing
+    window) are not final."""
+
+    cs_accl: Arr  # (3,) running sum of the accelerometer rows
+    cs_an: Arr  # (1,) of |accl|, |accl|^2, |gyro|, |gyro|^2 (``motion_energy``)
+    cs_an2: Arr
+    cs_gn: Arr
+    cs_gn2: Arr
+    cum: float  # running sum of rate * dt (rad) up to the sample before row ``skip`` of the tail
+    skip: int  # the tail's first rows have a truncated smoothing window: the heading sum starts at row ``skip``
+    origin: float  # the heading (deg) at the first motion time of the whole run (``h[0]``)
+
+
+def smooth(t: Arr, x: Arr, win_s: float, seed: Arr | None = None) -> Arr:
     """Centred moving average over ``win_s`` seconds of an irregularly stamped (N, C) signal, edges averaged over what
-    exists."""
+    exists. ``seed``: the (C,) running sum of the rows before ``x[0]`` (a tail of a longer signal)."""
     x = np.asarray(x, dtype=float)
     if len(t) < 2 or win_s <= 0:
         return x.copy()
     lo = np.searchsorted(t, t - win_s / 2.0, side="left")
     hi = np.searchsorted(t, t + win_s / 2.0, side="right")
-    cs = np.vstack([np.zeros((1, x.shape[1])), np.cumsum(x, axis=0)])
+    cs = (
+        np.vstack([np.zeros((1, x.shape[1])), np.cumsum(x, axis=0)])
+        if seed is None
+        else np.cumsum(np.vstack([seed[None, :], x]), axis=0)
+    )
     return cast("Arr", (cs[hi] - cs[lo]) / np.maximum(hi - lo, 1)[:, None])
 
 
@@ -40,18 +65,18 @@ def default_imu_cfg() -> dict[str, Any]:
     }
 
 
-def gravity_unit(s: dict[str, Any], tau_s: float) -> Arr:
+def gravity_unit(s: dict[str, Any], tau_s: float, seed: IMUSeed | None = None) -> Arr:
     """Low-passed accelerometer (the gravity direction, reaction convention) per accel sample, unit length."""
-    g = smooth(s["accl_t"], s["accl"], tau_s)
+    g = smooth(s["accl_t"], s["accl"], tau_s, None if seed is None else seed.cs_accl)
     n = np.linalg.norm(g, axis=1, keepdims=True)
     return cast("Arr", g / np.maximum(n, 1e-9))
 
 
-def yaw_rate(s: dict[str, Any], cfg: dict[str, Any] | None = None) -> tuple[Arr, Arr]:
+def yaw_rate(s: dict[str, Any], cfg: dict[str, Any] | None = None, seed: IMUSeed | None = None) -> tuple[Arr, Arr]:
     """(gyro times, yaw rate rad/s about gravity; + = turning right). Rate = sign x (gyro . gravity unit), the gyro
     channel order equals the accelerometer channel order as stored."""
     c = {**default_imu_cfg(), **(cfg or {})}
-    gu = gravity_unit(s, c["yawGravityTauS"])
+    gu = gravity_unit(s, c["yawGravityTauS"], seed)
     gx = np.stack([np.interp(s["gyro_t"], s["accl_t"], gu[:, j]) for j in range(3)], axis=1)
     return s["gyro_t"], float(c["yawSign"]) * (s["gyro"] * gx).sum(axis=1)
 
@@ -93,23 +118,43 @@ def estimate_bias(
 
 
 def heading_series(
-    s: dict[str, Any], times: Any, stat_t: Any = None, stat: Any = None, cfg: dict[str, Any] | None = None
+    s: dict[str, Any],
+    times: Any,
+    stat_t: Any = None,
+    stat: Any = None,
+    cfg: dict[str, Any] | None = None,
+    seed: IMUSeed | None = None,
+    trace: dict[str, Any] | None = None,
 ) -> tuple[Arr, dict[str, Any]]:
     """Heading in degrees at ``times`` (0 at the first time; + = right turn, same sign as the flow heading) and an info
-    dict {"biasDegPerS", "biasSource"}."""
-    gt, rate = yaw_rate(s, cfg)
+    dict {"biasDegPerS", "biasSource"}.
+
+    v26.7.0 (run-anchored series): with a ``seed`` ``s`` is a tail of the IMU stream (device-corrected gyro only) and
+    the heading is the whole run's, origin included; ``trace`` receives the running sum ``cum`` (rad), the gyro times
+    ``gt`` and the heading at ``times[0]`` before the origin is removed (``h0``)."""
+    gt, rate = yaw_rate(s, cfg, seed)
     if "gyro_bias_corrected" in s and bool(np.asarray(s["gyro_bias_corrected"])):
         bias, src = np.zeros_like(rate), "device"  # the device already removed the gyro bias (CoreMotion, v26.5.0)
     else:
         bias, src = estimate_bias(gt, rate, stat_t, stat, cfg)
     dt = np.diff(gt, prepend=gt[0])
     dt[0] = 0.0
-    cum = np.degrees(np.cumsum((rate - bias) * dt))
+    terms = (rate - bias) * dt
+    if seed is None:
+        run = np.cumsum(terms)
+    else:  # the whole run's sum from row ``skip`` on (the rows before it are not final: nan)
+        run = np.full(len(terms), np.nan)
+        run[seed.skip :] = np.cumsum(np.concatenate([[seed.cum], terms[seed.skip :]]))[1:]
+    cum = np.degrees(run)
     times = np.asarray(times, dtype=float)
     off = float(
         (cfg or {}).get("timeOffsetS", 0.0)
     )  # the video frame at t shows what the gyro felt at t + off (video lags: off < 0)
     h = np.interp(times + off, gt, cum)
+    if trace is not None:
+        trace.update(cum=run, gt=gt, h0=float(h[0]) if len(h) else 0.0)
+    if seed is not None:
+        return h - seed.origin, {"biasDegPerS": round(float(np.degrees(np.median(bias))), 4), "biasSource": src}
     return h - h[0] if len(h) else h, {"biasDegPerS": round(float(np.degrees(np.median(bias))), 4), "biasSource": src}
 
 
@@ -282,29 +327,33 @@ def gravity_angles_device(s: dict[str, Any], cfg: dict[str, Any] | None = None) 
     return np.asarray(s["grav_t"], dtype=float), pitch, roll
 
 
-def vertical_signals(s: dict[str, Any], rate_hz: float = 60.0) -> tuple[Arr, Arr, Arr]:
+def vertical_signals(
+    s: dict[str, Any], rate_hz: float = 60.0, grid: Grid | None = None, seed: IMUSeed | None = None
+) -> tuple[Arr, Arr, Arr]:
     """(uniform times, acceleration along gravity, sideways acceleration) resampled at ``rate_hz``: the bob and the sway
-    of the gait, the inputs of the same cadence estimator the image flow uses (``collision.estimate_cadence``)."""
+    of the gait, the inputs of the same cadence estimator the image flow uses (``collision.estimate_cadence``).
+    v26.7.0: ``grid`` = the whole run's resampling lattice and ``seed`` the sums before a tail ``s`` (see
+    ``IMUSeed``)."""
     t, a = s["accl_t"], s["accl"]
-    gu = gravity_unit(s, 1.0)
+    gu = gravity_unit(s, 1.0, seed)
     vert = (a * gu).sum(axis=1)
     side = a[:, 1] - gu[:, 1] * vert
-    tu = np.arange(t[0], t[-1], 1.0 / rate_hz)
+    tu = np.arange(t[0], t[-1], 1.0 / rate_hz) if grid is None else grid.points(t[-1])
     return tu, np.interp(tu, t, vert), np.interp(tu, t, side)
 
 
-def motion_energy(s: dict[str, Any], win_s: float = 1.0) -> tuple[Arr, Arr]:
+def motion_energy(s: dict[str, Any], win_s: float = 1.0, seed: IMUSeed | None = None) -> tuple[Arr, Arr]:
     """(times of accel samples, accel + gyro activity): the std over ``win_s`` of the accelerometer norm (m/s2) and of
     the gyro norm (rad/s) combined as accel_std + 2 x gyro_std (a stationary camera is quiet in both)."""
     t = s["accl_t"]
     an = np.linalg.norm(s["accl"], axis=1)[:, None]
-    m1 = smooth(t, an, win_s)[:, 0]
-    m2 = smooth(t, an * an, win_s)[:, 0]
+    m1 = smooth(t, an, win_s, None if seed is None else seed.cs_an)[:, 0]
+    m2 = smooth(t, an * an, win_s, None if seed is None else seed.cs_an2)[:, 0]
     a_std = np.sqrt(np.maximum(m2 - m1 * m1, 0.0))
     gn = np.linalg.norm(s["gyro"], axis=1)[:, None]
     g_t = s["gyro_t"]
-    g1 = smooth(g_t, gn, win_s)[:, 0]
-    g2 = smooth(g_t, gn * gn, win_s)[:, 0]
+    g1 = smooth(g_t, gn, win_s, None if seed is None else seed.cs_gn)[:, 0]
+    g2 = smooth(g_t, gn * gn, win_s, None if seed is None else seed.cs_gn2)[:, 0]
     g_std = np.sqrt(np.maximum(g2 - g1 * g1, 0.0))
     return t, a_std + 2.0 * np.interp(t, g_t, g_std)
 

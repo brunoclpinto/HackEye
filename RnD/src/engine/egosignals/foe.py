@@ -18,7 +18,7 @@ import numpy.typing as npt
 if TYPE_CHECKING:
     from engine.core.lens import Lens
 
-__all__ = ["detect_shifts", "walking_yaw_foe"]
+__all__ = ["detect_shifts", "foe_bearing", "foe_estimates", "foe_gate", "foe_hold", "walking_yaw_foe"]
 
 Arr = npt.NDArray[Any]
 
@@ -77,6 +77,49 @@ def segment_stats(t: Arr, psi: Arr, cuts: list[float]) -> list[dict[str, float]]
     return out
 
 
+def foe_bearing(foe: Arr, lens: Lens) -> Arr:
+    """The horizontal bearing (deg) of each FOE sample (nan = none)."""
+    return np.array([lens.bearing_deg(float(x)) if np.isfinite(x) else np.nan for x in np.asarray(foe, dtype=float)])
+
+
+def foe_gate(t: Arr, bearing: Arr, heading_deg: Arr, stationary: Arr | None, max_rate: float) -> Arr:
+    """The samples that count: a finite bearing, the gyro heading turning less than ``max_rate`` deg over +-0.5 s,
+    not standing."""
+    ok = np.isfinite(bearing)
+    hd = np.asarray(heading_deg, dtype=float)
+    rate = np.abs(np.interp(t + 0.5, t, hd) - np.interp(t - 0.5, t, hd))  # deg over 1 s
+    ok &= rate < max_rate
+    if stationary is not None:
+        ok &= ~np.asarray(stationary, dtype=bool)
+    return ok
+
+
+def foe_estimates(
+    t: Arr, bearing: Arr, ok: Arr, te: Arr, win: float, min_obs: int, clamp: float
+) -> tuple[list[float], list[float]]:
+    """The estimates at the times ``te``: the median bearing of the counted samples of the last ``win`` seconds (>=
+    ``min_obs`` of them), clamped. ``t`` must reach back ``win`` seconds before the first ``te`` (or start where the
+    run does)."""
+    est_t: list[float] = []
+    est_v: list[float] = []
+    for e in te:
+        hi = int(np.searchsorted(t, e, side="right"))
+        lo = int(np.searchsorted(t, e - win, side="right"))
+        m = ok[lo:hi]
+        if int(m.sum()) < min_obs:
+            continue
+        est_t.append(float(e))
+        est_v.append(float(max(-clamp, min(clamp, float(np.median(bearing[lo:hi][m]))))))
+    return est_t, est_v
+
+
+def foe_hold(t: Arr, et: Arr, ev: Arr, hold: float) -> tuple[Arr, Arr]:
+    """(psi, valid) per ``t``: the last estimate at or before it, held ``hold`` seconds (0 / False before and after)."""
+    k = np.searchsorted(et, t, side="right") - 1
+    valid = (k >= 0) & (t - et[np.clip(k, 0, None)] <= hold)
+    return np.where(valid, ev[np.clip(k, 0, None)], 0.0), valid
+
+
 def walking_yaw_foe(
     t: Arr,
     foe: Arr | None,
@@ -100,32 +143,15 @@ def walking_yaw_foe(
     clamp, hold = float(c.get("clampDeg", 25.0)), float(c.get("holdS", 10.0))
     step = float(c.get("stepS", 0.2))
     max_rate = float(c.get("maxYawRateDegS", 6.0))
-    f = np.asarray(foe, dtype=float)
-    bearing = np.array([lens.bearing_deg(float(x)) if np.isfinite(x) else np.nan for x in f])
-    ok = np.isfinite(bearing)
-    hd = np.asarray(heading_deg, dtype=float)
-    rate = np.abs(np.interp(t + 0.5, t, hd) - np.interp(t - 0.5, t, hd))  # deg over 1 s
-    ok &= rate < max_rate
-    if stationary is not None:
-        ok &= ~np.asarray(stationary, dtype=bool)
+    bearing = foe_bearing(foe, lens)
+    ok = foe_gate(t, bearing, heading_deg, stationary, max_rate)
     info["observations"] = int(ok.sum())
-    est_t: list[float] = []
-    est_v: list[float] = []
-    for te in np.arange(t[0], t[-1] + 1e-9, step):
-        hi = int(np.searchsorted(t, te, side="right"))
-        lo = int(np.searchsorted(t, te - win, side="right"))
-        m = ok[lo:hi]
-        if int(m.sum()) < min_obs:
-            continue
-        est_t.append(float(te))
-        est_v.append(float(max(-clamp, min(clamp, float(np.median(bearing[lo:hi][m]))))))
+    est_t, est_v = foe_estimates(t, bearing, ok, np.arange(t[0], t[-1] + 1e-9, step), win, min_obs, clamp)
     info["estimates"] = len(est_t)
     if not est_t:
         return zero, no, info
     et, ev = np.asarray(est_t), np.asarray(est_v)
-    k = np.searchsorted(et, t, side="right") - 1
-    valid = (k >= 0) & (t - et[np.clip(k, 0, None)] <= hold)
-    psi = np.where(valid, ev[np.clip(k, 0, None)], 0.0)
+    psi, valid = foe_hold(t, et, ev, hold)
     q = np.percentile(ev, [25, 50, 75])
     info["medianDeg"], info["iqrDeg"] = round(float(q[1]), 2), round(float(q[2] - q[0]), 2)
     # v26.5.4 (diagnostic, offline): the harness shifts of the walk and the IQR of each stable segment between them
