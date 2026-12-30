@@ -325,6 +325,22 @@ def _normalise_request(req: dict[str, Any]) -> dict[str, Any]:
     if orientation != "landscape":  # a landscape run is the full frame: its request (and id) stay as they were
         request["orientation"] = orientation
         request["side"] = side  # the window depends on the side
+    if req.get("source") is not None:  # v26.7.1: "phone" = the phone's own grids (omitted otherwise: stable ids)
+        if req["source"] != "phone":
+            raise RunError("source must be 'phone' (or left out)")
+        if not (rec.get("timings") and rec.get("stages")):  # ``stages`` is set only with both stage record files
+            raise RunError(
+                "source 'phone' needs the recording's stage record (.stages.jsonl + .bin) and timings sidecar"
+            )
+        for k in (
+            "orientation",
+            "side",
+            "keyframeEvery",
+            "depthCond",
+        ):  # the phone's grids are the whole frame, every frame
+            request.pop(k, None)
+        request["depth"] = constants.DEFAULT_DEPTH
+        request["source"] = "phone"
     return request
 
 

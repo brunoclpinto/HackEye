@@ -16,8 +16,9 @@ function updatePanels() {
   const rec = S.rec, live = !!rec?.live, timings = !!rec?.timings;
   $("#secApp").hidden = !(live || timings);
   $("#appAnalyse").hidden = !timings;
+  $("#phoneAnalyse").hidden = !(timings && rec?.stages); // v26.7.1: a stage record next to the timings
   $("#secCost").hidden = !timings;
-  const key = `${rec?.id}|${rec?.live}|${rec?.timings}`;
+  const key = `${rec?.id}|${rec?.live}|${rec?.timings}|${rec?.stages}`;
   if (key === shownKey) return;
   shownKey = key;
   renderApp();
@@ -190,4 +191,5 @@ export function wire() {
   $("#secApp").addEventListener("toggle", renderApp);
   $("#secCost").addEventListener("toggle", renderCost);
   $("#appAnalyse").addEventListener("click", () => emit("analyse-app-frames"));
+  $("#phoneAnalyse").addEventListener("click", () => emit("analyse-phone-grids"));
 }

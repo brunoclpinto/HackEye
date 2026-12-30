@@ -3,7 +3,7 @@ import { $, fmtTime, toast } from "../../util/index.js";
 import { setProgress } from "../../util/ui.js";
 import { api } from "../../api.js";
 import { on, emit } from "../../bus.js";
-import { deviceLine, partInfo } from "../../util/recinfo.js";
+import { deviceLine, partInfo, selectable } from "../../util/recinfo.js";
 import { S, video, recById, isNarrow, notesPanel, reviews } from "../../state.js";
 
 function writeHash() {
@@ -21,7 +21,8 @@ function renderLibrary() {
   if (!S.recs.length) { ul.innerHTML = '<li class="sub">No recordings found in /media</li>'; return; }
   for (const r of S.recs) {
     const li = document.createElement("li");
-    li.className = "clickable" + (S.rec?.id === r.id ? " sel" : "");
+    const pick = selectable(r);
+    li.className = (pick.ok ? "clickable" : "disabled") + (S.rec?.id === r.id ? " sel" : "");
     const px = r.proxy || { status: "missing" };
     li.innerHTML = `<div class="t"></div><div class="sub"></div>`;
     li.firstChild.textContent = r.name;
@@ -50,7 +51,14 @@ function renderLibrary() {
       b.addEventListener("click", (ev) => { ev.stopPropagation(); buildProxy(r.id); });
       li.append(b);
     }
-    li.addEventListener("click", () => selectRecording(r.id));
+    if (!pick.ok) {   // v26.7.1: no parity records: visible, greyed, not selectable for analysis
+      li.title = pick.reason;
+      li.setAttribute("aria-disabled", "true");
+      const why = document.createElement("div");
+      why.className = "sub rec-parity";
+      why.textContent = pick.reason;
+      li.append(why);
+    } else li.addEventListener("click", () => selectRecording(r.id));
     ul.append(li);
   }
 }

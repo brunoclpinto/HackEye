@@ -3,13 +3,16 @@
 The format is ``common/docs/device-parity.md`` section 4.4: a ``header`` line, one ``frame`` line per analysed frame
 the writer kept (``i``, ``src``, ``frameT``, ``t``, ``videoT``, ``binOffset`` / ``binLength``, ``seg`` [rows, cols],
 ``depth`` [68, 120] or null, ``segRaw``, ``stages`` = {stage: {attr: canonical value}}) and an ``end`` line. The bin
-holds, per kept frame, the seg class grid (uint8, row-major) and, when ``depth`` is not null, the float16 depth grid
-(metres).
+holds, per kept frame, the seg class grid (uint8, row-major), when ``depth`` is not null the float16 depth grid (metres)
+and (v26.7.1, device-parity 4.4 / HKA26.5) when ``lidar`` is not null the float16 LiDAR grid the live runner received
+(metres, NaN = none), with ``lidarT`` its host time. ``read_timings`` reads the timings parity fields of 4.5: the
+``runner`` line and the per-frame ``sensorCut``.
 
 The jsonl of a 7-minute walk is 300+ MB: ``frames`` streams it line by line and never holds more than one line. A frame
 the writer dropped (too far behind) leaves a gap in ``i`` and no bin bytes; ``gaps`` lists them from the indices seen.
 """
 
+# ruff: noqa: E501
 from __future__ import annotations
 
 import hashlib
@@ -25,7 +28,17 @@ if TYPE_CHECKING:
 
     import numpy.typing as npt
 
-__all__ = ["PhoneRecord", "PhoneRecordError", "RecordFrame", "config_sha256", "paths_for"]
+__all__ = [
+    "FrameCut",
+    "PhoneRecord",
+    "PhoneRecordError",
+    "RecordFrame",
+    "RunnerLine",
+    "TimingsParity",
+    "config_sha256",
+    "paths_for",
+    "read_timings",
+]
 
 DEPTH_BYTES_PER_CELL = 2  # float16
 
@@ -50,12 +63,16 @@ class RecordFrame:
     stages: dict[str, dict[str, Any]]
     seg_raw: dict[str, Any] | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
+    lidar_shape: tuple[int, int] | None = None  # v26.7.1: the LiDAR grid of the frame (after depth), None without
+    lidar_t: float | None = None  # host seconds of the depth frame the LiDAR grid came from
 
     @property
     def expected_length(self) -> int:
         n = self.seg_shape[0] * self.seg_shape[1]
         if self.depth_shape is not None:
             n += self.depth_shape[0] * self.depth_shape[1] * DEPTH_BYTES_PER_CELL
+        if self.lidar_shape is not None:
+            n += self.lidar_shape[0] * self.lidar_shape[1] * DEPTH_BYTES_PER_CELL
         return n
 
 
@@ -174,6 +191,8 @@ class PhoneRecord:
                         bin_length=int(d["binLength"]),
                         seg_shape=(int(d["seg"][0]), int(d["seg"][1])),
                         depth_shape=(int(d["depth"][0]), int(d["depth"][1])) if d.get("depth") else None,
+                        lidar_shape=(int(d["lidar"][0]), int(d["lidar"][1])) if d.get("lidar") else None,
+                        lidar_t=float(d["lidarT"]) if d.get("lidarT") is not None else None,
                         stages=(d.get("stages") or {}) if with_stages else {},
                         seg_raw=d.get("segRaw"),
                         raw={k: v for k, v in d.items() if k not in ("stages", "segRaw")},
@@ -241,6 +260,24 @@ class PhoneRecord:
             depth = np.frombuffer(buf, dtype="<f2", count=h * w, offset=rows * cols).reshape(h, w)
         return seg, depth
 
+    def read_arrays(
+        self, fr: RecordFrame
+    ) -> tuple[npt.NDArray[np.uint8], npt.NDArray[np.float16] | None, npt.NDArray[np.float16] | None]:
+        """``(seg, depth | None, lidar | None)`` of a frame (v26.7.1: the LiDAR grid follows the depth block)."""
+        seg, depth = self.read_block(fr)
+        lidar = None
+        if fr.lidar_shape is not None:
+            h, w = fr.lidar_shape
+            rows, cols = fr.seg_shape
+            off = rows * cols + (fr.depth_shape[0] * fr.depth_shape[1] * DEPTH_BYTES_PER_CELL if fr.depth_shape else 0)
+            assert self._bin is not None
+            self._bin.seek(fr.bin_offset + off)
+            buf = self._bin.read(h * w * DEPTH_BYTES_PER_CELL)
+            if len(buf) != h * w * DEPTH_BYTES_PER_CELL:
+                raise PhoneRecordError(f"frame {fr.i}: short LiDAR read")
+            lidar = np.frombuffer(buf, dtype="<f2").reshape(h, w)
+        return seg, depth, lidar
+
     def close(self) -> None:
         if self._bin is not None:
             self._bin.close()
@@ -251,3 +288,84 @@ class PhoneRecord:
 
     def __exit__(self, *exc: object) -> None:
         self.close()
+
+
+# --- the timings parity fields (device-parity 4.5, HKA26.5) ---------------------------------------------------------------
+
+
+@dataclass
+class RunnerLine:
+    """The timings ``runner`` line: what the phone's runner was set up with. Times are on the VIDEO clock (host - ``t0``)."""
+
+    frame_t: float
+    src: int
+    gen: int
+    lens: dict[str, float] | None  # {hfovDeg, fx, fy, cx, cy, w, h} on the analysis grid, or None
+    lens_frames: list[float]
+    imu_start: float | None
+    gps_start: float | None
+    incremental: bool
+    switches: dict[str, bool]
+    pose_effective: str
+
+
+@dataclass
+class FrameCut:
+    """One frame's ``sensorCut`` (video clock; None = the key was absent) and ``egoMode``."""
+
+    imu: float | None = None
+    gps: float | None = None
+    ar: float | None = None
+    snap: float | None = None
+    ego_mode: str | None = None
+
+
+@dataclass
+class TimingsParity:
+    runner: RunnerLine | None = None  # the first runner line (a later one = a new generation, see ``runners``)
+    runners: list[RunnerLine] = field(default_factory=list)
+    cuts: dict[int, FrameCut] = field(default_factory=dict)  # by frame index ``i``
+
+
+def _opt(v: Any, t0: float) -> float | None:
+    return None if v is None else float(v) - t0
+
+
+def read_timings(path: Path | str, t0: float) -> TimingsParity:
+    """The ``runner`` lines and per-frame ``sensorCut`` of a ``<name>.timings.jsonl``; host seconds are converted to the
+    video clock with ``t0`` (the telemetry's ``firstFrameHostT``). A file without the fields (a recording before HKA26.5) gives
+    no runner and no cuts."""
+    out = TimingsParity()
+    with Path(path).open("r", encoding="utf-8") as f:
+        for line in f:
+            if '"runner"' not in line and '"sensorCut"' not in line:
+                continue
+            d = json.loads(line)
+            typ = d.get("type")
+            if typ == "runner":
+                lens = d.get("lens")
+                r = RunnerLine(
+                    frame_t=float(d["frameT"]) - t0,
+                    src=int(d.get("src", -1)),
+                    gen=int(d.get("gen", 0)),
+                    lens={k: float(v) for k, v in lens.items()} if isinstance(lens, dict) else None,
+                    lens_frames=[float(x) - t0 for x in d.get("lensFrames") or []],
+                    imu_start=_opt(d.get("imuStartT"), t0),
+                    gps_start=_opt(d.get("gpsStartT"), t0),
+                    incremental=bool(d.get("incremental", False)),
+                    switches={str(k): bool(v) for k, v in (d.get("switches") or {}).items()},
+                    pose_effective=str(d.get("poseEffective", "")),
+                )
+                out.runners.append(r)
+                if out.runner is None:
+                    out.runner = r
+            elif typ == "frame" and isinstance(d.get("sensorCut"), dict):
+                c = d["sensorCut"]
+                out.cuts[int(d["i"])] = FrameCut(
+                    imu=_opt(c.get("imu"), t0),
+                    gps=_opt(c.get("gps"), t0),
+                    ar=_opt(c.get("ar"), t0),
+                    snap=_opt(c.get("snap"), t0),
+                    ego_mode=str(c["egoMode"]) if c.get("egoMode") is not None else None,
+                )
+    return out

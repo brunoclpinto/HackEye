@@ -26,3 +26,14 @@ test("fromRecordingKeys", () => {
   assert.equal(fromRecordingKeys({}).size, 0);
   assert.equal(fromRecordingKeys(null).size, 0);
 });
+
+import { selectable } from "../../lab/static/js/util/recinfo.js";
+
+test("selectable: only a recording with the full parity records can be picked (v26.7.1)", () => {
+  assert.deepEqual(selectable({ parity: true }), { ok: true, reason: "" });
+  assert.deepEqual(selectable({}), { ok: true, reason: "" });   // an older server without the flag
+  const off = selectable({ parity: false, parityReason: "before app 26.5: no parity records (training / scenarios only)" });
+  assert.equal(off.ok, false);
+  assert.match(off.reason, /before app 26\.5/);
+  assert.equal(selectable({ parity: false }).ok, false);
+});

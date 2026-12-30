@@ -59,6 +59,8 @@ button.on { outline: 2px solid var(--accent); }
 .list li { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; background: var(--panel2); }
 .list li.sel { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .list li.clickable { cursor: pointer; }
+.list li.disabled { opacity: 0.45; cursor: not-allowed; }
+.rec-parity { font-style: italic; }
 .list .t { font-weight: 600; }
 .list .sub { color: var(--muted); font-size: 12px; }
 .list button { min-height: 28px; padding: 2px 8px; margin-top: 4px; }

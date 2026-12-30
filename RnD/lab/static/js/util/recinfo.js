@@ -31,3 +31,11 @@ export function partInfo(r) {
 
 /** The settings keys the header gave, as a Set (the form shows "from recording" next to them). */
 export const fromRecordingKeys = (s) => new Set(Array.isArray(s?.fromRecording) ? s.fromRecording : []);
+
+/** v26.7.1: whether a recording may be picked in the library. The API's `parity` is true only with the full parity records of app 26.5+
+ *  (a timings `runner` line and a stage record whose frame lines carry `lidar`). Returns {ok, reason}: a recording without the flag
+ *  (an older server) stays selectable. */
+export function selectable(r) {
+  if (r?.parity === false) return { ok: false, reason: r.parityReason || "before app 26.5: no parity records (training / scenarios only)" };
+  return { ok: true, reason: "" };
+}

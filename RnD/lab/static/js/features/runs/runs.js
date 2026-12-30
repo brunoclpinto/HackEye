@@ -49,6 +49,7 @@ export function runOrientation(r) {
 /** v26.6.0: which frame schedule a run used: "phone frames" (timings sidecar), "frame list" (explicit times) or "3 fps". */
 export function runSchedule(r) {
   const q = r?.request ?? {};
+  if (q.source === "phone") return "phone grids";
   if (q.frameTimesFrom) return `phone frames (${q.fps} fps)`;
   if (q.frameTimes) return `frame list (${q.fps} fps)`;
   return `${q.fps} fps`;
@@ -178,6 +179,12 @@ async function analyseAppFrames() {
   if ($("#depthSel").value && $("#depthSel").value !== "none") body.depth = $("#depthSel").value;
   body.device = $("#deviceSel").value;
   await submitAnalysis(body, false);
+}
+
+/** v26.7.1: one click, a run on the phone's own grids (its stage record: seg, depth and LiDAR of each analysed frame), no models. */
+async function analysePhoneGrids() {
+  if (!S.rec?.timings || !S.rec?.stages) return;
+  await submitAnalysis({ recording: S.rec.id, model: $("#modelSel").value, source: "phone", device: "cpu" }, false);
 }
 
 /** POST the run request. A finished run with the same settings comes back `reused`: say so and offer Re-analyse (force). */
@@ -408,6 +415,7 @@ export async function loadRun(runId, { seek = true, t } = {}) {
 export function wire() {
   on("load-runs", loadRuns);
   on("analyse-app-frames", analyseAppFrames);
+  on("analyse-phone-grids", analysePhoneGrids);
   on("watch-active-run", watchActiveRun);
   on("set-busy", setBusy);
   on("unload-run", unloadRun);

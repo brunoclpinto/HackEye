@@ -22,7 +22,7 @@ and the tests, next to the stage functions' own batch). Runs the app's engine do
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -259,10 +259,35 @@ class AnchoredEgo:
         psi, valid = _foe.foe_hold(mt, et, ev, self.foe_hold)
         return _Batch(ser, hcum, ok, psi, valid, et, ev)
 
-    def apply(self, s: Any, t: float, cutoff: float, win_s: float) -> None:
+    def walk_info(self, t: float, cutoff: float) -> dict[str, Any]:
+        """The FOE run totals at the end of a run whose last frame is at ``t`` (sensors up to ``cutoff``): Swift
+        ``EgoIncremental.walkInfo()`` (v26.7.1), the batch over the motion rows and sensors the run has seen.
+        ``observations`` (gated rows), ``estimates``, and the median / IQR of the estimates rounded to 2 decimals;
+        ``source`` "foe". Only the FOE walking frame has them (``foe_on``)."""
+        K = int(np.searchsorted(self.mt, t, side="right"))
+        b = self._batch(K, min(cutoff, float(self.mt[K - 1]) + 6.0))
+        assert b.ok is not None  # ``foe_on``
+        ev = np.asarray(b.est_v, dtype=float)
+        info: dict[str, Any] = {
+            "observations": int(b.ok.sum()),
+            "estimates": len(ev),
+            "medianDeg": 0.0,
+            "iqrDeg": 0.0,
+            "source": "foe",
+        }
+        if len(ev):
+            q = np.percentile(ev, [25, 50, 75])
+            info["medianDeg"], info["iqrDeg"] = round(float(q[1]), 2), round(float(q[2] - q[0]), 2)
+        return info
+
+    def apply(self, s: Any, t: float, cutoff: float, win_s: float, gps_cutoff: float | None = None) -> None:
         """Set the run state's series (``EgoIncremental.apply``): the arrays the stages read, the last ``win_s``
-        seconds."""
+        seconds. ``gps_cutoff`` (v26.7.1): the GPS fixes newer than it are left out (the phone's GPS lags its IMU)."""
         r = self.rows(t, cutoff, win_s)
+        if gps_cutoff is not None and "gps_t" in r.gps:
+            keep = np.asarray(r.gps["gps_t"], dtype=float) <= gps_cutoff
+            if not bool(keep.all()):
+                r = replace(r, gps={k: v[keep] for k, v in r.gps.items()})
         s.mser = (r.mt, r.cad, r.hcum, r.stat)
         s.mt_s, s.cad_s, s.stat_s = r.mt, r.cad, r.stat
         s.flow_hcum = r.flow

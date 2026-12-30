@@ -449,8 +449,27 @@ def _write_json(path: Path, doc: Any) -> None:
     path.write_text(dumps(doc) + "\n", encoding="utf-8")
 
 
+FLOAT32_SENSORS = (
+    "arpose",
+)  # v26.7.1: float32 on the phone (``simd_float4x4``), stored as the shortest float32 decimals
+
+
+def f32_json(a: npt.NDArray[Any]) -> Any:
+    """An array of float32-exact values as nested lists of the shortest float32 decimal (what the phone records)."""
+    return _f32_nested(np.asarray(a, np.float32))
+
+
+def _f32_nested(a: npt.NDArray[Any]) -> Any:
+    if a.ndim == 0:
+        return float(str(a))
+    return [_f32_nested(x) for x in a]
+
+
 def _sensors_json(sens: dict[str, Any]) -> dict[str, Any]:
-    return {k: (array_json(v) if isinstance(v, np.ndarray) else v) for k, v in sens.items()}
+    return {
+        k: (f32_json(v) if k in FLOAT32_SENSORS else array_json(v)) if isinstance(v, np.ndarray) else v
+        for k, v in sens.items()
+    }
 
 
 def write_inputs(case: Path, c: CaseInputs) -> None:
@@ -500,7 +519,12 @@ def read_inputs(case: Path, info: dict[str, Any]) -> CaseInputs:
     sens: dict[str, Any] = {}
     for k, v in raw.items():
         if isinstance(v, list):
-            sens[k] = np.asarray(v, dtype=np.float64)
+            # v26.7.1: the phone's ARKit poses are float32 (read as float32, then widened)
+            sens[k] = (
+                np.asarray(v, dtype=np.float32).astype(np.float64)
+                if k in FLOAT32_SENSORS
+                else np.asarray(v, dtype=np.float64)
+            )
         elif isinstance(v, bool):
             sens[k] = np.array(v)
         else:

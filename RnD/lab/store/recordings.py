@@ -26,6 +26,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -342,6 +343,9 @@ def _phone_extras(
     for key in ("timings", "live"):
         side = vid.with_name(f"{vid.stem}.{key}.jsonl") if vid is not None else None
         rec[key] = str(side) if side is not None and side.is_file() else None
+    # v26.7.1: the phone's stage record (device-parity 4.4): a "phone grids" run needs it (a file check only)
+    stg = vid.with_name(f"{vid.stem}.stages.jsonl") if vid is not None else None
+    rec["stages"] = str(stg) if stg is not None and stg.is_file() and stg.with_suffix(".bin").is_file() else None
     seg = h.get("segment") or None
     rec["segment"] = (
         {"session": seg.get("session"), "part": seg.get("part"), "previous": seg.get("previous")}
@@ -409,6 +413,67 @@ def _scan_folders() -> list[dict[str, Any]]:
     return recs
 
 
+PARITY_REASON = "before app 26.5: no parity records (training / scenarios only)"
+_parity_cache: dict[tuple[str, float, int, str, float, int], bool] = {}
+
+
+def _has_parity_records(timings: Path, stages: Path) -> bool:
+    """v26.7.1: the recording carries the full parity records of app 26.5+: the timings sidecar has a ``runner`` line
+    AND the stage record's frame lines carry the ``lidar`` key (device-parity 4.4 / 4.5). Read from the data: the first
+    frame line of the stage record (the key is on every frame line, null without LiDAR) and the timings file up to its
+    first ``runner`` line. Cached per (path, mtime, size) of both files."""
+    try:
+        st, ss = timings.stat(), stages.stat()
+    except OSError:
+        return False
+    key = (str(timings), st.st_mtime, st.st_size, str(stages), ss.st_mtime, ss.st_size)
+    if key not in _parity_cache:
+        ok = False
+        try:
+            with stages.open("r", encoding="utf-8", errors="replace") as f:
+                f.readline()
+                for line in f:
+                    d = json.loads(line)
+                    if d.get("type") == "frame":
+                        ok = "lidar" in d
+                        break
+            if ok:
+                ok = False
+                with timings.open("r", encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        if '"runner"' in line and json.loads(line).get("type") == "runner":
+                            ok = True
+                            break
+        except (OSError, ValueError):
+            ok = False
+        _parity_cache[key] = ok
+    return _parity_cache[key]
+
+
+def _recorded_at(rec: dict[str, Any]) -> tuple[float, str]:
+    """When a recording was made, for the list order (v26.7.1): the telemetry header's ``start.utc`` when it has one
+    (``"telemetry"``), else the video file's mtime (``"mtime"``). (epoch seconds, source)."""
+    utc = rec.get("startUtc")
+    if utc:
+        try:
+            return datetime.fromisoformat(str(utc).replace("Z", "+00:00")).timestamp(), "telemetry"
+        except ValueError:
+            pass
+    try:
+        return Path(rec["chapters"][0]["file"]).stat().st_mtime, "mtime"
+    except (OSError, KeyError, IndexError):
+        return 0.0, "mtime"
+
+
+def _mark(rec: dict[str, Any]) -> None:
+    """``recordedAt`` / ``recordedAtSource`` and ``parity`` / ``parityReason`` of a recording dict."""
+    rec["recordedAt"], rec["recordedAtSource"] = _recorded_at(rec)
+    t, st = rec.get("timings"), rec.get("stages")
+    ok = bool(t and st and _has_parity_records(Path(t), Path(st)))
+    rec["parity"] = ok
+    rec["parityReason"] = None if ok else PARITY_REASON
+
+
 def scan_recordings() -> list[dict[str, Any]]:
     """Recordings (without proxy state) found in MEDIA_DIR, sorted by id: loose video files (with a
     ``<stem>.telemetry.jsonl`` beside them = a HackEye app recording) and, v26.5.0, recording folders."""
@@ -445,7 +510,9 @@ def scan_recordings() -> list[dict[str, Any]]:
             )
             recs.append(rec)
     recs.extend(r for r in _scan_folders() if r["id"] not in {x["id"] for x in recs})
-    recs.sort(key=lambda r: r["id"])
+    for r in recs:
+        _mark(r)
+    recs.sort(key=lambda r: (-r["recordedAt"], r["id"]))  # v26.7.1: newest first
     _link_segments(recs)
     return recs
 
