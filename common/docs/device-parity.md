@@ -39,7 +39,7 @@ The Lab default is the source of truth for the **rule stages** (S2–S6). Parity
 ## 2. Golden corpus
 
 - **Writer:** `RnD/tools/parity_golden.py capture`, which reuses the determinism setup of `RnD/tools/equivalence.py` (spawned workers, CPU, single-threaded, fixed seeds).
-- **Source:** recording `Chest-left-iphone-0014`, a default `hkm` analysis (736p, 6 fps, the Lab default inference).
+- **Source:** recording `Chest-left-iphone-0014`, a default `hkm` analysis (736p, 6 fps, the Lab default inference). Since v26.7.0 also three cases of the ARKit + LiDAR walks 0066 (5 fps frame list and a 10 fps twin) and 0062 (portrait), and the walk golden `walks/iphone0024-0-180.events.json` (events of the Lab run of 0024, 0-180 s); the corpus runs through `CausalRunner` with the phone's runner switches and the config file the app bundles (`deviceConfigFile` in the manifest).
 - **Cases** (`<case>` = `<window>__<mode>`):
   - windows: three 40 s windows inside 0–450 s, picked by the tool for event density (most speech + beeps), listed in the manifest;
   - modes: `lidar` (the LiDAR provider on, the default) and `nolidar` (`depth.lidar.mode = "off"`, i.e. the no-LiDAR curve).
@@ -47,7 +47,7 @@ The Lab default is the source of truth for the **rule stages** (S2–S6). Parity
 
 **Full replay dropped (user, 2026-12-27):** the 0–450 s replay is not needed for the app. It stays on the Linux box; `LiveRunnerTests.fullReplay` stays in the code and is skipped unless the corpus is present.
 
-**As built (v26.5.22):** six 12 s cases. Size limits forced deviations from §2.1 (every 4th frame in stage dumps, digests from 64 elements, `$same` references, LiDAR stored as provider answers, frames in one case). `common/fixtures/parity/README.md` is authoritative.
+**As built (v26.5.22, re-captured at v26.7.0):** six 12 s cases of 0014 plus the three v26.7.0 cases (104 MB on disk, 32 MB gzip: over the ~60 MB cap, which needs a decision; see the README). Size limits forced deviations from §2.1 (every 4th frame in stage dumps, digests from 64 elements, `$same` references, LiDAR stored as provider answers, frames in one case). `common/fixtures/parity/README.md` is authoritative.
 
 ### 2.1 Layout of one case
 
@@ -219,9 +219,9 @@ Written with every recording, next to the other sidecars, so the Lab can tell a 
 
 ## 7. Live-only behaviour (phone precedence)
 
-**DRAFT for Lab v26.7.0 (2026-12-30): finalised after the replay gate; "TBD by W5" marks differences W5 is still closing.**
+**Lab v26.7.0 (2026-12-30), after the replay gate.**
 
-What the live workflow does differently from the whole-run Lab setup (`ego.setup: "whole"`, the v26.5.22 setup, which the frozen config `hkm-v26.5.22.json` still means for the golden replay). The golden parity does not cover it; it is judged on the device (walk recordings, the Lab's "App vs Lab (live)" and "Cost (app timings)" panels) and, since Lab v26.7.0, **stage by stage on the phone's own stage record** (§4.4: `RnD/tools/ab/phone_replay.py` replays `CausalRunner` on the phone's seg and depth grids, frame list, sensor cutoffs, telemetry and LiDAR with the bundled config, and diffs every stage write against the record).
+What the live workflow does differently from the whole-run Lab setup (`ego.setup: "whole"`, the v26.5.22 setup; the frozen config `hkm-v26.5.22.json` has no `ego.setup`). The golden corpus is re-captured at v26.7.0 through `CausalRunner` with the phone's runner switches and the bundled `hkm-v26.6.11.json` (`ego.setup` "causal"), so the corpus now covers the rule stages on the live path; what it cannot cover (the live front end, the ARKit capture, the sensor cutoff) is judged on the device (walk recordings, the Lab's "App vs Lab (live)" and "Cost (app timings)" panels) and, since Lab v26.7.0, **stage by stage on the phone's own stage record** (§4.4: `RnD/tools/ab/phone_replay.py` replays `CausalRunner` on the phone's seg and depth grids, frame list, sensor cutoffs, telemetry and LiDAR with the bundled config, and diffs every stage write against the record).
 
 **Since Lab v26.7.0 the Lab's `CausalRunner` (`ego.setup: "causal"`, the default; `RnD/lab/CONTRACTS.md` section 7.3p) computes what the app's `LiveRunner` computes:**
 
@@ -231,7 +231,22 @@ What the live workflow does differently from the whole-run Lab setup (`ego.setup
 - **No plane fit (P5):** none when LiDAR is in effect (26.4.14: LiDAR's scale replaces the anchor; frames without a LiDAR scale have no plane fallback, `depthPitchDeg` and the camera height unit are null) and none once the anchor is frozen (26.4.2, exact: nothing reads the fit after the freeze). No-LiDAR runs fit as before.
 - **Pace (26.4.15, P6):** the phone paces its analysis statically (5 fps recording, 8 fps live-only; timings header `scheduler` "paced-5fps"). The Lab replays the sidecar's frame list; a recording without one falls back to **5 fps** (was 3). The header `scheduler` is stored in the run doc (`timingsScheduler`).
 - **Runner switches (P7):** the app's `LiveRunner` switches `arkitWalking`, `arkitPanning`, `planeFitWithLidar` (and the Lab's `anchored`) are the keywords of `CausalRunner` with the app's defaults (true, true, false, true). In the Lab they are the collision re-run override group `runner` (`arkit_walking`, `arkit_panning`, `plane_fit_with_lidar`, `anchored`); **they are not keys of the device config**, so the app needs no new config keys and the export carries no `runner` group.
-- **Known differences left (W5, TBD):** LiDAR grid: TBD by W5. Lens K: TBD by W5. Sensor cutoff: TBD by W5. Replay-gate result (0062, 0063, 0065, 0066): TBD.
+- **LiDAR grid (W5):** `lidar.bin` keeps every 2nd depth frame (`CaptureFeedWorkflow.swift` `depthStride` 2) and the paced analysis always falls on the unsaved ones, so the phone's own LiDAR depth of an analysed frame is not in any recording. The Lab's provider (`lab.stages.collision.lidar_provider`) answers with the time-weighted mean of the two records around the frame (median |delta `detection.lid_scale`| against the phone's: 0.0057 -> 0.0027 on 0066, 0.0062 -> 0.0029 on 0063). The golden corpus stores that answer per frame (`common/fixtures/parity/README.md`, "LiDAR provider").
+- **Lens K (W5):** the Lab builds the lens from the phone's pre-setup frames (`lens_t` of `sensor_cutoff.npz`: the median K of the frames the phone's analysis was offered up to its first analysed frame, `requests.lens_frame_times`), not from the whole recording; a run without the phone's frame list keeps the whole-recording median.
+- **Sensor cutoff (W5):** the per-frame cutoff of the samples a frame sees is `frame finish - rule-stage ms` of the timings line (`requests.frame_cutoff`: the moment `LiveRunner.step` pulls the samples); the Lab estimates it from the timings, the phone has the real value. Without a sidecar: `t + ego.setupSensorLeadS` (0.10 s).
+
+**Replay gate (Opus, 2026-12-30; `tools/ab/phone_replay.py`, full walks 0062, 0063, 0065, 0066, reports in `RnD/docs/plans/v26.7.0.md` "Results").** The ego series (heading, cadence, walking yaw, flow / ARKit pan), the lens and the horizon match the phone to the last float bits on 0063 and 0066 (warm starts). The LiDAR chain cannot match (above): `detection.lid_scale` and `dmap` differ on every frame and every stage downstream differs through them, so the rule stages' parity is proven by the golden corpus the app replays (L1.3), not by the walk replay.
+
+**Known differences (Lab vs phone, not closable in the Lab):**
+- **Cold start:** a run that is the first after an app launch (0062; the app was not restarted between runs): the phone's live motion recorder starts with the live analysis, about 0.13 s after the first video frame, while the recording's telemetry IMU started 8 s earlier. The phone's heading origin and first cadence differ, and a constant 0.46 deg heading offset follows. Warm runs match.
+- **Live IMU history at setup:** on 0065 the cadence is 3.082 at frame 0 against the Lab's 3.078 and the heading has a 0.007 deg offset: the phone's live IMU history at setup differs from what the telemetry holds (warm run).
+- **Sensor cutoff:** estimated from the timings (above).
+- **Frames the writer dropped:** the phone analysed them, the stage record has no grid for them; the replay runs them on the previous frame's grid (0063 frames 36-38, 0066 frame 118) and does not compare them.
+
+**Proposal for the app (Xcode prompt), to close the LiDAR and start-up gaps:**
+- the stage record carries the analysed frame's LiDAR grid (float16 68x120 after the depth block; a `lidar` shape and `lidarT` in the frame line) **or** the capture feed never skips the LiDAR record of an analysed frame (`depthStride` keeps the record nearest to each analysed frame);
+- the timings header gets `imuStartT` (the first IMU sample the live feed holds) and `lens {fx, fy, cx, cy, w, h}` with `lensFrames` (the frames it was built from);
+- the timings `frame` line gets `ingestT`, `lastImuT`, `lastGyroT`, `lastGpsT` (the real sensor cutoff instead of the estimate).
 
 **Platform-specific, not ported (stays different on purpose):**
 

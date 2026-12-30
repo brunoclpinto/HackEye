@@ -1,10 +1,12 @@
-# Device parity golden corpus (Lab v26.5.22)
+# Device parity golden corpus (Lab v26.7.0)
 
-What the Lab's default workflow (`hkm` depth, 736p, 6 fps) computes for short windows of `Chest-left-iphone-0014`, stored so that the iOS app can be checked against it stage by stage. Contract: `common/docs/device-parity.md` section 2 and 3. Writer and checker: `RnD/tools/parity_golden.py` (see `RnD/lab/CONTRACTS.md` section 5.2). The frozen config the cases were run with is `common/config/device/hkm-v26.5.22.json` (`deviceConfigSha256` in every manifest).
+What the Lab's default workflow (`hkm` depth, 736p, 6 fps) computes for short windows of `Chest-left-iphone-0014`, stored so that the iOS app can be checked against it stage by stage. Contract: `common/docs/device-parity.md` section 2 and 3. Writer and checker: `RnD/tools/parity_golden.py` (see `RnD/lab/CONTRACTS.md` section 5.2). The frozen config the cases were run with is `common/config/device/hkm-v26.6.11.json`, the one the app bundles (`deviceConfigFile` and `deviceConfigSha256` in every manifest; its sha256 is `eaed4ca2...fcc89`). The corpus was re-captured at **Lab v26.7.0** (`labVersion` in every manifest) through `CausalRunner` (`ego.setup` "causal") with the phone's runner switches (`runner` in every manifest: `arkit_walking`, `arkit_panning` true, `plane_fit_with_lidar` false, `anchored` true). The pass takes the sensor cutoff `t + ego.setupSensorLeadS` (0.10 s) of every analysed frame.
 
 ## Cases
 
-`<window>__<mode>`, window `tSSSS-EEEE` = video seconds. Source: default `hkm` Lab run `657a75ff3253` (0-907 s), windows chosen by the tool as the densest (speech + beeps events of the Lab's `c1`) non-overlapping 12 s windows inside 0-450 s:
+`[<prefix>]<window>__<mode>`, window `tSSSS-EEEE` = video seconds. Each window is a cold start (the pass starts at the window's first frame). Modes: `lidar` (LiDAR provider on) and `nolidar` (`depth.lidar.mode = "off"`, the no-LiDAR curve).
+
+**0014, 6 cases** (no prefix; walk of the GoPro-era phone footage, no ARKit). Source: default `hkm` Lab run `657a75ff3253` (0-907 s), windows chosen by the tool as the densest (speech + beeps events of the Lab's `c1`) non-overlapping 12 s windows inside 0-450 s. Re-captured at v26.7.0 from the stored seg / depth / motion / sensor inputs (`tools/parity_golden.py recapture --lidar`; the source run is gone), with the LiDAR inputs rebuilt:
 
 | window | speech + beeps in the Lab run |
 |---|---|
@@ -12,12 +14,22 @@ What the Lab's default workflow (`hkm` depth, 736p, 6 fps) computes for short wi
 | t0068-0080 | 6 |
 | t0269-0281 | 7 |
 
-Modes: `lidar` (LiDAR provider on) and `nolidar` (`depth.lidar.mode = "off"`, the no-LiDAR curve). Each window is a cold start (the pass starts at the window's first frame).
+**New at v26.7.0** (lidar mode only; windows from a default `hkm` Lab run of the walk on the phone's frame list, the densest 12 s window inside 0-450 s; no `frames/`):
+
+| case | recording | what | window | speech + beeps in the Lab run | stage dumps | size |
+|---|---|---|---|---|---|---|
+| `i0066-5fps-t0344-0356__lidar` | `Chest-left-iphone-0066` | ARKit pose + LiDAR, app 26.4.15, 5 fps paced frame list (run `bb77e163fbed`) | 344-356 s | 7 | every 4th frame | 12.8 MB |
+| `i0066-10fps-t0344-0356__lidar` | `Chest-left-iphone-0066` | the same window at 10 fps (run `f707b988efd6`, 334-358 s, `fps` 10), the frame-rate twin | 344-356 s | 6 | every 8th frame | 21.1 MB |
+| `i0062-t0166-0178__lidar` | `Chest-center-iphone-0062` | portrait (960x1280; seg grid 240x320, depth grid 120x68), ARKit + LiDAR, 5 fps frame list (run `bbee8d22237c`); the densest window after 30 s | 166-178 s | 16 | every 4th frame | 14.2 MB |
+
+Their `hazards.settings.ego.poseSourceEffective` is "arkit" and `walkingFrame.estimator` "arkit" (the runner's ARKit walking frame); LiDAR is in effect, so no plane fit runs (`depthPitchDeg` and `depthCameraHeightUnits` are null). The sensors of the new cases hold the ARKit pose (`arpose`, `arpose_t`, `arpose_tracking`) and the phone's lens (`lens`: the median K of the frames the phone's analysis was offered up to its first analysed frame); the ARKit plane anchors (`planes`, 2.6 MB) are left out (nothing in the frozen config reads them). The image motion of an ARKit-live run is times only: `inputs/motion.npy` is NaN in every column, `inputs/motion.json` `t` holds the source frame times.
+
+**Walk golden** (`walks/iphone0024-0-180.events.json`, HKA26.3 L1.4): the `collisions/c1/events.json` (97 events, `canon`) of the default `hkm` Lab run `c0e224b4c080` of `Chest-left-iphone-0024` on the phone's frame list (`Chest-left-iphone-0024.timings.jsonl`, frames up to 180 s, 724 frames, 2.0-179.9 s), with `labVersion`, `deviceConfigSha256`, `collisionConfigSha256`, the runner switches and the source run id. Written by `parity_golden.py walk`.
 
 ## Layout of a case
 
 ```
-manifest.json      case, recording, sourceRun, labVersion, mode, window, frames, deviceConfigSha256, collisionConfigSha256,
+manifest.json      case, recording, sourceRun, labVersion, mode, window, frames, deviceConfigSha256, deviceConfigFile, collisionConfigSha256, runner,
                    inputs {units, anchor, classNames, srcW/srcH, headerHfovDeg, side, settings (resolve_settings arguments), sounds},
                    inputsFrom (nolidar only), stageStride, canonical {listMax, sameMinChars}, stages [{name, reads, writes}], skipped, files
 inputs/times.npy        float64 [n]            analysed frame times (video clock, s)
@@ -38,7 +50,7 @@ events.json, hazards.json   the run's output, canonical
 
 `.npy` files are plain NPY v1 (little-endian, C order, no pickles). The `nolidar` case has no `inputs/`: its manifest says `inputsFrom` = the `lidar` case of the same window (the inputs are identical; only the config differs).
 
-**LiDAR provider.** `index.json` lists every LiDAR record with video time inside the window +-1 s (`record` = global id, `videoT`), `row` = its row in `grids.npy` (-1 = not used by any analysed frame) and `maxGapS` 0.07. The provider answers `t` with the record nearest to `t` in `videoT` (stable sort) when within `maxGapS`, else none; the answer is `grids.npy[row]` (float32 on the 68x120 depth grid, NaN = no measurement; `lab.stages.lidar.to_grid`: area resample, a cell needs >= 50 % measured pixels). Asking for a record without a row is an error (corpus incomplete).
+**LiDAR provider (v26.7.0).** `lidar.bin` keeps every 2nd depth frame and the analysed frames always fall on the dropped ones, so no record sits at an analysed frame. The Lab's provider (`lab.stages.collision.lidar_provider`) answers a frame time with the time-weighted mean of the two records around it (a cell is NaN when either record has no measurement; a record within 1 ms is used as it is; a single record within 70 ms stays the answer when there is none on the other side). The corpus stores that answer as **one virtual record per analysed frame**: `index.json` lists them with `record` = the frame's index in `times.npy`, `videoT` = the frame time, `row` = its row in `grids.npy` (the provider's float32 answer on the 68x120 depth grid, NaN = no measurement), `maxGapS` 0.07, and `nearestRecord` = the real record nearest to the frame (information only). A frame the provider answers with none has no entry. The provider that reads it is unchanged: the record nearest to `t` in `videoT` (stable sort) when within `maxGapS`, else none; with the frame times 0.1 s apart or more, a frame always finds its own entry. `inputs/lidar/depth.npy`, `conf.npy` and `K.json` keep the raw frames of the first 4 real records the frames used, for checking `lab.stages.lidar.to_grid` (area resample, a cell needs >= 50 % measured pixels). Until v26.6.11 the provider answered the nearest real record and the index listed the real records.
 
 ## Canonical values (stage dumps, events, hazards)
 
@@ -56,17 +68,24 @@ Dataclasses become dicts of their fields; dict keys become strings; lists / tupl
 4. **`inputs/lidar/`** holds the provider's answers (`grids.npy`) instead of the raw frames of the whole window (a raw 256x192 frame is 3x the size of its grid), plus the raw frames of the first 4 used records to check the resampling.
 5. **`frames/` only in the first window's `lidar` case and only 4 frames** (contract: 12 of each window): a 1280x736 PNG is 1.5 MB.
 6. **`nolidar` cases share the `lidar` case's inputs** (`inputsFrom`).
+7. **The v26.7.0 cases are `lidar` mode only**, and the 10 fps twin dumps every 8th frame (`stageStride` in its manifest).
 
 ## Regenerate and check
 
-From `RnD/` (GPU used only for `frames/`):
+From `RnD/`, in the rnd image with the Lab's `LAB_DIR` (the source runs live there; the GPU is only used by `capture --frames`):
 
 ```
-docker compose run --rm -v ~/media/hackeye/parity:/parity --entrypoint python rnd tools/parity_golden.py capture --full-out /parity --check-lab
-docker compose run --rm --entrypoint python rnd tools/parity_golden.py verify                 # this corpus
-docker compose run --rm -v ~/media/hackeye/parity:/parity --entrypoint python rnd tools/parity_golden.py verify --dir /parity   # full replay
+# new case from a Lab run (here: 0066 5 fps; --window-start 344 --stage-stride 8 for the 10 fps twin; --min-start 30 for 0062)
+python tools/parity_golden.py capture --run <run id> --prefix i0066-5fps- --modes lidar --windows 1 --frames 0 \
+    --lab-version v26.7.0 --device-config hkm-v26.6.11.json
+# every stored case again at the current code, from its stored inputs (--lidar: rebuild the LiDAR inputs from the recording)
+python tools/parity_golden.py recapture --lidar --lab-version v26.7.0 --device-config hkm-v26.6.11.json
+python tools/parity_golden.py walk --run <run id> --lab-version v26.7.0 --device-config hkm-v26.6.11.json --frames-from "<note>"
+python tools/parity_golden.py verify                 # this corpus
 ```
 
-`verify` re-runs every case in a fresh spawned CPU worker and requires `events.json`, `hazards.json` and every stage file to match byte for byte, and the code to still build the same device config. `capture --check-lab` replays the whole Lab run from stored inputs and requires its events and hazards to equal the Lab's own `collisions/c1`.
+`verify` re-runs every case in a fresh spawned CPU worker and requires `events.json`, `hazards.json` and every stage file to match byte for byte, and the code to still build the same device config (`export_device_config.build` at the config file's own `labVersion`). `capture --check-lab` replays the whole Lab run from stored inputs and compares with the Lab's own `collisions/c1` (not for the phone-frame-list runs: the Lab pass uses the sidecar's sensor cutoffs, the corpus pass `t + 0.10 s`). After the VERSION bump, `export_device_config.py` writes `hkm-v26.7.0.json` (only `labVersion` and `sha256` differ from `hkm-v26.6.11.json`); then `recapture --lab-version v26.7.0 --device-config hkm-v26.7.0.json` re-runs every case against it (the inputs are stored, so no source run is needed) and the app bundles the new file.
 
-Full replay (0-450 s, both modes: inputs, `events.json`, `hazards.json`, no stage dumps): `~/media/hackeye/parity/full0000-0450__lidar` and `__nolidar`, same layout.
+The full 0-450 s replay outside git was dropped (device-parity section 2, user 2026-12-27).
+
+**Size (v26.7.0):** 104 MB on disk (the 6 cases of 0014: 56 MB, the 3 new cases: 48 MB; gzip -6: 32 MB), above the ~60 MB cap of device-parity section 2. The three new cases are 12-21 MB each (seg grids, depth, LiDAR grids and the 24 s sensor slice with the ARKit pose are 8-13 MB of inputs, `hazards.json` 1.6-3.2 MB). The 10 fps twin has twice the frames; its stage dumps are every 8th frame, the same density per second as the 5 fps cases. The cap needs a decision (raise it, or drop the `nolidar` cases of 0062/0066, which are not stored).

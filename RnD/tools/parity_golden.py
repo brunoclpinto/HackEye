@@ -15,6 +15,7 @@ byte. Run inside the rnd image from ``RnD/`` (GPU only for the model frames of `
 Layout of one case: ``common/fixtures/parity/README.md``.
 """
 
+# ruff: noqa: E501
 from __future__ import annotations
 
 import argparse
@@ -70,7 +71,12 @@ SENSOR_TIME_KEY = {
     "gps_dop": "gps_t",
     "gps_utc": "gps_t",
     "frame_K": "frame_t",
+    "arpose": "arpose_t",
+    "arpose_tracking": "arpose_t",
 }
+# sensor entries left out of a case: nothing the frozen config reads (``planes`` = the ARKit plane anchors, 2.6 MB on a walk;
+# only ``depth.cameraHeight.source`` "arkit-plane" / "auto" reads them, the frozen config's is "lidar")
+SENSOR_LEFT_OUT = ("planes",)
 
 
 def common_dir() -> Path:
@@ -206,7 +212,9 @@ class Source:
 
 
 def load_source(run_id: str) -> Source:
+    from engine.egosignals import iphone
     from lab import recordings
+    from lab.stages import collision as stage_collision
     from lab.stages import lidar as stage_lidar
     from lab.store import constants, runs
 
@@ -229,6 +237,11 @@ def load_source(run_id: str) -> Source:
     sens = recordings.sensors_for(rec_id)
     if sens is None:
         raise SystemExit(f"recording {rec_id} has no telemetry")
+    lens_t = stage_collision.lens_times_for(
+        out
+    )  # v26.7.0: the phone's lens = the K of its frames up to the first analysed one
+    if lens_t is not None:
+        sens = iphone.lens_of_frames(sens, lens_t) or sens
     stored = recordings.get_settings(rec_id, "chest")
     side = str(run["request"].get("side") or stored["cameraSide"])
     del constants
@@ -251,11 +264,13 @@ def load_source(run_id: str) -> Source:
     )
 
 
-def pick_windows(events: list[dict[str, Any]], n: int, length: float, hi: float) -> list[tuple[float, float, int]]:
-    """The ``n`` non-overlapping ``length``-second windows inside 0..``hi`` with the most speech + beeps events
+def pick_windows(
+    events: list[dict[str, Any]], n: int, length: float, hi: float, lo: float = 0.0
+) -> list[tuple[float, float, int]]:
+    """The ``n`` non-overlapping ``length``-second windows inside ``lo``..``hi`` with the most speech + beeps events
     (whole-second starts; ties go to the earlier window), as ``(t0, t1, count)`` in time order."""
     ts = np.array([float(e["t"]) for e in events if e.get("type") in ("speech", "beeps")], np.float64)
-    starts = np.arange(0.0, hi - length + 1e-9, 1.0)
+    starts = np.arange(lo, hi - length + 1e-9, 1.0)
     counts = [int(((ts >= t0) & (ts < t0 + length)).sum()) for t0 in starts]
     chosen: list[tuple[float, float, int]] = []
     for k in sorted(range(len(starts)), key=lambda k: (-counts[k], starts[k])):
@@ -272,8 +287,8 @@ def pick_windows(events: list[dict[str, Any]], n: int, length: float, hi: float)
 
 @dataclass
 class LidarInputs:
-    """The LiDAR provider of a case: one entry per LiDAR record near the window (``video_t``, global ``record`` id) and,
-    for the records the analysed frames use, the grid the provider returns (``row`` into ``grids``, -1 = none)."""
+    """The LiDAR provider of a case: one virtual record per analysed frame the provider answers (``video_t`` = the frame time,
+    ``record`` = the frame's index in ``times``) and the grid it returns (``row`` into ``grids``)."""
 
     record: npt.NDArray[Any]
     video_t: npt.NDArray[Any]
@@ -281,6 +296,7 @@ class LidarInputs:
     grids: npt.NDArray[Any]  # float32 [u, h, w], NaN = no measurement
     max_gap_s: float = LIDAR_MAX_GAP_S
     hold_out: int = 0
+    nearest: npt.NDArray[Any] | None = None  # the real record nearest to each virtual record (information only)
     raw: dict[str, Any] = field(default_factory=dict)  # a few raw frames (depth, conf, K) for the to_grid check
 
 
@@ -301,6 +317,8 @@ def _slice_sensors(sens: dict[str, Any], t0: float, t1: float) -> dict[str, Any]
     masks: dict[str, npt.NDArray[Any]] = {}
     out: dict[str, Any] = {}
     for k, v in sens.items():
+        if k in SENSOR_LEFT_OUT:
+            continue
         if not isinstance(v, np.ndarray) or v.ndim == 0:
             out[k] = bool(np.asarray(v)) if isinstance(v, np.ndarray) else v
             continue
@@ -318,21 +336,31 @@ def _slice_sensors(sens: dict[str, Any], t0: float, t1: float) -> dict[str, Any]
 
 
 def _lidar_inputs(src: Source, times: npt.NDArray[Any], t0: float, t1: float, depth_hw: tuple[int, int]) -> LidarInputs:
+    """The provider of the case (v26.7.0): the Lab's ``lab.stages.collision.lidar_provider`` answer for each analysed frame
+    (the time-weighted mean of the two records around the frame: ``lidar.bin`` keeps every 2nd depth frame, so no record sits at
+    an analysed frame), stored as one *virtual record* per frame (``videoT`` = the frame time, ``row`` = its grid). The stored
+    provider (``StoredLidar``) is unchanged: the nearest record within ``maxGapS`` of the frame time is the frame's own grid."""
+    from lab.stages import collision as stage_collision
     from lab.stages import lidar as stage_lidar
 
     rd = src.lidar_reader
+    provider = stage_collision.lidar_provider(src.rec, depth_hw)
+    if provider is None:
+        raise SystemExit(f"recording {src.rec_id} has no LiDAR")
     vt = np.asarray(rd.video_t, np.float64)
-    near = np.nonzero((vt >= t0 - LIDAR_MARGIN_S) & (vt <= t1 + LIDAR_MARGIN_S))[0]
-    used: list[int] = []
-    for t in times:
+    frames, nearest, grids = [], [], []
+    for i, t in enumerate(times):
+        g = provider(float(t))
+        if g is None:
+            continue
         k = rd.at_video_t(float(t))
-        if k is not None and int(k) not in used:
-            used.append(int(k))
-    used.sort()
-    row_of = {k: i for i, k in enumerate(used)}
-    grids = np.stack([stage_lidar.to_grid(rd.read(k)[0], depth_hw[1], depth_hw[0]) for k in used]).astype(np.float32)
+        frames.append(i)
+        nearest.append(-1 if k is None else int(k))
+        grids.append(np.asarray(g, np.float32))
     raw_depth, raw_conf, raw_k = [], [], []
-    for k in used[:FRAME_COUNT]:
+    for k in sorted({k for k in nearest if k >= 0})[
+        :FRAME_COUNT
+    ]:  # the first real records the frames used: to_grid check
         d, c, fx, fy, cx, cy = rd.read(k)
         raw_depth.append(d.astype(np.float16))
         if c is not None:
@@ -340,7 +368,6 @@ def _lidar_inputs(src: Source, times: npt.NDArray[Any], t0: float, t1: float, de
         raw_k.append(
             {
                 "record": k,
-                "row": row_of[k],
                 "videoT": float(vt[k]),
                 "w": int(d.shape[1]),
                 "h": int(d.shape[0]),
@@ -350,12 +377,19 @@ def _lidar_inputs(src: Source, times: npt.NDArray[Any], t0: float, t1: float, de
                 "cy": cy,
             }
         )
+    del stage_lidar
+    n = len(frames)
     return LidarInputs(
-        record=near.astype(np.int64),
-        video_t=vt[near],
-        row=np.array([row_of.get(int(k), -1) for k in near], np.int64),
-        grids=grids,
-        raw={"depth": np.stack(raw_depth), "conf": np.stack(raw_conf) if raw_conf else None, "K": raw_k},
+        record=np.asarray(frames, np.int64),  # virtual record id = the analysed frame's index in times.npy
+        video_t=np.asarray(times, np.float64)[frames] if n else np.zeros(0),
+        row=np.arange(n, dtype=np.int64),
+        grids=np.stack(grids) if n else np.zeros((0, *depth_hw), np.float32),
+        nearest=np.asarray(nearest, np.int64),
+        raw={
+            "depth": np.stack(raw_depth) if raw_depth else None,
+            "conf": np.stack(raw_conf) if raw_conf else None,
+            "K": raw_k,
+        },
     )
 
 
@@ -428,27 +462,33 @@ def write_inputs(case: Path, c: CaseInputs) -> None:
     _write_json(inp / "motion.json", {"columns": list(MOTION_COLUMNS), "t": array_json(c.motion_t)})
     _write_json(inp / "sensors.json", _sensors_json(c.sensors))
     if c.lidar is not None:
-        ld = c.lidar
-        lid = inp / "lidar"
-        _save_npy(lid / "grids.npy", ld.grids)
-        _write_json(
-            lid / "index.json",
-            {
-                "record": ld.record.tolist(),
-                "videoT": array_json(ld.video_t),
-                "row": ld.row.tolist(),
-                "maxGapS": ld.max_gap_s,
-                "holdOut": ld.hold_out,
-                "grid": list(ld.grids.shape[1:]),
-                "rule": "record nearest to the video time (stable sort of videoT) within maxGapS; row = its entry of "
-                "grids.npy, the provider's answer for that record (NaN = no measurement)",
-            },
-        )
-        if ld.raw.get("K"):
-            _save_npy(lid / "depth.npy", ld.raw["depth"])
-            if ld.raw.get("conf") is not None:
-                _save_npy(lid / "conf.npy", ld.raw["conf"])
-            _write_json(lid / "K.json", ld.raw["K"])
+        write_lidar(inp, c.lidar)
+
+
+def write_lidar(inp: Path, ld: LidarInputs) -> None:
+    lid = inp / "lidar"
+    _save_npy(lid / "grids.npy", ld.grids)
+    _write_json(
+        lid / "index.json",
+        {
+            "record": ld.record.tolist(),
+            "videoT": array_json(ld.video_t),
+            "row": ld.row.tolist(),
+            "maxGapS": ld.max_gap_s,
+            "holdOut": ld.hold_out,
+            "grid": list(ld.grids.shape[1:]),
+            "nearestRecord": [] if ld.nearest is None else ld.nearest.tolist(),
+            "rule": "virtual record per analysed frame (record = index in times.npy, videoT = the frame time): the record "
+            "nearest to the video time (stable sort of videoT) within maxGapS; row = its entry of grids.npy, the Lab "
+            "provider's answer for that frame (the time-weighted mean of the two LiDAR records around the frame; NaN = "
+            "no measurement). nearestRecord = the real LiDAR record nearest to the frame (information only)",
+        },
+    )
+    if ld.raw.get("K"):
+        _save_npy(lid / "depth.npy", ld.raw["depth"])
+        if ld.raw.get("conf") is not None:
+            _save_npy(lid / "conf.npy", ld.raw["conf"])
+        _write_json(lid / "K.json", ld.raw["K"])
 
 
 def read_inputs(case: Path, info: dict[str, Any]) -> CaseInputs:
@@ -475,6 +515,7 @@ def read_inputs(case: Path, info: dict[str, Any]) -> CaseInputs:
             grids=np.load(inp / "lidar" / "grids.npy", allow_pickle=False),
             max_gap_s=float(ix["maxGapS"]),
             hold_out=int(ix["holdOut"]),
+            nearest=np.asarray(ix["nearestRecord"], np.int64) if ix.get("nearestRecord") else None,
         )
     return CaseInputs(
         times=np.load(inp / "times.npy", allow_pickle=False),
@@ -782,6 +823,13 @@ def _frame_dirs(case: Path) -> None:
 # --- capture / verify ---------------------------------------------------------------------------------------------
 
 
+def _runner_keys() -> dict[str, bool]:
+    """The runner switches the pass ran with: ``CausalRunner``'s defaults, which are the phone's (the pass passes none)."""
+    from engine.core.config import RUNNER_KEYS
+
+    return dict(RUNNER_KEYS)
+
+
 def _manifest(
     name: str,
     version: str,
@@ -807,6 +855,7 @@ def _manifest(
         "lidarRecords": 0 if c.lidar is None else len(c.lidar.record),
         "stageStride": STAGE_STRIDE if not extra.get("full") else 1,
         "canonical": {"listMax": BIG_ARRAY - 1, "sameMinChars": SAME_MIN_CHARS},
+        "runner": _runner_keys(),
         **extra,
     }
 
@@ -825,9 +874,14 @@ def _run_worker(case: Path, device_path: Path, out: Path, dump: bool) -> dict[st
     return res
 
 
-def _device_config(version: str) -> tuple[dict[str, Any], Path]:
+def _device_config(version: str, file: str | None = None) -> tuple[dict[str, Any], Path]:
+    """The frozen config of a capture: ``file`` (a name under ``common/config/device``, e.g. the one the app bundles) as it is,
+    else ``hkm-<version>.json``, written when missing or out of date."""
     import export_device_config as edc
 
+    if file:
+        path = edc.out_path(version).parent / file
+        return load_device_config(path), path
     doc = edc.build(version)
     path = edc.out_path(version)
     if not path.exists() or load_device_config(path).get("sha256") != doc["sha256"]:
@@ -838,7 +892,7 @@ def _device_config(version: str) -> tuple[dict[str, Any], Path]:
 
 def capture(args: argparse.Namespace) -> int:
     version = args.lab_version or (RND / "VERSION").read_text().strip()
-    device, device_path = _device_config(version)
+    device, device_path = _device_config(version, args.device_config)
     src = load_source(args.run)
     names = device["inference"]["seg"]["classes"]
     if names != src.run["classNames"]:
@@ -848,29 +902,39 @@ def capture(args: argparse.Namespace) -> int:
 
     base = Path(runs.run_dir(src.run_id)) / "collisions" / "c1"
     lab_events = json.loads((base / "events.json").read_text())["events"]
-    windows = pick_windows(lab_events, args.windows, args.window_s, SEARCH_END_S)
+    if args.window_start is not None:  # a window given (the 10 fps twin of another run's window)
+        a = float(args.window_start)
+        ts = np.array([float(e["t"]) for e in lab_events if e.get("type") in ("speech", "beeps")], np.float64)
+        windows = [(a, a + args.window_s, int(((ts >= a) & (ts < a + args.window_s)).sum()))]
+    else:
+        windows = pick_windows(lab_events, args.windows, args.window_s, SEARCH_END_S, args.min_start)
     print("windows:", [(a, b, n) for a, b, n in windows])
     out_root = Path(args.out) if args.out else fixtures_dir()
+    prefix = args.prefix
+    modes = tuple(args.modes.split(","))
     if out_root.exists():
         for d in out_root.iterdir():
-            if d.is_dir() and d.name.startswith("t") and "__" in d.name:
+            if d.is_dir() and d.name.startswith(prefix + "t") and "__" in d.name:
                 shutil.rmtree(d)
     summary: dict[str, Any] = {"windows": [], "cases": {}}
     for t0, t1, count in windows:
         c = slice_inputs(src, t0, t1, names, sounds)
-        for mode in MODES:
-            name = f"{_window_name(t0, t1)}__{mode}"
+        for mode in modes:
+            name = f"{prefix}{_window_name(t0, t1)}__{mode}"
             case = out_root / name
             extra: dict[str, Any] = {
                 "events": count,
                 "eventsNote": "speech + beeps of the Lab run in the window (selection score)",
             }
-            if mode == MODES[0]:
+            if args.device_config:
+                extra["deviceConfigFile"] = args.device_config
+            extra["stageStride"] = args.stage_stride
+            if mode == modes[0]:
                 write_inputs(case, c)
             else:  # the inputs of the window are the same in every mode: stored once, in the first mode's folder
-                extra["inputsFrom"] = f"{_window_name(t0, t1)}__{MODES[0]}"
+                extra["inputsFrom"] = f"{prefix}{_window_name(t0, t1)}__{modes[0]}"
             _write_json(case / "manifest.json", _manifest(name, version, device, src, (t0, t1), mode, c, extra))
-            if mode == MODES[0] and args.frames and (t0, t1) == (windows[0][0], windows[0][1]):
+            if mode == modes[0] and args.frames and (t0, t1) == (windows[0][0], windows[0][1]):
                 _frame_dirs(case)
                 write_model_frames(src, c.times, case, args.frames)
             res = _run_worker(case, device_path, case, dump=True)
@@ -908,6 +972,99 @@ def capture(args: argparse.Namespace) -> int:
     total = _dir_bytes(out_root)
     print(f"in-git total {total / 1e6:.1f} MB ({out_root})")
     (out_root / "capture.json").write_text(json.dumps({"summary": summary, "totalBytes": total}, indent=1) + "\n")
+    return 0
+
+
+def recapture(args: argparse.Namespace) -> int:
+    """Re-run the stored cases at the current code (v26.7.0): same seg / depth / motion / sensors inputs, LiDAR inputs rebuilt
+    with the Lab provider from the recording (``--lidar``), new stage dumps, events, hazards and manifest fields. Needs no source
+    run; the model-frame folders are kept."""
+    from types import SimpleNamespace
+
+    from lab import recordings
+    from lab.stages import lidar as stage_lidar
+
+    version = args.lab_version or (RND / "VERSION").read_text().strip()
+    device, device_path = _device_config(version, args.device_config)
+    root = Path(args.dir) if args.dir else fixtures_dir()
+    cases = sorted(p for p in root.iterdir() if (p / "manifest.json").exists())
+    if args.case:
+        cases = [p for p in cases if p.name in args.case]
+    for case in cases:
+        man = json.loads((case / "manifest.json").read_text())
+        src_dir = case.parent / man["inputsFrom"] if man.get("inputsFrom") else case
+        if args.lidar and not man.get("inputsFrom") and (case / "inputs" / "lidar").is_dir():
+            rec = recordings.get_recording(man["recording"])
+            if rec is None:
+                raise SystemExit(f"recording {man['recording']} not in the Lab dir")
+            c = read_inputs(case, man["inputs"])
+            src = SimpleNamespace(rec=rec, rec_id=man["recording"], lidar_reader=stage_lidar.open_reader(rec))
+            t0, t1 = man["window"]
+            c.lidar = _lidar_inputs(
+                cast("Source", src), c.times, float(t0), float(t1), (c.depth.shape[-2], c.depth.shape[-1])
+            )
+            shutil.rmtree(case / "inputs" / "lidar")
+            write_lidar(case / "inputs", c.lidar)
+            man["lidarRecords"] = len(c.lidar.record)
+        else:
+            c = read_inputs(src_dir, man["inputs"])
+        man.update(
+            labVersion=version,
+            deviceConfigSha256=device["sha256"],
+            collisionConfigSha256=sha256_text(dumps(config_for_mode(device, man["mode"]))),
+            runner=_runner_keys(),
+        )
+        if args.device_config:
+            man["deviceConfigFile"] = args.device_config
+        elif "deviceConfigFile" in man:
+            del man["deviceConfigFile"]
+        _write_json(case / "manifest.json", man)
+        for old in (case / "stages").glob("*.jsonl") if (case / "stages").is_dir() else []:
+            old.unlink()
+        res = _run_worker(case, device_path, case, dump=True)
+        man = json.loads((case / "manifest.json").read_text())
+        man.update(
+            stages=res["stages"],
+            skipped=res["skipped"],
+            eventCount=res["events"],
+            files=sorted(str(f.relative_to(case)) for f in case.rglob("*") if f.is_file()),
+        )
+        _write_json(case / "manifest.json", man)
+        print(f"{case.name}: {_dir_bytes(case) / 1e6:.1f} MB, pass {res['seconds']} s, {res['events']} events")
+    print(f"in-git total {_dir_bytes(root) / 1e6:.1f} MB ({root})")
+    return 0
+
+
+def walk(args: argparse.Namespace) -> int:
+    """L1.4 (HKA26.3 plan, phase L1): the events (speech, beeps, tones) of a Lab run on the phone's frame list, stored as
+    ``common/fixtures/parity/walks/<name>.events.json`` with the run's config sha: the LiveRunner walk golden. The document is
+    the run's own ``collisions/c1/events.json`` (the Lab's pass: the phone's frame list, its sensor cutoffs and lens)."""
+    from lab.store import runs
+
+    version = args.lab_version or (RND / "VERSION").read_text().strip()
+    device, _ = _device_config(version, args.device_config)
+    src = load_source(args.run)
+    base = Path(runs.run_dir(src.run_id)) / "collisions" / "c1"
+    doc = json.loads((base / "events.json").read_text())
+    t = np.asarray(src.times, np.float64)
+    out = Path(args.out) if args.out else fixtures_dir() / "walks" / f"{args.name}.events.json"
+    wrapper = {
+        "format": FORMAT,
+        "name": args.name,
+        "recording": src.rec_id,
+        "sourceRun": src.run_id,
+        "labVersion": version,
+        "window": [float(t[0]), float(t[-1])],
+        "frames": len(t),
+        "frameTimesFrom": src.run["request"].get("frameTimesFrom") or args.frames_from,
+        "deviceConfigSha256": device["sha256"],
+        "deviceConfigFile": args.device_config,
+        "collisionConfigSha256": sha256_text(dumps(config_for_mode(device, "lidar"))),
+        "runner": _runner_keys(),
+        "events": canon(doc),
+    }
+    _write_json(out, wrapper)
+    print(f"{out}: {out.stat().st_size / 1e6:.2f} MB, {len(doc.get('events', []))} events, {len(t)} frames")
     return 0
 
 
@@ -995,10 +1152,17 @@ def verify(args: argparse.Namespace) -> int:
     for case in cases:
         man = json.loads((case / "manifest.json").read_text())
         version = man["labVersion"]
-        device_path = edc.out_path(version)
-        if version not in drift_checked and not args.no_config_drift:
-            drift_checked.add(version)
-            now = edc.build(version)["sha256"]
+        device_path = (
+            edc.out_path(version).parent / man["deviceConfigFile"]
+            if man.get("deviceConfigFile")
+            else edc.out_path(version)
+        )
+        cfg_version = (
+            str(load_device_config(device_path).get("labVersion", version)) if device_path.exists() else version
+        )
+        if cfg_version not in drift_checked and not args.no_config_drift:
+            drift_checked.add(cfg_version)
+            now = edc.build(cfg_version)["sha256"]
             if now != man["deviceConfigSha256"]:
                 print(f"CONFIG DRIFT: the code builds sha256 {now}, the corpus has {man['deviceConfigSha256']}")
                 bad += 1
@@ -1017,7 +1181,17 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     cap = sub.add_parser("capture", help="write the corpus (inputs, stage dumps, events, hazards, model frames)")
     cap.add_argument("--run", default="657a75ff3253", help="Lab run id (a default hkm run of the recording)")
-    cap.add_argument("--lab-version", default=None, help="default: RnD/VERSION")
+    cap.add_argument("--lab-version", default=None, help="manifest labVersion (default: RnD/VERSION)")
+    cap.add_argument(
+        "--device-config",
+        default=None,
+        help="file name under common/config/device to run with (default: hkm-<lab version>.json, written when missing)",
+    )
+    cap.add_argument("--stage-stride", type=int, default=STAGE_STRIDE, help="stage dumps of every n-th analysed frame")
+    cap.add_argument("--prefix", default="", help="case name prefix (only cases of this prefix are replaced in --out)")
+    cap.add_argument("--modes", default=",".join(MODES), help="comma list of lidar,nolidar")
+    cap.add_argument("--min-start", type=float, default=0.0, help="the windows start at or after this video time (s)")
+    cap.add_argument("--window-start", type=float, default=None, help="one window at this start instead of the densest")
     cap.add_argument("--out", default=None, help="default: common/fixtures/parity")
     cap.add_argument("--full-out", default=None, help="directory of the full 0-450 s replay (outside git)")
     cap.add_argument("--windows", type=int, default=N_WINDOWS)
@@ -1025,6 +1199,27 @@ def main(argv: list[str] | None = None) -> int:
     cap.add_argument("--frames", type=int, default=FRAME_COUNT, help="model frames per window (0 = none)")
     cap.add_argument("--check-lab", action="store_true", help="also replay the whole run and compare with the Lab's c1")
     cap.set_defaults(fn=capture)
+    wk = sub.add_parser("walk", help="write the walk golden (events of a Lab run on the phone's frame list)")
+    wk.add_argument("--run", required=True, help="Lab run id")
+    wk.add_argument("--name", default="iphone0024-0-180")
+    wk.add_argument("--out", default=None, help="default: common/fixtures/parity/walks/<name>.events.json")
+    wk.add_argument(
+        "--frames-from", default="the phone's frame list", help="where the run's frame times came from (a note)"
+    )
+    wk.add_argument("--lab-version", default=None, help="default: RnD/VERSION")
+    wk.add_argument("--device-config", default=None, help="file name under common/config/device")
+    wk.set_defaults(fn=walk)
+    rec = sub.add_parser("recapture", help="re-run the stored cases at the current code (no source run needed)")
+    rec.add_argument("--dir", default=None, help="default: common/fixtures/parity")
+    rec.add_argument("--case", action="append", help="only this case (repeatable)")
+    rec.add_argument("--lab-version", default=None, help="manifest labVersion (default: RnD/VERSION)")
+    rec.add_argument(
+        "--device-config", default=None, help="file name under common/config/device (default: hkm-<lab version>.json)"
+    )
+    rec.add_argument(
+        "--lidar", action="store_true", help="rebuild the LiDAR inputs with the Lab provider from the recording"
+    )
+    rec.set_defaults(fn=recapture)
     ver = sub.add_parser(
         "verify", help="re-run the stored inputs in a fresh worker; stage dumps must match bit for bit"
     )
