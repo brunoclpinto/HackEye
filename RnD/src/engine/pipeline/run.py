@@ -26,6 +26,7 @@ def run_collision(
     sensors: Any = None,
     lidar: Any = None,
     sensor_cutoff_t: Any = None,
+    runner: Any = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Per-frame hazards and the speech/tone event list. ``motion`` = {"t","dx","dy"} arrays or None.
 
@@ -44,6 +45,9 @@ def run_collision(
     ``sensor_cutoff_t`` (v26.6.0, ``ego.setup`` "causal" only): None, or one value per frame = the newest sensor sample (video clock) the
     frame may read (the phone's timings sidecar: frame start); None = frame t + ``ego.setupSensorLeadS``.
 
+    ``runner`` (v26.7.0, Lab-only A/B): None, or the switches of ``CausalRunner`` (``engine.core.config.RUNNER_KEYS``: ``arkit_walking``,
+    ``arkit_panning``, ``plane_fit_with_lidar``, ``anchored``); the whole-run path ignores it. None = the phone's defaults.
+
     ``sounds`` (v26.1.16): the Lab's sound profile ({"kinds": {...}, "speechRate"}, see ``resolve_sounds``) or None = the defaults of
     ``collision.json`` ``tones``; it sets the pitch, duration and repeat interval of the tone events.
 
@@ -59,7 +63,7 @@ def run_collision(
     (``_DepthScale``, ground k until its first estimate); with no anchor ``depthM`` is null. It is always reported as ``depthM``; it drives the distances only when
     ``settings.distance_source`` is "depth"."""
     if setup_mode(config, motion) == "causal":  # v26.6.0: the series from the samples so far (the phone's workflow)
-        return CausalRunner().run(
+        return CausalRunner(**(runner or {})).run(
             grids,
             times,
             class_names,

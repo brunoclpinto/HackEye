@@ -45,13 +45,14 @@ class Pipeline:
         sensors: Any = None,
         lidar: Any = None,
         sensor_cutoff_t: Any = None,
+        runner: Any = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Per-frame hazards and the speech/tone event list (see ``run_collision`` for the arguments). ``ego.setup`` "causal" (v26.6.0)
         runs ``CausalRunner``; "whole" (and a config without the key) the whole-run setup."""
         if setup_mode(config, motion) == "causal":
-            runner = CausalRunner(self.stages)
+            causal = CausalRunner(self.stages, **(runner or {}))
             self.stats = PipelineStats()
-            res = runner.run(
+            res = causal.run(
                 grids,
                 times,
                 class_names,
@@ -67,9 +68,9 @@ class Pipeline:
                 lidar,
                 sensor_cutoff_t,
             )
-            if runner.state is not None:
-                self.stats.world_tracks_ms = list(runner.state.wtracks.ms)
-                self.stats.map_ms = list(runner.state.map_ms)
+            if causal.state is not None:
+                self.stats.world_tracks_ms = list(causal.state.wtracks.ms)
+                self.stats.map_ms = list(causal.state.map_ms)
             return res
         return self._run_whole(
             grids,

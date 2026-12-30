@@ -415,6 +415,9 @@ def ego_series(s: RunState, gps_step: bool = True) -> None:
             s.step_info = {k: round(v, 3) if isinstance(v, float) else v for k, v in s.gst.items()}
 
 
+_FREEZE_SKIP = True  # v26.7.0 (HKA26.4 26.4.2): no plane fit once the anchor is frozen (exact; False only in the test that proves it)
+
+
 def walking_frame(s: RunState) -> None:
     """The walking frame (FOE or GPS yaw) over the series (part of ``setup``; ``CausalRunner`` calls it again per frame). Mirrors Swift
     ``Stages.walkingFrame``."""
@@ -1024,22 +1027,29 @@ def _lidar_ego(s: RunState, f: FrameState) -> dict[str, Any]:
     }
 
 
-def _arkit_pose(s: RunState) -> None:
-    """v26.6.7 (``ego.poseSource`` "arkit" | "auto"): the phone's ARKit pose (Swift ``RunState.arPose``): the heading and speed of
-    the run come from ``ARPoseTrack``. "arkit" uses it whenever the sensors have ``arpose``; "auto" only when at least
-    ``ego.arkit.minNormalFrac`` of the poses have normal tracking (the app uses it for every ARKit run). No ``arpose`` -> legacy,
-    so recordings without ARKit are unchanged. The track is fed per frame from the arrays (``_arkit_feed``)."""
-    sens = s.sensors
-    if not sens or "arpose" not in sens or not len(sens["arpose"]):
-        return
+def arkit_pose_in_effect(sens: dict[str, Any] | None, ego_cfg: dict[str, Any], pose_source: str) -> bool:
+    """Whether the ARKit pose gives the heading / speed of a run (``ego.poseSource`` "arkit" | "auto") on these sensors: "arkit" uses
+    it whenever the sensors have ``arpose``; "auto" only when at least ``ego.arkit.minNormalFrac`` of the poses have normal tracking
+    (the app uses it for every ARKit run). No ``arpose`` -> legacy, so recordings without ARKit are unchanged. Shared by ``setup`` and
+    ``engine.pipeline.live.arkit_live_plan``."""
+    if pose_source not in ("arkit", "auto") or not sens or "arpose" not in sens or not len(sens["arpose"]):
+        return False
     frac = float(np.mean(np.asarray(sens["arpose_tracking"]) == 0))
-    acfg = s.ego_cfg.get("arkit") or {}
+    acfg = ego_cfg.get("arkit") or {}
     # v26.6.8: the causal setup sees only the first frames' poses, and ARKit starts with ~1.4 s of "limited" tracking (walk
     # 0025): too few poses to judge (``minPoses``) = the app's rule (ARKit frames -> the ARKit pose); the track's own
     # segments handle the non-normal stretch
     judged = len(sens["arpose"]) >= int(acfg.get("minPoses", 150))
-    if judged and (frac <= 0.0 or (s.pose_source == "auto" and frac < float(acfg.get("minNormalFrac", 0.5)))):
+    return not (judged and (frac <= 0.0 or (pose_source == "auto" and frac < float(acfg.get("minNormalFrac", 0.5)))))
+
+
+def _arkit_pose(s: RunState) -> None:
+    """v26.6.7 (``ego.poseSource`` "arkit" | "auto"): the phone's ARKit pose (Swift ``RunState.arPose``): the heading and speed of
+    the run come from ``ARPoseTrack`` (``arkit_pose_in_effect`` decides). The track is fed per frame from the arrays (``_arkit_feed``)."""
+    if not arkit_pose_in_effect(s.sensors, s.ego_cfg, s.pose_source):
         return
+    sens = s.sensors
+    assert sens is not None
     s.ar_track = ARPoseTrack()
     s.ar_src = (sens["arpose_t"], sens["arpose"], sens["arpose_tracking"])
     s.pose_eff = "arkit"
@@ -1084,6 +1094,26 @@ def _arkit_heading(s: RunState, f: FrameState) -> None:
     s.ar_last_leg = legacy
 
 
+def _arkit_pan_heading(s: RunState, f: FrameState) -> None:
+    """v26.7.0 (Swift ``Stages.arkitPanHeading``, HKA26.4 26.4.11): ``f.flow_heading``, the cumulative heading the tracking pan
+    differences, from the ARKit yaw instead of the image shift. Same quantity and sign as ``flow_hcum`` (degrees, + = the camera turns
+    right): each frame adds the yaw change since the last frame within one ARKit segment. With no normal pose, or a new segment (the origin
+    may jump), the step is the image shift's change over the same span (``flow_hcum`` at both frame times), 0 once the image motion
+    is not computed: the heading holds."""
+    step = 0.0
+    h = s.ar_track.heading(f.t)
+    last = s.ar_pan_last
+    if h is not None and last is not None and last[1] == h[1]:
+        step = h[0] - last[0]
+    elif s.ar_pan_prev_t is not None and s.flow_hcum is not None and len(s.flow_hcum) == len(f.mt):
+        step = float(np.interp(f.t, f.mt, s.flow_hcum)) - float(np.interp(s.ar_pan_prev_t, f.mt, s.flow_hcum))
+    if h is not None:
+        s.ar_pan_last = (h[0], h[1])
+    s.ar_pan_cum = (s.ar_pan_cum or 0.0) + step
+    s.ar_pan_prev_t = f.t
+    f.flow_heading = s.ar_pan_cum
+
+
 def egosignals_lookup(s: RunState, f: FrameState) -> None:
     f.cadence = f.heading = f.flow_heading = None
     f.stationary = False
@@ -1108,6 +1138,8 @@ def egosignals_lookup(s: RunState, f: FrameState) -> None:
         }
     if s.ar_track is not None:  # v26.6.7: the phone's ARKit pose (after the legacy heading, before it is used)
         _arkit_heading(s, f)
+        if s.arkit_pan:  # v26.7.0: the tracking pan from the ARKit yaw
+            _arkit_pan_heading(s, f)
     f.stationary = f.stat is not None and bool(f.stat[f.j])
     f.pitch_now, f.roll_now = (
         float(np.interp(f.t, f.mt, s.sser["pitch"])),
@@ -1254,9 +1286,13 @@ def detection(s: RunState, f: FrameState) -> None:
     if f.dmap is not None:
         if s.relative:
             f.a_hz = s.anchor_horizon if s.anchor_horizon is not None else s.horizon  # fixed: no horizon jitter
+            # v26.7.0 (HKA26.4 26.4.14): no plane fit on a live run with LiDAR (``plane_fit_off``: LiDAR's scale replaces the anchor);
+            # (26.4.2): none once the anchor is frozen: ``update`` then changes nothing but ``fit``, which only ``depthscale_report``
+            # reads while the anchor has no value (a frozen one has), and the fit's RNG is seeded per call. Plane tracking
+            # (``distance.planeTrack``, ``anchor.track``) keeps updating after the freeze, so it keeps the fit too.
             if s.plane:
-                s.anchor.update(
-                    _plane_fit(
+                if not (s.plane_fit_off or (_FREEZE_SKIP and s.anchor.frozen and s.anchor.track is None)):
+                    fit = _plane_fit(
                         f.region,
                         f.dmap,
                         f.a_hz,
@@ -1267,9 +1303,8 @@ def detection(s: RunState, f: FrameState) -> None:
                         s.settings.hfov_deg,
                         s.dist_cfg,
                         s.k_lens,
-                    ),
-                    f.dt,
-                )
+                    )
+                    s.anchor.update(fit, f.dt)
             else:
                 f.a_raw, f.a_cells = _ground_anchor(
                     f.region, f.dmap, f.a_hz, s.settings.camera_height_m, s.gh, s.gw, s.f, s.anchor_rows
@@ -2699,6 +2734,7 @@ STAGES: list[Stage] = [
             "ar_cut",
             "ar_track",
             "ar_walk",
+            "arkit_pan",
             "cad",
             "cadence",
             "ego_cfg",
@@ -2814,6 +2850,7 @@ STAGES: list[Stage] = [
             "obj_factor",
             "obj_lut",
             "plane",
+            "plane_fit_off",
             "region",
             "relative",
             "roles",

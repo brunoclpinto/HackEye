@@ -27,7 +27,7 @@ def test_fps_box_is_empty_and_auto_sends_no_fps(page):
     posted = _capture_runs_post(page)
     open_lab(page, LONG_REC)
     assert page.input_value("#fpsInput") == ""
-    assert page.get_attribute("#fpsInput", "placeholder") == "auto (phone frames / 3)"
+    assert page.get_attribute("#fpsInput", "placeholder") == "auto (phone frames / 5)"
     page.click("#analyseBtn")
     page.wait_for_function("() => !document.querySelector('#analyseBtn').disabled")
     assert len(posted) == 1 and "fps" not in posted[0] and "frameTimes" not in posted[0], posted
