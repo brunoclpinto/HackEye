@@ -100,3 +100,6 @@ Spec in `common/docs/device-parity.md` §4.4 and §4.5. In short:
 - **Timings `runner` line** (one per run, after its first step): `lens` (settings.lens, hfov) or null, `lensFrames` (host times of the K rows in the median), `imuStartT` / `gpsStartT` (oldest samples held at setup: crop the telemetry IMU / GPS there on a cold start), `incremental`, `switches`, `poseEffective`, `gen`.
 - **Timings `sensorCut`** per frame: `imu` / `gps` (newest sample the incremental series took in: the per-frame cutoff), `ar` (newest ARKit pose held when the step began), `snap` (newest IMU sample of the snapshot: the first frame and the 30 s rebuild), `egoMode` (incremental | rebuild | none: which cutoff applies). Host seconds; convert with `firstFrameHostT`.
 - **Stage `end`:** `maxPending` (writer high-water mark); capacity is 16 now.
+
+### Device smoke (2026-12-30): a reader test recording
+`Chest-left-iphone-0067` (A14, v26.5.5, phone static on a table, ARKit + LiDAR, Live on; 513 frames, ~103 s) carries every new field: the `runner` line, `sensorCut` on each frame (`snap` only on the first frame / rebuilds; `gps` lags indoors), the stage `lidar` block on every frame, end `dropped` 0 / `maxPending` 5. Use it to test the v26.7.1 readers before the cold / warm walks arrive.
