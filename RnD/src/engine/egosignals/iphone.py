@@ -244,7 +244,9 @@ def _arpose_arrays(lines: list[dict[str, Any]], t0: float) -> dict[str, Arr]:
         rows.append(
             (
                 t - t0,
-                np.array(v, dtype=float).reshape(4, 4).T,
+                # v26.7.1: the phone's transform is a ``simd_float4x4``, each float32 recorded as its shortest
+                # decimal: the pose it used is the float32 of that decimal (widened here), not the float64 parse
+                np.array(v, dtype=np.float32).astype(np.float64).reshape(4, 4).T,
                 ARPOSE_TRACKING.index(trk) if trk in ARPOSE_TRACKING else -1,
             )
         )

@@ -95,6 +95,11 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
 
     doc = runs.get_run(run_id)
     req = doc["request"]
+    if req.get("source") == "phone":  # v26.7.1: the phone's own grids from its stage record, no model
+        from lab.stages import phonegrids
+
+        phonegrids.run_job(run_id, ctx if ctx is not None else _default_context(run_id))
+        return
     device = doc.get("device") or "gpu"  # older run docs predate the field
     rec = recordings.get_recording(req["recording"])
     if rec is None:

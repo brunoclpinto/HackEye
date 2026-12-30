@@ -4,7 +4,7 @@ A recording of the app (>= 26.3) carries ``<name>.stages.jsonl`` + ``.stages.bin
 analysed frame the seg class grid and depth grid the rule stages received, and what every stage wrote after it ran. This tool
 feeds those grids to the Lab's ``CausalRunner`` (``Pipeline.run``, the same call ``lab.stages.collision.collision_pass`` makes)
 with the phone's frame list and per-frame sensor cutoffs (``<name>.timings.jsonl``), the recording's telemetry and LiDAR, and the
-phone's bundled device config (``common/config/device/hkm-v26.6.11.json`` by default; the record header's ``configSha256`` must
+phone's bundled device config (``common/config/device/hkm-v26.7.0.json`` by default; the record header's ``configSha256`` must
 equal its ``sha256``). After each stage it canonicalises the stage's declared writes with ``tools/parity_golden.py`` (``canon``,
 digests, ``listMax`` / ``sameMinChars``) and diffs them against the record frame by frame. The replay never holds more than one
 frame of stage values and the record is streamed.
@@ -30,7 +30,13 @@ frame 0, ``--start`` only limits the comparison), ``--stride`` (compare every N-
 ``detection.j``, which the phone always writes as 0), ``--dump-frames N`` (both full values of every differing write of the first N
 frames, in the json under ``dump``).
 
-Replay inputs the Lab only approximates (the phone's real values are not in any sidecar), with switches to test what they cost:
+v26.7.1: a recording of app 26.5 or later carries the inputs the phone used (``device-parity.md`` 4.4 / 4.5) and the replay takes them: the
+LiDAR grid of each analysed frame from the stage record (``lidar``), the lens from the timings ``runner`` line, the IMU / GPS history from
+its ``imuStartT`` / ``gpsStartT``, the runner switches, and the per-frame sensor bounds from ``sensorCut`` (``imu`` / ``gps`` / ``ar``;
+``snap`` on the first frame and on the frames whose ``egoMode`` is "rebuild"); ``--estimate`` forgets them (the report's ``inputs.sources``
+says which were used). A recording without the fields keeps the estimates below.
+
+Replay inputs the Lab only approximates when the fields are absent (the phone's real values are not in any sidecar), with switches to test what they cost:
 ``--finish-lead S`` sets each frame's sensor cutoff to ``frame finish time - S`` (default: the Lab's ``requests.frame_cutoff``,
 finish minus the rule stages' time, the moment ``LiveRunner.step`` pulls the samples), ``--lens`` ``phone`` (default: the median K
 of the frames the phone's analysis was offered up to its first analysed frame, ``requests.lens_frame_times``) | ``median`` (the
@@ -61,7 +67,8 @@ import parity_golden as pg  # noqa: E402  (canon / dumps / StageDumper / load_de
 
 from lab.stages.phonerecord import PhoneRecord, PhoneRecordError, RecordFrame  # noqa: E402
 
-DEFAULT_DEVICE = "hkm-v26.6.11.json"
+
+DEFAULT_DEVICE = "hkm-v26.7.0.json"
 # writes that differ by construction (device-parity 4.4: the live runner keeps one depth map, so ``detection.j`` is always 0)
 KNOWN_LIVE_DIFFERENCES = ("detection.j",)
 ABS_TOL = 1e-6
@@ -393,7 +400,7 @@ class Inputs:
     device: dict[str, Any]
     t0: float
     times: np.ndarray[Any, Any]
-    cutoff: np.ndarray[Any, Any]
+    cutoff: Any  # one array (the Lab's estimate) or ``engine.pipeline.live.SensorCuts`` (the phone's ``sensorCut``)
     index_of: dict[int, int]  # phone frame index i -> position in the replay frame list
     dropped: list[int]  # frame indices in the timings list with no record line
     grids: np.ndarray[Any, Any]
@@ -405,25 +412,8 @@ class Inputs:
     class_names: list[str]
     max_dt: float
     n_timings: int
-
-
-def load_timings(path: Path, t0: float) -> tuple[list[dict[str, Any]], list[float]]:
-    """The ``frame`` lines (``i``, host ``frameT``, ``t``, ``totalMs``) sorted by ``i`` and the source-frame times of the
-    ``motion`` lines (video clock)."""
-    frames: list[dict[str, Any]] = []
-    motion_t: list[float] = []
-    with path.open("r", encoding="utf-8") as f:
-        for line in f:
-            if not line.strip():
-                continue
-            d = json.loads(line)
-            if d.get("type") == "frame":
-                frames.append(d)
-            elif d.get("type") == "motion":
-                motion_t.append(float(d["frameT"]) - t0)
-    frames.sort(key=lambda d: int(d["i"]))
-    motion_t.sort()
-    return frames, motion_t
+    sources: dict[str, Any] = field(default_factory=dict)  # where each input came from (the report)
+    runner_switches: dict[str, bool] | None = None  # the runner line's switches (the Lab's names), None = the defaults
 
 
 def build_inputs(
@@ -433,90 +423,50 @@ def build_inputs(
     cutoff_shift: float = 0.0,
     finish_lead: float | None = None,
     lens_mode: str = "phone",
+    use_fields: bool = True,
+    lidar_mode: str = "record",
 ) -> tuple[Inputs, PhoneRecord]:
     """Everything the runner needs, from the recording's folder: the phone's frame list + cutoffs (timings), its grids (bin), the
-    telemetry sensors, the LiDAR provider, the settings the Lab derives for the recording."""
+    telemetry sensors, the LiDAR provider, the settings the Lab derives for the recording. v26.7.1: with the HKA26.5 fields
+    (``use_fields``, a recording from app 26.5 on) the LiDAR grid is the record's own, the lens the ``runner`` line's, the IMU / GPS
+    start the runner's ``imuStartT`` / ``gpsStartT`` and the cutoffs the per-frame ``sensorCut``; without them (an older
+    recording, or ``use_fields`` False) the estimates of v26.7.0."""
     import dataclasses
 
     import collision
+    from engine.core.lens import Lens
     from engine.egosignals import iphone
     from lab import collisions, recordings
     from lab.stages import collision as stage_collision
+    from lab.stages import phonegrids
     from lab.store import requests as store_requests
 
     rec = recordings.get_recording(name)
     if rec is None:
         raise SystemExit(f"recording {name!r} not found under {recordings.MEDIA_DIR}")
-    folder = Path(rec["chapters"][0]["file"]).parent
-    pr = PhoneRecord(folder / f"{name}.stages.jsonl", folder / f"{name}.stages.bin")
+    pf = phonegrids.load(rec, end_t, cutoff_shift, finish_lead, with_fields=use_fields)
+    pr = pf.record
     pr.check_config(device)
-    t0 = store_requests.first_frame_host_t(rec.get("telemetry"))
-    timings_path = folder / f"{name}.timings.jsonl"
-    tframes, motion_t = load_timings(timings_path, t0)
-    if not tframes:
-        raise SystemExit(f"{timings_path}: no frame lines")
-
-    # the phone's own frames: grids from the bin (every kept frame), times from the record's videoT
-    kept: dict[int, RecordFrame] = {}
-    cap = None if end_t is None else end_t + 1.0
-    for fr in pr.frames(until_video_t=cap, validate=True, with_stages=False):
-        kept[fr.i] = fr
-    if not kept:
-        raise SystemExit("the record has no frame in range")
-    first = next(iter(kept.values()))
-    rows, cols = first.seg_shape
-    dh, dw = first.depth_shape or (68, 120)
-
-    sel = [d for d in tframes if cap is None or int(d["i"]) <= max(kept)]
-    idx = [int(d["i"]) for d in sel]
-    n = len(sel)
-    times = np.empty(n, np.float64)
-    cutoff = np.empty(n, np.float64)
-    grids = np.zeros((n, rows, cols), np.uint8)
-    depth = np.full((n, dh, dw), np.nan, np.float16)
-    have = np.zeros(n, bool)
-    dropped: list[int] = []
-    max_dt = 0.0
-    last_k = -1
-    for k, d in enumerate(sel):
-        i = int(d["i"])
-        t_host = float(d["frameT"]) - t0
-        fr = kept.get(i)
-        times[k] = fr.video_t if fr is not None else t_host
-        if fr is not None:
-            max_dt = max(max_dt, abs(fr.video_t - t_host))
-        tt = d.get("t")
-        cutoff[k] = store_requests.frame_cutoff(d) - t0 if tt is not None else times[k] + 0.1
-        if finish_lead is not None and tt is not None:
-            cutoff[k] = float(tt) - finish_lead - t0
-        cutoff[k] += cutoff_shift
-        if fr is not None:
-            if fr.seg_shape != (rows, cols):
-                raise SystemExit(f"frame {i}: seg {fr.seg_shape} differs from {(rows, cols)}")
-            seg, dep = pr.read_block(fr)
-            grids[k] = seg
-            if dep is not None:
-                depth[k] = dep
-            have[k] = True
-            last_k = k
-        else:
-            dropped.append(i)
-            if last_k >= 0:  # the nearest earlier recorded frame stands in (state after a gap is approximate)
-                grids[k], depth[k] = grids[last_k], depth[last_k]
-    if not have.any():
-        raise SystemExit("no recorded frame among the timings frames")
-    first_k = int(np.argmax(have))
-    for k in range(first_k):  # dropped before the first recorded frame: the first recorded stands in
-        grids[k], depth[k] = grids[first_k], depth[first_k]
-    pr.close()
+    t0 = pf.t0
+    timings_path = Path(str(rec["timings"]))
+    rows, cols = pf.grids.shape[1:]
+    dh, dw = pf.depth.shape[1:]
+    runner = pf.runner
+    cuts = pf.cuts
 
     sens = recordings.sensors_for(name)
     if sens is None:
         raise SystemExit(f"{name}: no telemetry")
+    if runner is not None and (runner.imu_start is not None or runner.gps_start is not None):
+        sens = crop_setup_history(sens, runner.imu_start, runner.gps_start)
     header_hfov = (rec.get("headerDefaults") or {}).get("hfovDeg")
     stored = recordings.get_settings(name, device["collision"]["defaultCamera"]["mount"])
-    if lens_mode == "first":  # diagnostic: every telemetry frame up to the first cutoff
-        sens, header_hfov = _lens_of_first_frames(sens, float(cutoff[0]))
+    phone_lens = runner.lens if (runner is not None and runner.lens and lens_mode == "phone") else None
+    if phone_lens is not None:  # the runner line's lens (settings.lens of the phone's run, on its grid)
+        header_hfov = float(phone_lens["hfovDeg"])
+        stored = {**stored, "hfovDeg": header_hfov}
+    elif lens_mode == "first":  # diagnostic: every telemetry frame up to the first cutoff
+        sens, header_hfov = _lens_of_first_frames(sens, float(pf.cutoff[0]))
         stored = {**stored, "hfovDeg": header_hfov}
     elif lens_mode == "phone":  # the phone's lens = the median K of the frames its analysis was offered up to its first frame
         lens_t = store_requests.lens_frame_times(rec, timings_path.name)
@@ -538,15 +488,24 @@ def build_inputs(
         object_distance=stored["objectDistance"],
         use_horizon=stored["useHorizon"],
     )
-    k_lens = collisions.source_lens(sens, settings.hfov_deg, cols, rows, header_hfov=header_hfov)
+    if phone_lens is not None:
+        k_lens = Lens.from_K(phone_lens["fx"], phone_lens["fy"], phone_lens["cx"], phone_lens["cy"], phone_lens["w"], phone_lens["h"])
+    else:
+        k_lens = collisions.source_lens(sens, settings.hfov_deg, cols, rows, header_hfov=header_hfov)
     if k_lens is not None:
         settings = dataclasses.replace(settings, lens=k_lens)
     lid_cfg = dict((cfg.get("depth") or {}).get("lidar") or {})
     provider = None
+    lidar_source = "none"
     if str(lid_cfg.get("mode", "auto")) != "off":
-        provider = stage_collision.lidar_provider(rec, (dh, dw), int(lid_cfg.get("holdOut", 0)))
+        if lidar_mode == "record" and pf.lidar is not None and pf.lidar_has is not None and bool(pf.lidar_has.any()):
+            provider = phonegrids.lidar_provider(pf.times, pf.lidar, pf.lidar_has)
+            lidar_source = "record"
+        else:
+            provider = stage_collision.lidar_provider(rec, (dh, dw), int(lid_cfg.get("holdOut", 0)))
+            lidar_source = "lidar.bin estimate" if provider is not None else "none"
     # P4 (v26.7.0): the ARKit-live phone has no image motion: the source-frame times with NaN values
-    mt = np.asarray(motion_t, np.float64)
+    mt = np.asarray(pf.motion_t, np.float64)
     nan = np.full(len(mt), np.nan)
     motion = {"t": mt, "dx": nan.copy(), "dy": nan.copy(), "resid": nan.copy(), "foe": nan.copy()}
     inp = Inputs(
@@ -554,21 +513,51 @@ def build_inputs(
         rec=rec,
         device=device,
         t0=t0,
-        times=times,
-        cutoff=cutoff,
-        index_of={i: k for k, i in enumerate(idx)},
-        dropped=dropped,
-        grids=grids,
-        depth=depth,
+        times=pf.times,
+        cutoff=cuts if cuts is not None else pf.cutoff,
+        index_of={i: k for k, i in enumerate(pf.idx)},
+        dropped=pf.dropped,
+        grids=pf.grids,
+        depth=pf.depth,
         motion=motion,
         sensors=sens,
         settings=settings,
         lidar=provider,
         class_names=list(device["inference"]["seg"]["classes"]),
-        max_dt=max_dt,
-        n_timings=len(tframes),
+        max_dt=pf.max_dt,
+        n_timings=pf.n_timings,
+        sources={
+            "lidar": lidar_source,
+            "lens": "runner line" if phone_lens is not None else lens_mode,
+            "cutoff": "sensorCut" if cuts is not None else "estimate",
+            "setupHistory": "runner imuStartT / gpsStartT" if runner is not None else "telemetry from the start",
+            "runnerSwitches": None if runner is None else runner.switches,
+        },
+        runner_switches=None if runner is None else dict(runner.switches),
     )
     return inp, pr
+
+
+def crop_setup_history(sens: dict[str, Any], imu_start: float | None, gps_start: float | None) -> dict[str, Any]:
+    """``sens`` without the IMU rows before ``imu_start`` and the GPS fixes before ``gps_start`` (video clock): the history a cold
+    start's live sensors did not hold at setup (the runner line's ``imuStartT`` / ``gpsStartT``). A shallow copy."""
+    out = dict(sens)
+    imu_keys = {"accl", "gyro", "grav", "heading", "q", "game_q"}
+    if imu_start is not None:
+        for k in list(out):
+            tk = {"accl": "accl_t", "gyro": "gyro_t", "grav": "grav_t", "heading": "heading_t", "q": "gyro_t", "game_q": "game_q_t"}.get(k)
+            if k in imu_keys and tk in sens and k in sens and len(sens[k]) == len(sens[tk]):
+                keep = np.asarray(sens[tk], np.float64) >= imu_start
+                out[k] = np.asarray(sens[k])[keep]
+        for tk in ("accl_t", "gyro_t", "grav_t", "heading_t", "game_q_t"):
+            if tk in sens:
+                out[tk] = np.asarray(sens[tk])[np.asarray(sens[tk], np.float64) >= imu_start]
+    if gps_start is not None and "gps_t" in sens:
+        keep = np.asarray(sens["gps_t"], np.float64) >= gps_start
+        for k in ("gps", "gps_t", "gps_fix", "gps_dop", "gps_utc"):
+            if k in sens:
+                out[k] = np.asarray(sens[k])[keep]
+    return out
 
 
 def _lens_of_first_frames(sens: dict[str, Any], upto: float) -> tuple[dict[str, Any], float]:
@@ -599,6 +588,7 @@ def run_args(inp: Inputs) -> dict[str, Any]:
         "sensors": inp.sensors,
         "lidar": inp.lidar,
         "sensor_cutoff_t": inp.cutoff,
+        **({"runner": inp.runner_switches} if inp.runner_switches else {}),
     }
 
 
@@ -680,6 +670,7 @@ def markdown(doc: dict[str, Any]) -> str:
         f"- device config `{doc['deviceConfig']}` sha256 `{doc['configSha256'][:12]}` (record header equal)",
         f"- window {doc['window']} s, stride {doc['stride']}; replay frames {a['replayFrames']} (timings list {a['timingsFrames']}), "
         f"recorded {a['recordedFrames']}, dropped by the writer {len(a['droppedFrames'])} {a['droppedFrames'][:20]}",
+        f"- inputs: {', '.join(f'{k} = {v}' for k, v in a.get('sources', {}).items() if k != 'runnerSwitches')}",
         f"- ignored writes (known live differences): {', '.join(doc.get('ignored', [])) or 'none'}",
         f"- max |videoT - (frameT - t0)| of recorded frames: {a['maxTimeDeviationS']:.2e} s; replay run {doc['seconds']} s",
         f"- recorded frames the replay did not run (warmup): {len(doc['notRun'])} {doc['notRun'][:20]}",
@@ -740,6 +731,8 @@ def replay(
     finish_lead: float | None = None,
     lens_mode: str = "phone",
     ignore: tuple[str, ...] = KNOWN_LIVE_DIFFERENCES,
+    use_fields: bool = True,
+    lidar_mode: str = "record",
 ) -> dict[str, Any]:
     """Run the replay and return the report document (``dump`` = both full values of the differing writes of the first
     ``dump_below`` frames)."""
@@ -748,7 +741,7 @@ def replay(
     from lab.features import appsidecars
 
     device = pg.load_device_config(device_path)
-    inp, pr = build_inputs(name, device, end_t, cutoff_shift, finish_lead, lens_mode)
+    inp, pr = build_inputs(name, device, end_t, cutoff_shift, finish_lead, lens_mode, use_fields, lidar_mode)
     writes = pr.stage_writes
     ours = {
         st.name: [a for a in st.writes if f"{st.name}.{a}" not in pr.skipped]
@@ -797,6 +790,7 @@ def replay(
             "droppedFrames": inp.dropped,
             "maxTimeDeviationS": inp.max_dt,
             "motion": "source-frame times, values NaN (the ARKit-live phone has no image motion)",
+            "sources": inp.sources,
         },
         "ignored": list(ignore),
         "stageDeclarationDrift": drift,
@@ -813,6 +807,22 @@ def replay(
     }
 
 
+def pick_device(name: str) -> Path:
+    """The bundled device config whose ``sha256`` the recording's stage record header names (v26.7.1), else ``DEFAULT_DEVICE``."""
+    from lab import recordings
+    from lab.stages import phonegrids
+
+    folder = pg.common_dir() / "config" / "device"
+    rec = recordings.get_recording(name)
+    paths = phonegrids.stage_paths(rec) if rec is not None else None
+    if paths is not None:
+        sha = PhoneRecord(*paths).config_sha
+        for f in sorted(folder.glob("hkm-*.json")):
+            if json.loads(f.read_text(encoding="utf-8")).get("sha256") == sha:
+                return f
+    return folder / DEFAULT_DEVICE
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0] if __doc__ else "")
     ap.add_argument("--recording", required=True)
@@ -823,13 +833,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cutoff-shift", type=float, default=0.0, help="diagnostic: seconds added to every sensor cutoff")
     ap.add_argument("--finish-lead", type=float, default=None, help="diagnostic: cutoff = frame finish time minus this (s)")
     ap.add_argument("--lens", choices=("phone", "median", "first"), default="phone", help="lens K = the phone's (frames offered to its analysis up to the first frame) | whole-recording median | every telemetry frame up to the first cutoff")
+    ap.add_argument("--estimate", action="store_true", help="ignore the HKA26.5 record fields (LiDAR grid, runner line, sensorCut): the v26.7.0 estimates")
+    ap.add_argument("--lidar", choices=("record", "bin"), default="record", help="LiDAR grid: the stage record's own (float16: not the phone's float32 bit for bit) | the lidar.bin estimate (v26.7.0)")
     ap.add_argument("--ignore", default=",".join(KNOWN_LIVE_DIFFERENCES), help="comma list of stage.attr left out of the diff ('' = none)")
     ap.add_argument("--device-config", default=None, help=f"path of the device config (default common/config/device/{DEFAULT_DEVICE})")
     ap.add_argument("--out", default="/tmp/phone_replay", help="output directory")
     args = ap.parse_args(argv)
-    dev = Path(args.device_config) if args.device_config else pg.common_dir() / "config" / "device" / DEFAULT_DEVICE
+    dev = Path(args.device_config) if args.device_config else pick_device(args.recording)
     try:
-        doc = replay(args.recording, dev, args.start, args.end, args.stride, args.dump_frames, args.cutoff_shift, args.finish_lead, args.lens, tuple(x for x in args.ignore.split(",") if x))
+        doc = replay(args.recording, dev, args.start, args.end, args.stride, args.dump_frames, args.cutoff_shift, args.finish_lead, args.lens, tuple(x for x in args.ignore.split(",") if x), not args.estimate, args.lidar)
     except PhoneRecordError as exc:
         raise SystemExit(f"stage record: {exc}") from exc
     out = Path(args.out)

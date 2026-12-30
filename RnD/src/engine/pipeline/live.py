@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import math
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -31,9 +32,70 @@ from engine.pipeline.state import FrameState, RunState
 from engine.sounds.tones import resolve_sounds
 from engine.sounds.tones import tone_events as _tone_events
 
-__all__ = ["RUNNER_KEYS", "CausalRunner", "arkit_live_plan", "crop_motion", "crop_sensors", "ready", "setup_mode"]
+__all__ = [
+    "RUNNER_KEYS",
+    "CausalRunner",
+    "SensorCuts",
+    "arkit_live_plan",
+    "crop_motion",
+    "crop_sensors",
+    "ready",
+    "setup_mode",
+]
 
 Arr = npt.NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class SensorCuts:
+    """Per-frame, per-sensor upper bounds of the samples the phone had (v26.7.1, the timings ``sensorCut`` of
+    ``common/docs/device-parity.md`` 4.5, on the video clock); ``sensor_cutoff_t`` of ``CausalRunner.run`` takes it instead of one
+    array. ``imu``: the newest IMU sample of the incremental series (the main cutoff; also the cut of the sensors the other
+    fields do not name); ``gps`` / ``ar``: the newest GPS fix / ARKit pose (None or NaN = ``imu``); ``snap``: the newest IMU sample
+    of the snapshot the setup and a rebuild read (None or NaN = ``imu``); ``rebuild``: True on the frames whose series was rebuilt
+    from the snapshot (egoMode "rebuild")."""
+
+    imu: Arr
+    gps: Arr | None = None
+    ar: Arr | None = None
+    snap: Arr | None = None
+    rebuild: npt.NDArray[np.bool_] | None = None
+
+    def __len__(self) -> int:
+        return len(self.imu)
+
+    def _pick(self, a: Arr | None) -> Arr:
+        if a is None:
+            return self.imu
+        return np.where(np.isfinite(a), a, self.imu)
+
+    @property
+    def setup(self) -> Arr:
+        """The cut of the first frame's setup (the snapshot's)."""
+        return self._pick(self.snap)
+
+    @property
+    def refresh(self) -> Arr:
+        """The cut of each frame's series update: the snapshot's on a rebuild frame, else the IMU's."""
+        if self.rebuild is None:
+            return self.imu
+        return np.where(self.rebuild, self.setup, self.imu)
+
+    @property
+    def ar_cut(self) -> Arr:
+        return self._pick(self.ar)
+
+    @property
+    def gps_cut(self) -> Arr:
+        return self._pick(self.gps)
+
+
+def cut_array(cutoffs: Any) -> Arr:
+    """The one-array form of ``sensor_cutoff_t`` (a ``SensorCuts`` gives its setup cut)."""
+    if isinstance(cutoffs, SensorCuts):
+        return cutoffs.setup
+    return np.asarray(cutoffs, dtype=float)
+
 
 _SENSOR_GROUPS: tuple[tuple[str, ...], ...] = (
     ("heading", "heading_t", "q"),
@@ -164,7 +226,7 @@ def arkit_live_plan(
         return False
     tms = np.asarray(frame_times, dtype=float)
     lead_s = float(ego.get("setupSensorLeadS", 0.10))
-    cut = np.asarray(cutoffs, dtype=float) if cutoffs is not None else tms + lead_s
+    cut = cut_array(cutoffs) if cutoffs is not None else tms + lead_s
     i0 = _first_ready(tms, cut, mt_all, sensors)
     if i0 >= len(tms):  # never ready: the whole-run setup reads the image motion
         return False
@@ -229,9 +291,18 @@ class CausalRunner:
         lead_s = float(ego.get("setupSensorLeadS", 0.10))
         tms = np.asarray(times, dtype=float)
         n = len(tms)
-        cut = np.asarray(sensor_cutoff_t, dtype=float) if sensor_cutoff_t is not None else tms + lead_s
+        cuts = sensor_cutoff_t if isinstance(sensor_cutoff_t, SensorCuts) else None
+        # ``cut``: the setup cut (the first frame reads the snapshot's samples); ``refresh`` / ``ar_cut`` / ``gps_cut``: per frame
+        cut = (
+            cuts.setup
+            if cuts is not None
+            else (np.asarray(sensor_cutoff_t, dtype=float) if sensor_cutoff_t is not None else tms + lead_s)
+        )
         if len(cut) != n:
             raise ValueError("sensor_cutoff_t must have one value per frame")
+        refresh_cut = cuts.refresh if cuts is not None else cut
+        ar_cuts = cuts.ar_cut if cuts is not None else cut
+        gps_cuts = cuts.gps_cut if cuts is not None and cuts.gps is not None else None
         mt_all = np.asarray(motion["t"], dtype=float)
         # the first frame whose samples so far allow the series
         i0 = _first_ready(tms, cut, mt_all, sensors)
@@ -302,12 +373,21 @@ class CausalRunner:
                 s.progress(i, n)
             if i > i0 or self.ego_engine is not None:
                 t0 = _time.perf_counter()
-                self._refresh(s, motion, sensors, f.t, float(cut[i]), win_s, margin_s)
+                self._refresh(
+                    s,
+                    motion,
+                    sensors,
+                    f.t,
+                    float(refresh_cut[i]),
+                    win_s,
+                    margin_s,
+                    None if gps_cuts is None else float(gps_cuts[i]),
+                )
                 self.refresh_ms.append((_time.perf_counter() - t0) * 1000.0)
             f.dt = max(0.0, f.t - s.prev_t)
             s.prev_t = f.t
             f.grid = s.grids[i]
-            s.ar_cut = float(cut[i])
+            s.ar_cut = float(ar_cuts[i])
             f.keyframe = keyframe.is_keyframe(s, i)
             for st in self.stages:
                 st.fn(s, f)
@@ -321,6 +401,10 @@ class CausalRunner:
                     marks[stream] = max(marks.get(stream, -math.inf), float(e["t"]))
         pre = list(s.events)
         s.times = tms[i0:]
+        if (
+            self.ego_engine is not None and self.ego_engine.foe_on
+        ):  # v26.7.1 (Swift ``LiveRunner.finish``): the run's FOE totals
+            s.walk_info = self.ego_engine.walk_info(float(tms[n - 1]), float(refresh_cut[n - 1]))
         hazards, events = finish(s)
         events["events"][:] = sorted(
             pre + streamed + list(s.episodes), key=lambda e: (e["t"], e["type"] != "speech", e["type"] != "beeps")
@@ -357,11 +441,15 @@ class CausalRunner:
         cutoff: float,
         win_s: float,
         margin_s: float,
+        gps_cutoff: float | None = None,
     ) -> None:
         """The series for the frame at ``t``: the run-anchored engine's last ``win_s`` seconds, else the 30 s rebuild with the
-        headings stitched."""
+        headings stitched. ``gps_cutoff`` (v26.7.1): the newest GPS fix the phone had, when it differs from the IMU's."""
         if self.ego_engine is not None:
-            self.ego_engine.apply(s, t, cutoff, win_s)
+            if gps_cutoff is None:
+                self.ego_engine.apply(s, t, cutoff, win_s)
+            else:
+                self.ego_engine.apply(s, t, cutoff, win_s, gps_cutoff)
             return
         t_prev = s.prev_t
         old = s.mser

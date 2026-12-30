@@ -2964,3 +2964,14 @@ The app (HKA26.3 + HKA26.4, main 9832243) moved ahead under "phone first, the La
 | 0066 | bb77e163fbed | 38.5 % | 79/93 = 0.85 |
 
 The v26.6.0 app-parity gate (speech >= 90 %, tones +-10 %) fails on every walk. Known issue, not a blocker (phone priority): the Lab run uses its own seg / depth inference and the recorded LiDAR, which never holds the phone's analysed samples (`depthStride` 2), so detection and every later stage diverge. The stage-level match is proven on the golden corpus instead. Exact walk parity needs the app-side records proposed above.
+
+## v26.7.1 (2026-12-30): Lab follow-up of HKA26.5, phone-record fields and the "phone grids" run source (plan [`plans/v26.7.1.md`](plans/v26.7.1.md))
+
+**Prompt:** the app's golden gate (HKA26.5 26.5.1) left two Lab-owned differences, and its recording now carries what the phone used (stage `lidar` block, timings `runner` line and `sensorCut`). Opus's plan: fix both, read the fields, add a run source that starts from the phone's grids.
+- **ARKit poses are float32** (`simd_float4x4` recorded as shortest decimals): read as `np.float32`, widen. **`walkingFrame` totals** of anchored FOE runs come from the batch over the samples the run has seen at its end (`AnchoredEgo.walk_info`, the app's `EgoIncremental.walkInfo()`); t0003 267 / 55 / -2.9 / 1.78 = the app's. The whole-run batch over the whole motion track (266 / 58 / 2.92) was the first try and is not what the app reports.
+- **Per-sensor cutoffs:** `SensorCuts` (imu / gps / ar / snap / rebuild) instead of one cutoff when the timings carry `sensorCut`; an old recording keeps the one-array estimate.
+- **Phone grids:** the run's frames, seg, depth and LiDAR come from the stage record; the models never run (no GPU); the rest of the pipeline is the normal one, with the runner line's lens and switches. Chosen over a separate tool so that reviews, re-runs and `app_parity` work unchanged.
+- **Recording list (user):** newest first by telemetry start, else mtime; recordings without the full app 26.5+ parity records (timings `runner` line + `lidar` key in the stage record) are greyed and not selectable; UI-level only, the API still accepts a run of them.
+- **Decision (Opus to confirm):** `phone_replay` and the phone-grids run use the record's LiDAR grid by default although it is float16 (the phone's is float32): it is the phone's own frame, and the precision loss is the app's to fix (float32 in the record). `--lidar bin` gives the old estimate.
+- **Known / possible issues:** the float16 LiDAR makes `lid_scale` differ by ~1e-4 on every frame, so a replay stays beyond tolerance from `detection` on (0067); `ego_sens.gps` differs from frame 34 on 0067 (GPS staleness on a lagging indoor fix); the phone-grids run keeps the stand-in grid of the nearest earlier frame for frames the writer dropped; the corpus `labVersion` is v26.7.1 while `VERSION` is v26.7.0 until the bump.
+

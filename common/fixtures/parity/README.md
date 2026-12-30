@@ -37,7 +37,7 @@ inputs/grids.npy        uint8   [n,135,240]    seg class grid
 inputs/depth.npy        float16 [n,68,120]     metric depth (m)
 inputs/motion.npy       float32 [m,4]          columns dx, dy, resid, foe (resid / foe NaN where no verdict)
 inputs/motion.json      {columns, t}           t = video time of each source frame (float64 list)
-inputs/sensors.json     the sensors dict of the pass (arrays as lists), cut to [t0-10 s, t1+2 s]
+inputs/sensors.json     the sensors dict of the pass (arrays as lists), cut to [t0-10 s, t1+2 s]; `arpose` holds the shortest float32 decimals (the phone's `simd_float4x4`), read back as float32 (v26.7.1)
 inputs/lidar/index.json, grids.npy   (lidar mode) provider data, see below
 inputs/lidar/depth.npy, K.json       raw LiDAR frames (first 4 used records) for checking the resampling; conf.npy when present
 frames/seg/<i>.png      letterboxed 1280x736 model input (first window, lidar case only)
@@ -89,3 +89,5 @@ python tools/parity_golden.py verify                 # this corpus
 The full 0-450 s replay outside git was dropped (device-parity section 2, user 2026-12-27).
 
 **Size (v26.7.0):** 104 MB on disk (the 6 cases of 0014: 56 MB, the 3 new cases: 48 MB; gzip -6: 32 MB), above the old ~60 MB cap: the cap is raised to ~110 MB at v26.7.0 (Opus decision, 2026-12-30: the ARKit, 10 fps and portrait cases are the coverage the app was missing). The three new cases are 12-21 MB each (seg grids, depth, LiDAR grids and the 24 s sensor slice with the ARKit pose are 8-13 MB of inputs, `hazards.json` 1.6-3.2 MB). The 10 fps twin has twice the frames; its stage dumps are every 8th frame, the same density per second as the 5 fps cases. 
+
+**v26.7.1:** the cases are re-captured at labVersion v26.7.1 (device config still `hkm-v26.7.0.json`): `arpose` is read as float32 (the 3 phone cases' stage dumps change), and `hazards.json` `settings.walkingFrame` of an anchored FOE run holds the run totals (t0003: 267 / 55 / -2.9 / 1.78). The format is unchanged.

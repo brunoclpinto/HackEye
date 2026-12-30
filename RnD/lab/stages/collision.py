@@ -255,6 +255,14 @@ def collision_pass(
     config = collisions.apply_overrides(base_config, overrides, "collision")
     wcfg = collisions.apply_overrides(base_wcfg, overrides, "worldmap")
     stored = recordings.get_settings(doc["request"]["recording"], config["defaultCamera"]["mount"])
+    phone: Any = None  # v26.7.1: a "phone grids" run keeps the phone's runner line, sensor bounds and LiDAR grids
+    if doc["request"].get("source") == "phone":
+        from lab.stages import phonegrids
+
+        with np.load(runs.run_dir(run_id) / "grids.npz") as z0:
+            phone = phonegrids.load_run(runs.run_dir(run_id), z0["t"])
+        if phone is not None and phone.lens:  # the phone's hfov (its lens) instead of the recording header's
+            stored = {**stored, "hfovDeg": float(phone.lens["hfovDeg"])}
     # A windowed (portrait) run was cut for the side it was requested with: its collision pass uses that side.
     side = doc["request"].get("side") or stored["cameraSide"]
     settings = collision.resolve_settings(
@@ -292,11 +300,13 @@ def collision_pass(
     )  # v26.2.11: the recording's telemetry (None: no telemetry: the engine refuses the run, ``NoImuError``)
     sim_drop = simulate_drop_groups(config)
     sens = mask_sensors(sens, sim_drop)  # v26.5.15: a copy; the sensors_for cache is never touched
-    cutoff = sensor_cutoff_for(out, times)
+    cutoff: Any = phone.cuts if phone is not None and phone.cuts is not None else sensor_cutoff_for(out, times)
     motion_pass_ran = False
-    runner_sw = dict(
-        overrides.get("runner") or {}
-    )  # v26.7.0: Lab-only A/B switches of the CausalRunner (not in the device config)
+    runner_sw = {
+        **(phone.switches if phone is not None else {}),
+        **(overrides.get("runner") or {}),
+    }  # v26.7.1: the phone's switches first
+    # v26.7.0: Lab-only A/B switches of the CausalRunner (not in the device config)
     if motion is not None and not image_motion:
         # v26.7.0: the run stored the source frame times only (an ARKit-live run). This re-run reads the image motion unless it is
         # ARKit-live too: compute it once (motion-only pass, cached in motion.npz), then go on.
@@ -321,6 +331,14 @@ def collision_pass(
     # v26.5.1: the recording's calibrated lens (telemetry K scaled to the run's grid); no K: the hfov-only lens
     rec = recordings.get_recording(doc["request"]["recording"]) or {}
     lens_t = lens_times_for(out)
+    if (
+        phone is not None and phone.lens
+    ):  # v26.7.1: the runner line's lens (settings.lens of the phone's run, on the grid)
+        settings = dataclasses.replace(settings, lens=collisions.lens_of({**phone.lens, "source": "K"}))
+        lens_t = None
+        k_phone = True
+    else:
+        k_phone = False
     if lens_t is not None and sens is not None:  # v26.7.0: the phone's lens = the K of its frames up to the first
         sens = iphone.lens_of_frames(sens, lens_t) or sens
     k_lens = collisions.source_lens(
@@ -330,7 +348,7 @@ def collision_pass(
         grids.shape[1],
         header_hfov=(rec.get("headerDefaults") or {}).get("hfovDeg"),
     )
-    if k_lens is not None:
+    if k_lens is not None and not k_phone:
         settings = dataclasses.replace(settings, lens=k_lens)
     depth = None  # runs without a depth model have no depth.npz
     if (out / "depth.npz").exists():
@@ -374,6 +392,8 @@ def collision_pass(
             # v26.5.2: the recording's LiDAR (iPhone Pro), optional: the engine uses it with
             # anchored depth only
             provider = lidar_provider(rec, depth["depth"].shape[-2:], int(lid_cfg.get("holdOut", 0)))
+            if phone is not None and phone.lidar is not None:  # v26.7.1: the phone's own LiDAR grid of each frame
+                provider = phone.lidar
             if provider is not None:
                 extra["lidar"] = provider
         if cutoff is not None and "sensor_cutoff_t" in inspect.signature(collision.run_collision).parameters:
