@@ -4,7 +4,7 @@
 //
 //  HKA26.3 A2: `<name>.stages.jsonl` + `<name>.stages.bin` (spec `hackeye-stages/1`, `common/docs/device-parity.md`
 //  section 4.4): per analysed frame, every stage's `writes` in the canonical form of the golden corpus, the seg class
-//  grid as `setup()` received it and the stored depth grid.
+//  grid as `setup()` received it, the stored depth grid and (HKA26.5 26.5.2) the LiDAR grid the runner was handed.
 //
 //  Cost split (v26.4.9). On the analysis thread: `StageFrameCapture.after` freezes each stage's writes right after the
 //  stage ran (`StageValue.snapshot`: value types kept, mutable items / tracks / regions copied; cheap scalars built at
@@ -47,6 +47,8 @@ public nonisolated enum StageRecordSpec {
         "egostate_pathchange.gait_check": "engine object engine.depthscale.scale.DepthScale (null when absent)",
     ]
     public static let depthShape = [68, 120]
+    /// The float16 bits of a LiDAR cell without a value (`Float16(Float.nan).bitPattern`).
+    public static let lidarNaNBits: UInt16 = 0x7E00
 
     /// Stage name -> the `writes` attributes the record dumps, in the stage's order.
     public static func recordedStages(_ stages: [Stage] = LiveRunner.liveStages) -> [(name: String, writes: [String])] {
@@ -83,6 +85,9 @@ public nonisolated struct StagesHeader: Codable, Sendable, Equatable {
     public var bin: [String: BinGrid] = [
         "seg": .init(dtype: "uint8", shape: nil, layout: "row-major, 240 columns, rows per frame line `seg`"),
         "depth": .init(dtype: "float16", shape: StageRecordSpec.depthShape, layout: "row-major little-endian, metres, NaN = none"),
+        // HKA26.5 26.5.2: readers that do not know the key skip it (the frame line's offsets are explicit)
+        "lidar": .init(dtype: "float16", shape: StageRecordSpec.depthShape,
+                       layout: "row-major little-endian, metres, NaN = none; after depth"),
     ]
     public var canonical = Canonical()
     public var segRaw = "model output digest {shape, dtype, mean, min, max, sha256} of the logits, key `segRaw` in each frame line"
@@ -134,18 +139,23 @@ public nonisolated struct StageSnapshot: @unchecked Sendable {
     /// The stored depth grid (float16 values widened), 68 x 120, or nil.
     public var depth: [Float]?
     public var segRaw: RawSegOutput?
+    /// HKA26.5 26.5.2: the LiDAR grid handed to `runner.step` (68 x 120, metres, NaN = none), or nil without LiDAR.
+    public var lidar: [Float]?
+    /// The host time (s) of the depth frame that grid came from.
+    public var lidarT: Double?
 
     public init(i: Int, src: Int, frameT: Double, t: Double, videoT: Double, stages: [(stage: String, writes: [(String, Canon)])],
-                seg: ClassGrid, depth: [Float]?, segRaw: RawSegOutput?) {
+                seg: ClassGrid, depth: [Float]?, segRaw: RawSegOutput?, lidar: [Float]? = nil, lidarT: Double? = nil) {
         self.init(i: i, src: src, frameT: frameT, t: t, videoT: videoT,
                   values: stages.map { ($0.stage, $0.writes.map { ($0.0, StageValue.ready($0.1)) }) },
-                  seg: seg, depth: depth, segRaw: segRaw)
+                  seg: seg, depth: depth, segRaw: segRaw, lidar: lidar, lidarT: lidarT)
     }
 
     public init(i: Int, src: Int, frameT: Double, t: Double, videoT: Double, values: [(stage: String, writes: [(String, StageValue)])],
-                seg: ClassGrid, depth: [Float]?, segRaw: RawSegOutput?) {
+                seg: ClassGrid, depth: [Float]?, segRaw: RawSegOutput?, lidar: [Float]? = nil, lidarT: Double? = nil) {
         self.i = i; self.src = src; self.frameT = frameT; self.t = t; self.videoT = videoT
         self.stages = values; self.seg = seg; self.depth = depth; self.segRaw = segRaw
+        self.lidar = lidar; self.lidarT = lidarT
     }
 }
 
@@ -187,11 +197,17 @@ public nonisolated final class StageFrameCapture: @unchecked Sendable {
 public nonisolated enum StageLineEncoder {
     /// The `frame` line (with its newline) and the bytes to append to the `.bin`, at `binOffset`.
     public static func encode(_ snap: StageSnapshot, binOffset: Int) -> (line: Data, bin: Data) {
-        var bin = Data(capacity: snap.seg.data.count + 2 * StageRecordSpec.depthShape.reduce(1, *))
+        var bin = Data(capacity: snap.seg.data.count + 4 * StageRecordSpec.depthShape.reduce(1, *))
         bin.append(contentsOf: snap.seg.data)
         if let d = snap.depth {
             var bits = [UInt16](repeating: 0, count: d.count)
             for k in 0..<d.count { bits[k] = Float16(d[k]).bitPattern.littleEndian }
+            bits.withUnsafeBytes { bin.append(contentsOf: $0) }
+        }
+        // HKA26.5 26.5.2: the LiDAR grid after the depth, float16, every NaN as the quiet NaN 0x7E00
+        if let l = snap.lidar {
+            var bits = [UInt16](repeating: 0, count: l.count)
+            for k in 0..<l.count { bits[k] = (l[k].isNaN ? StageRecordSpec.lidarNaNBits : Float16(l[k]).bitPattern).littleEndian }
             bits.withUnsafeBytes { bin.append(contentsOf: $0) }
         }
         var o = [UInt8]()
@@ -203,6 +219,10 @@ public nonisolated enum StageLineEncoder {
         put(",\"videoT\":"); CanonJSON.double(snap.videoT, into: &o)
         put(",\"binOffset\":\(binOffset),\"binLength\":\(bin.count),\"seg\":[\(snap.seg.height),\(snap.seg.width)],\"depth\":")
         put(snap.depth == nil ? "null" : "[\(StageRecordSpec.depthShape[0]),\(StageRecordSpec.depthShape[1])]")
+        put(",\"lidar\":")
+        put(snap.lidar == nil ? "null" : "[\(StageRecordSpec.depthShape[0]),\(StageRecordSpec.depthShape[1])]")
+        put(",\"lidarT\":")
+        if let lt = snap.lidarT { CanonJSON.double(lt, into: &o) } else { put("null") }
         put(",\"segRaw\":")
         if let raw = snap.segRaw { digest(raw.array, into: &o) } else { put("null") }
         put(",\"stages\":{")

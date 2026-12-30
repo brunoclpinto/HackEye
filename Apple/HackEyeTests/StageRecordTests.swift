@@ -44,6 +44,7 @@ struct StageRecordTests {
         var bin = Data()
         var grids: [ClassGrid] = []
         var depths: [[Float]?] = []
+        var lidars: [[Float]?] = []
         var captureMs: [Double] = []
         var totalMs: [Double] = []
         var unmapped: [String] = []
@@ -66,8 +67,9 @@ struct StageRecordTests {
             out.unmapped += cap.unmapped
             out.grids.append(fr.grid)
             out.depths.append(fr.depth)
+            out.lidars.append(fr.lidar)
             writer.append(StageSnapshot(i: i, src: i, frameT: fr.t, t: fr.t, videoT: fr.t, stages: cap.stages, seg: fr.grid,
-                                        depth: fr.depth, segRaw: nil))
+                                        depth: fr.depth, segRaw: nil, lidar: fr.lidar, lidarT: fr.lidar == nil ? nil : fr.t))
             if i % 6 == 5 { writer.drain() }  // keep the queued canonical values small
             cap = StageFrameCapture()
         })
@@ -168,13 +170,23 @@ struct StageRecordTests {
             #expect(Array(chunk.prefix(grid.data.count)) == grid.data)
             let d = try #require(run.depths[k])
             #expect(rec["depth"].ints == StageRecordSpec.depthShape)
+            let lid = run.lidars[k]
             let depthBytes = chunk.dropFirst(grid.data.count)
-            #expect(depthBytes.count == d.count * 2)
+            #expect(depthBytes.count == d.count * 2 + (lid?.count ?? 0) * 2)
             let bytes = Array(depthBytes)
             for j in 0..<d.count {
                 let bits = UInt16(bytes[2 * j]) | UInt16(bytes[2 * j + 1]) << 8   // little endian
                 let v = Float(Float16(bitPattern: bits))
                 #expect(v.bitPattern == Float(Float16(d[j])).bitPattern || (v.isNaN && d[j].isNaN))
+            }
+            // HKA26.5 26.5.2: the LiDAR grid the runner was handed, after the depth
+            #expect(rec["lidar"].ints == (lid == nil ? nil : StageRecordSpec.depthShape))
+            if let lid {
+                for j in 0..<lid.count {
+                    let o = 2 * (d.count + j)
+                    let bits = UInt16(bytes[o]) | UInt16(bytes[o + 1]) << 8
+                    #expect(bits == (lid[j].isNaN ? 0x7E00 : Float16(lid[j]).bitPattern))
+                }
             }
         }
         let end = try #require(run.records.last)
@@ -235,6 +247,72 @@ struct StageRecordTests {
         var out = [UInt8]()
         StageLineEncoder.digest(padded, into: &out)
         #expect(try JSONValue.parse(Data(out))["sha256"].string == raw["sha256"].string)
+    }
+
+    // MARK: - HKA26.5 26.5.2: the LiDAR grid
+
+    @Test("The NaN of a LiDAR cell is the float16 quiet NaN 0x7E00")
+    func lidarNaNBits() {
+        #expect(Float16(Float.nan).bitPattern == 0x7E00)
+        #expect(StageRecordSpec.lidarNaNBits == 0x7E00)
+    }
+
+    /// The float16 little-endian values of `bytes`.
+    private static func float16s(_ bytes: [UInt8]) -> [UInt16] {
+        stride(from: 0, to: bytes.count, by: 2).map { UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8 }
+    }
+
+    @Test("Round trip: seg, depth then LiDAR in the bin; lidar shape and lidarT in the line; NaN kept")
+    func lidarRoundTrip() throws {
+        let n = StageRecordSpec.depthShape.reduce(1, *)
+        let depth = (0..<n).map { Float($0 % 50) * 0.25 }
+        // a negative-sign NaN and a signalling-looking payload too: both must come out as 0x7E00
+        var lidar = (0..<n).map { $0 % 7 == 0 ? Float.nan : 0.5 + Float($0 % 400) * 0.03125 }
+        lidar[1] = -Float.nan
+        lidar[2] = Float(bitPattern: 0x7FA0_0001)
+        let seg = ClassGrid(width: 3, height: 2, data: [1, 2, 3, 4, 5, 6])
+        let snap = StageSnapshot(i: 1, src: 2, frameT: 10, t: 10.1, videoT: 0.5, stages: [], seg: seg, depth: depth, segRaw: nil,
+                                 lidar: lidar, lidarT: 9.987654321)
+        let (line, bin) = StageLineEncoder.encode(snap, binOffset: 0)
+        let v = try JSONValue.parse(line)
+        #expect(v["lidar"].ints == StageRecordSpec.depthShape)
+        #expect(v["lidarT"].double == 9.987654321)
+        #expect(v["depth"].ints == StageRecordSpec.depthShape)
+        #expect(v["binLength"].int == bin.count)
+        #expect(bin.count == seg.data.count + 2 * n + 2 * n)
+        let bytes = [UInt8](bin)
+        #expect(Array(bytes.prefix(seg.data.count)) == seg.data)
+        let d = Self.float16s(Array(bytes[seg.data.count..<(seg.data.count + 2 * n)]))
+        let l = Self.float16s(Array(bytes[(seg.data.count + 2 * n)...]))
+        for j in 0..<n {
+            #expect(d[j] == Float16(depth[j]).bitPattern)
+            if lidar[j].isNaN { #expect(l[j] == 0x7E00, "cell \(j)") } else { #expect(l[j] == Float16(lidar[j]).bitPattern) }
+        }
+    }
+
+    @Test("A frame without LiDAR writes null and no LiDAR bytes")
+    func lidarAbsent() throws {
+        let n = StageRecordSpec.depthShape.reduce(1, *)
+        let seg = ClassGrid(width: 1, height: 1, data: [7])
+        let withDepth = StageSnapshot(i: 0, src: 0, frameT: 1, t: 1, videoT: 0, stages: [], seg: seg,
+                                      depth: [Float](repeating: 1, count: n), segRaw: nil)
+        let (line, bin) = StageLineEncoder.encode(withDepth, binOffset: 0)
+        let v = try JSONValue.parse(line)
+        #expect(v["lidar"].isNull && v["lidarT"].isNull)
+        #expect(line.range(of: Data("\"lidar\":null,\"lidarT\":null".utf8)) != nil)
+        #expect(bin.count == 1 + 2 * n && v["binLength"].int == bin.count)
+    }
+
+    @Test("The header lists the lidar bin block after depth; old keys unchanged")
+    func lidarHeader() throws {
+        let h = StagesHeader(name: "x", configSha256: "s", labVersion: "v", poseSource: nil)
+        #expect(h.spec == "hackeye-stages/1")
+        let v = try JSONValue.parse(JSONEncoder().encode(h))
+        let lid = v["bin"]["lidar"]
+        #expect(lid["dtype"].string == "float16" && lid["shape"].ints == StageRecordSpec.depthShape)
+        #expect(lid["layout"].string == "row-major little-endian, metres, NaN = none; after depth")
+        #expect(v["bin"]["depth"]["layout"].string == "row-major little-endian, metres, NaN = none")
+        #expect(v["bin"]["seg"]["dtype"].string == "uint8")
     }
 
     @Test("The debug switch is on unless turned off")

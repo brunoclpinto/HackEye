@@ -302,6 +302,8 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
         var camera: HkmCamera?
         var depthInput: CVPixelBuffer?
         var lidar: [Float]?
+        /// HKA26.5: the host time of the depth frame `lidar` came from.
+        var lidarT: Double?
         var hfov = 68.3
         /// Wall and thread CPU milliseconds of the whole side job.
         var ms = 0.0, cpuMs = 0.0
@@ -420,6 +422,7 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
                 if let rec {
                     let g = m.config.inference.depth.grid
                     side.lidar = LiveFrontEnd.lidarGrid(bits: rec.depthBits, width: rec.w, height: rec.h, gridW: g.w, gridH: g.h)
+                    side.lidarT = d.hostTime
                 }
             }
             side.ms = Self.ms(ContinuousClock.now - w0)
@@ -517,7 +520,7 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
         if let capture {
             sink?.stages(frame: StageSnapshot(
                 i: analysed, src: src, frameT: frame.hostTime, t: end, videoT: t, values: capture.values, seg: grid, depth: depth,
-                segRaw: RawSegOutput(rawSeg)))
+                segRaw: RawSegOutput(rawSeg), lidar: lidar, lidarT: lidar == nil ? nil : side.lidarT))
         }
         analysed += 1
         report(dict, total: (end - begin) * 1000, dropped: dropped, speech: out.speech.count, tones: out.tones.count, t: t)

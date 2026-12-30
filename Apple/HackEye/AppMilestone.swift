@@ -9,7 +9,7 @@
 import Foundation
 
 enum AppMilestone {
-    static let version = "26.5.1"
+    static let version = "26.5.2"
 }
 
 /// What the Settings tab shows about the build: the app's version and build from `Bundle.main` and the Lab version
