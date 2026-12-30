@@ -86,4 +86,4 @@ v26.7.0 additions (P9, the match proof):
 
       docker compose -f tools/check.compose.yaml run --rm --no-deps -e HACKEYE_LAB_DIR=/tmp/lab -v /tmp/out:/out --entrypoint python check tools/ab/phone_replay.py --recording Chest-left-iphone-0066 --end 60 --out /out
 
-  Tests: `tests/test_phone_replay.py`. Known unavoidable input differences are listed in the script docstring (`--finish-lead`, `--lens first`).
+  Tests: `tests/test_phone_replay.py`. Known unavoidable input differences are listed in the script docstring (`--finish-lead`, `--lens`). v26.7.0 (W5): the Lab's LiDAR frame (`collision.lidar_provider`: time-weighted mean of the two `lidar.bin` records around an analysed frame, which the 15 Hz file never holds), lens K (`requests.lens_frame_times` + `iphone.lens_of_frames`: the frames offered to the phone's analysis up to its first frame) and sensor cutoff (`requests.frame_cutoff`: finish minus the rule stages' time) follow the phone; `sensor_cutoff.npz` carries `lens_t`.

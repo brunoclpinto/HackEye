@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -38,13 +39,40 @@ def first_frame_host_t(telemetry: str | None) -> float:
     return t if t == t and abs(t) != float("inf") else 0.0  # noqa: PLR0124
 
 
+# v26.7.0: the stages the phone's ``step`` runs after it has pulled the sensor samples (``LiveRunner.step`` ingest, then
+# the rule stages); seg / depth run before it, ``motion`` is the other queue and ``preprocess`` is the input work.
+CUTOFF_BEFORE_INGEST = ("seg", "depth", "motion", "preprocess")
+CUTOFF_FALLBACK_LEAD_S = 0.017  # a frame line without ``stages``: the median of the rule stages' time (0066 / 0063)
+
+
+def frame_cutoff(line: dict[str, Any]) -> float:
+    """The host time up to which the phone had sensor samples for one ``frame`` line of the timings (NaN without
+    ``t``): its finish time minus the rule stages' time (``stages`` ms of every stage but
+    ``CUTOFF_BEFORE_INGEST``), the moment ``LiveRunner.step`` pulled the samples that arrived
+    (``e.ingest(src)``, v26.4.4: the IMU is read up to what has arrived); ``CUTOFF_FALLBACK_LEAD_S`` before
+    the finish when the line has no ``stages``. Before v26.7.0: finish - ``totalMs`` (the frame's begin),
+    about 0.1 s earlier (frame 0 of 0066: its series match the phone's exactly with the cutoff in finish -
+    [0.0163, 0.0238] s; the rule stages add up to 0.0145 s plus the series update inside ``preprocess``)."""
+    t = line.get("t")
+    if t is None:
+        return float("nan")
+    st = line.get("stages")
+    if not isinstance(st, dict) or not st:
+        return float(t) - CUTOFF_FALLBACK_LEAD_S
+    try:
+        ms = sum(float(v) for k, v in st.items() if k not in CUTOFF_BEFORE_INGEST)
+    except (TypeError, ValueError):
+        return float("nan")
+    return float(t) - ms / 1000.0
+
+
 def read_frame_timings(rec: dict[str, Any], name: str) -> tuple[list[float], list[float]]:
     """``(times, cutoffs)`` of a sidecar, row for row (a ``*.json`` list has NaN cutoffs).
 
-    ``cutoffs[i]`` = the per-frame sensor cutoff on the video clock (v26.6.0): ``(t_finish - totalMs / 1000) -
-    firstFrameHostT`` of a ``frame`` line, the moment the phone's workflow read the sensors for that frame (NaN when
-    the line has no ``t`` / ``totalMs``). Same host-to-video mapping as the frame time. See
-    ``read_frame_times_sidecar`` for the file rules."""
+    ``cutoffs[i]`` = the per-frame sensor cutoff on the video clock (v26.6.0): ``frame_cutoff(line) -
+    firstFrameHostT`` of a ``frame`` line, the moment the phone's step read the sensors for that frame (v26.7.0:
+    finish minus the rule stages' time; was finish - ``totalMs``; NaN when the line has no ``t``). Same
+    host-to-video mapping as the frame time. See ``read_frame_times_sidecar`` for the file rules."""
     nan = float("nan")
     if not name or Path(name).name != name:
         raise RunError("frameTimesFrom must be a file name in the recording's folder")
@@ -61,16 +89,60 @@ def read_frame_timings(rec: dict[str, Any], name: str) -> tuple[list[float], lis
             t0 = first_frame_host_t(rec.get("telemetry"))
             rows = [r for r in (json.loads(ln) for ln in text.splitlines() if ln.strip()) if r.get("type") == "frame"]
             times = [float(r["frameT"]) - t0 for r in rows]
-            cuts = [
-                float(r["t"]) - float(r["totalMs"]) / 1000.0 - t0 if None not in (r.get("t"), r.get("totalMs")) else nan
-                for r in rows
-            ]
+            cuts = [frame_cutoff(r) - t0 if frame_cutoff(r) == frame_cutoff(r) else nan for r in rows]
             return times, cuts
         doc = json.loads(text)
         vals = [float(v) for v in doc]
         return vals, [nan] * len(vals)
     except (ValueError, TypeError, KeyError):
         raise RunError(f"frameTimesFrom: {name!r} is not a timings.jsonl or a JSON list of seconds") from None
+
+
+def lens_frame_times(rec: dict[str, Any], name: str) -> list[float] | None:
+    """v26.7.0: the video-clock times of the frames the phone's ``LiveSensors`` held when it built its lens
+    (``makeRunner``, ``RunInputs.sourceLens``: the median K of every frame ``analyse`` added up to the first
+    fully analysed one): the frames the paced scheduler started from the first source frame on
+    (``SchedulerPace.isDue``: at least ``1 / fps - 1 / 60`` after the last started one; the warm-up frames add
+    their K and return early, so they have no ``frame`` line), the first ``frame`` line included. Replayed
+    over the timings file's ``motion`` lines (one per source frame that went through the motion step) with the
+    header's ``scheduler`` ("paced-<fps>fps"). None when the file has no such lines, no paced scheduler, or
+    the replay does not end on the first ``frame`` line's source frame (the lens then stays the whole
+    recording's)."""
+    chapters = rec.get("chapters") or []
+    if not name or Path(name).name != name or not chapters or not name.endswith(".jsonl"):
+        return None
+    try:
+        text = (Path(chapters[0]["file"]).parent / name).read_text(encoding="utf-8")
+        t0 = first_frame_host_t(rec.get("telemetry"))
+        fps = 0.0
+        first: dict[str, Any] | None = None
+        motion: list[float] = []
+        for ln in text.splitlines():
+            if not ln.strip():
+                continue
+            d = json.loads(ln)
+            kind = d.get("type")
+            if kind == "header":
+                m = re.fullmatch(r"paced-(\d+(?:\.\d+)?)fps", str(d.get("scheduler") or ""))
+                fps = float(m.group(1)) if m else 0.0
+            elif kind == "frame" and (first is None or int(d["i"]) < int(first["i"])):
+                first = d
+            elif kind == "motion":
+                motion.append(float(d["frameT"]))
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    if fps <= 0 or first is None or not motion:
+        return None
+    end = float(first["frameT"])
+    started: list[float] = []
+    for ft in sorted(motion):
+        if ft > end + 1e-6:
+            break
+        if not started or ft - started[-1] >= 1.0 / fps - 1.0 / 60.0:
+            started.append(ft)
+    if not started or abs(started[-1] - end) > 1e-6:
+        return None
+    return [x - t0 for x in started]
 
 
 def read_timings_scheduler(rec: dict[str, Any], name: str) -> str | None:
