@@ -52,12 +52,28 @@ public nonisolated final class PhaseCorrelator: @unchecked Sendable {
     /// width x height): the cross-power spectrum `A conj(B) / |A conj(B)|`, its inverse DFT, quadrant swap, the
     /// peak, the 5x5 weighted centroid around it, and `centre - centroid`.
     public func shift(_ a: [Float], _ b: [Float]) -> (x: Double, y: Double) {
+        shift(spectrum(a), spectrum(b))
+    }
+
+    /// v26.4.12: the forward DFT of a windowed frame (real and imaginary parts), the part of `shift` that depends on one
+    /// frame only: a frame is transformed once and reused as the next pair's `a`.
+    public struct Spectrum: Sendable {
+        let re: [Double], im: [Double]
+    }
+
+    public func spectrum(_ a: [Float]) -> Spectrum {
         let n = width * height
-        precondition(a.count == n && b.count == n)
+        precondition(a.count == n)
         // Window multiply in float, as OpenCV.
         let wa = (0..<n).map { Double(a[$0] * window[$0]) }
-        let wb = (0..<n).map { Double(b[$0] * window[$0]) }
-        let (ar, ai) = forward(wa), (br, bi) = forward(wb)
+        let (r, i) = forward(wa)
+        return Spectrum(re: r, im: i)
+    }
+
+    /// `shift` from the two frames' spectra (bit-identical to `shift(a, b)` of the frames they came from).
+    public func shift(_ sa: Spectrum, _ sb: Spectrum) -> (x: Double, y: Double) {
+        let n = width * height
+        let (ar, ai) = (sa.re, sa.im), (br, bi) = (sb.re, sb.im)
         // P = A * conj(B); C = P * |P| / (|P|^2 + FLT_EPSILON) (magSpectrums + divSpectrums).
         var cr = [Double](repeating: 0, count: n), ci = cr
         let eps = Double(Float.ulpOfOne)
@@ -100,11 +116,12 @@ public nonisolated final class PhaseCorrelator: @unchecked Sendable {
     private func forward(_ x: [Double]) -> ([Double], [Double]) {
         let w = width, h = height
         // Row transform: R = x C_W, I = -x S_W   (h x w)
-        let r1 = mul(x, h, w, cw, w), i1 = mul(x, h, w, sw, w).map { -$0 }
+        let r1 = mul(x, h, w, cw, w)
+        let i1 = vDSP.negative(mul(x, h, w, sw, w))
         // Column transform: (C_H - i S_H)(R + i I) = C_H R + S_H I + i (C_H I - S_H R)
         let a = mul(ch, h, h, r1, w), b = mul(sh, h, h, i1, w)
         let c = mul(ch, h, h, i1, w), d = mul(sh, h, h, r1, w)
-        return (zip(a, b).map(+), zip(c, d).map(-))
+        return (add(a, b), sub(c, d))
     }
 
     /// Real part of the unscaled inverse 2-D DFT (F = C + iS), as `cv::idft` with a real output.
@@ -113,11 +130,15 @@ public nonisolated final class PhaseCorrelator: @unchecked Sendable {
         // Columns: (C_H + i S_H)(xr + i xi) = C_H xr - S_H xi + i (C_H xi + S_H xr)
         let a = mul(ch, h, h, xr, w), b = mul(sh, h, h, xi, w)
         let c = mul(ch, h, h, xi, w), d = mul(sh, h, h, xr, w)
-        let yr = zip(a, b).map(-), yi = zip(c, d).map(+)
+        let yr = sub(a, b), yi = add(c, d)
         // Rows, real part only: yr C_W - yi S_W
         let e = mul(yr, h, w, cw, w), f = mul(yi, h, w, sw, w)
-        return zip(e, f).map(-)
+        return sub(e, f)
     }
+
+    /// Elementwise a + b / a - b (exact, the same IEEE operation as the scalar loop).
+    private func add(_ a: [Double], _ b: [Double]) -> [Double] { vDSP.add(a, b) }
+    private func sub(_ a: [Double], _ b: [Double]) -> [Double] { vDSP.subtract(a, b) }
 
     /// (m x k) * (k x n), row-major.
     private func mul(_ a: [Double], _ m: Int, _ k: Int, _ b: [Double], _ n: Int) -> [Double] {

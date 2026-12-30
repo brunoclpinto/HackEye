@@ -26,7 +26,8 @@ public nonisolated final class MotionTrack: @unchecked Sendable {
     public let height: Int
     private let correlator: PhaseCorrelator
     private let flow: ResidualFlowTrack
-    private var prev: [Float]?
+    /// v26.4.12: the previous frame's forward DFT (the phase correlation's `a`), reset wherever the previous frame is.
+    private var prev: PhaseCorrelator.Spectrum?
 
     public init(config: DeviceConfig.Motion) {
         width = config.size.w
@@ -41,18 +42,37 @@ public nonisolated final class MotionTrack: @unchecked Sendable {
         Resize.area(ColorConversion.rgbToGray(rgb), width: width, height: height)
     }
 
+    /// v26.4.11 (ARKit runs, pan from the ARKit yaw): the sample of a source frame whose image was not looked at. The
+    /// time stays (it is the series' time base); `dx`, `dy`, `resid` and `foe` are NaN, which every reader maps to
+    /// "no shift" (`motionSeries`, `motionCadence`, `EgoIncremental`: NaN -> 0; the FOE reads NaN as none). The next
+    /// pushed gray frame would start without a previous one (dx 0).
+    public func skipImage(t: Double) -> MotionSample {
+        prev = nil  // and with it the cached spectrum
+        return MotionSample(t: t, dx: .nan, dy: .nan, resid: .nan, foe: .nan)
+    }
+
+    /// v26.4.12 (motion backpressure): the sample of a frame whose image work was dropped. Unlike `skipImage` the previous
+    /// frame (and its cached spectrum) stays, so the next pushed frame's shift spans the dropped one.
+    public func skippedSample(t: Double) -> MotionSample {
+        MotionSample(t: t, dx: .nan, dy: .nan, resid: .nan, foe: .nan)
+    }
+
     /// One source frame's motion step, from its 160x90 gray frame.
     // py: lab/stages/frames.py:_FrameReader._motion
-    public func push(gray small: ImageU8, t: Double) -> MotionSample {
+    /// `flow` false (v26.4.10, ARKit runs): no Farneback / FOE; `resid` and `foe` are NaN (their only reader is the FOE
+    /// walking yaw, which an ARKit run does not use; `dx` and `dy` still come from the phase correlation).
+    public func push(gray small: ImageU8, t: Double, flow runFlow: Bool = true) -> MotionSample {
         precondition(small.width == width && small.height == height && small.channels == 1)
         let f = small.data.map(Float.init)
         var dx: Float = 0, dy: Float = 0
+        let spec = correlator.spectrum(f)  // this frame's transform, kept for the next pair
         if let prev {
-            let s = correlator.shift(prev, f)
+            let s = correlator.shift(prev, spec)
             dx = Float(s.x / Double(width))
             dy = Float(s.y / Double(height))
         }
-        prev = f
+        prev = spec
+        guard runFlow else { return MotionSample(t: t, dx: dx, dy: dy, resid: .nan, foe: .nan) }
         let resid = flow.push(small)
         return MotionSample(t: t, dx: dx, dy: dy, resid: Float(resid), foe: Float(flow.foe))
     }
@@ -64,7 +84,15 @@ public nonisolated final class ResidualFlowTrack: @unchecked Sendable {
     public let gradMin: Float
     public let minTextured: Int
     public let farneback: Farneback
-    private var ring: [ImageU8] = []
+    /// v26.4.12: the last `lag` frames with their (lazily computed) Farneback expansions. A frame is `cur` once, then
+    /// `prev` `lag` pushes later; its expansion is computed the first time a flow needs it and kept until it leaves.
+    /// Like the frames before it, the ring is not reset by `MotionTrack.skipImage` (a new run makes a new track).
+    private final class Entry {
+        let gray: ImageU8
+        var expansion: [ImageF32]?
+        init(_ g: ImageU8) { gray = g }
+    }
+    private var ring: [Entry] = []
     /// The FOE (fraction of the width) of the last push.
     public private(set) var foe = Double.nan
 
@@ -80,9 +108,19 @@ public nonisolated final class ResidualFlowTrack: @unchecked Sendable {
         var out = Double.nan
         foe = .nan
         if ring.count >= lag {
-            (out, foe) = residualAndFoe(ring[ring.count - lag], gray)
+            let p = ring[ring.count - lag]
+            let c = Entry(gray)
+            (out, foe) = residualAndFoe(p.gray, gray) {
+                let e0 = p.expansion ?? farneback.expand(p.gray)
+                p.expansion = e0
+                let e1 = farneback.expand(gray)
+                c.expansion = e1
+                return farneback.flow(e0, e1, width: gray.width, height: gray.height)
+            }
+            ring.append(c)
+        } else {
+            ring.append(Entry(gray))
         }
-        ring.append(gray)
         if ring.count > lag { ring.removeFirst() }
         return out
     }
@@ -90,10 +128,14 @@ public nonisolated final class ResidualFlowTrack: @unchecked Sendable {
     /// (residual flow px, FOE as a fraction of the width), NaN without texture.
     // py: engine/infer/egoflow/flow.py:residual_and_foe
     public func residualAndFoe(_ prev: ImageU8, _ cur: ImageU8) -> (Double, Double) {
+        residualAndFoe(prev, cur) { farneback.flow(prev, cur) }
+    }
+
+    private func residualAndFoe(_ prev: ImageU8, _ cur: ImageU8, flowOf: () -> ImageF32) -> (Double, Double) {
         let (gx, gy) = Filter.sobel3(prev)
         let tex = zip(gx, gy).map { hypotf($0, $1) > gradMin }
         if tex.reduce(0, { $0 + ($1 ? 1 : 0) }) < minTextured { return (.nan, .nan) }
-        let flow = farneback.flow(prev, cur)
+        let flow = flowOf()
         let n = prev.width * prev.height
         var u: [Float] = [], v: [Float] = []
         for i in 0..<n where tex[i] { u.append(flow.data[2 * i]); v.append(flow.data[2 * i + 1]) }

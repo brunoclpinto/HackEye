@@ -3,9 +3,11 @@
 //  HackEye
 //
 //  HKA26.2 X8: the Lab default run live on the camera feed, audio out (a `FeedWorkflow` in `FeedWorkflowHub`).
-//  * Free-running scheduler: every source frame goes through the motion step (its own queue, in order); then the
-//    frame is offered to the analysis queue. When that queue is busy the offered frame replaces the waiting one (the
-//    latest frame wins) and the replaced one counts as dropped.
+//  * Scheduler (HKA26.4 26.4.1): every source frame goes through the motion step (its own queue, in order); a frame is
+//    then offered to the analysis queue once it is due: at least `1 / analysisFps` after the last analysed frame on the
+//    video clock (`SchedulerPace`). Earlier frames are skipped (not drops). When the queue is busy a due frame replaces
+//    the waiting one (the latest frame wins) and the replaced one counts as dropped. The pace is static (26.4.15): 5 fps
+//    while recording, 8 fps live-only; `-debug.analysisFps <fps>` overrides it (0 = free-running).
 //  * An analysed frame runs the front end (seg grid, HKM depth with its camera inputs, the LiDAR grid), then the
 //    stages (`LiveRunner`), then the audio: speech goes to the speech queue, tones play at their time on the host clock
 //    (a late tone plays at once).
@@ -48,6 +50,9 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
     private let capture: CaptureSettings
     private let motionQueue = DispatchQueue(label: "hackeye.live.motion", qos: .userInitiated)
     private let analysisQueue = DispatchQueue(label: "hackeye.live.analysis", qos: .userInitiated)
+    /// v26.4.8: builds the depth input, the LiDAR grid and the sensors snapshot while the seg model predicts.
+    private let sideQueue = DispatchQueue(label: "hackeye.live.side", qos: .userInitiated)
+    private let sideFront = LiveFrontEnd()
     private let state = OSAllocatedUnfairLock(initialState: Shared())
     private let sensors = LiveSensors()
     private var motionRecorder: MotionRecorder?
@@ -66,11 +71,16 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
         var running = false
         var busy = false
         var waiting: (CameraFrame, Int, MotionCost)?
+        /// Video-clock time of the last frame that started an analysis (pacing).
+        var lastStartT: Double?
         var droppedSince = 0
         /// Running totals for the resources sampler.
         var analysedTotal = 0
         var droppedTotal = 0
         var srcCount = 0
+        /// v26.4.12: motion steps queued or running; a frame arriving while one is pending only stamps its time.
+        var motionPending = 0
+        var motionSkipped = 0
         var stopped = false
     }
 
@@ -79,11 +89,17 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
     /// The run's ARKit poses (ARKit frames only): the heading / speed source of the stages (`ARPoseTrack`).
     private var arPose: ARPoseTrack?
     private var motionFront = LiveFrontEnd()
-    private var motion = MotionInput(t: [], dx: [], dy: [], resid: [], foe: [])
-    private let motionLock = NSLock()
+    /// v26.4.4: the run's motion samples (a growing ring the analysis queue reads by absolute index); replaced at a new run.
+    private var motionStore = LiveMotion()
     private var orientation: VideoOrientation = .landscapeLeft
     private var t0: Double?
     private var generation = 0
+    /// v26.4.10: the generation whose runner put the ARKit walking frame in effect (set on the analysis queue, read by the
+    /// motion step): only then is the optical flow (FOE) skipped. A run whose pose guard rejects ARKit keeps the flow.
+    private let arkitWalkGeneration = OSAllocatedUnfairLock<Int?>(initialState: nil)
+    /// v26.4.11: the same for the tracking pan from the ARKit yaw: once set for the run's generation the motion step does
+    /// no image work (no gray frame, no phase correlation, no flow), it only stamps the time.
+    private let arkitPanGeneration = OSAllocatedUnfairLock<Int?>(initialState: nil)
 
     // Analysis-queue state.
     private let front = LiveFrontEnd()
@@ -91,11 +107,15 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
     private var runGeneration = -1
     /// The video-clock origin of the current run (analysis queue).
     private var runT0: Double?
+    /// v26.4.4: this run's feed of new motion / IMU / GPS samples to the incremental series.
+    private var egoSource: LiveEgoSource?
     private var analysed = 0
     private var hkmCameraT: Double = -.infinity
     private var speechLines: [(SpeechQueue.Entry, LiveSpeech)] = []
     private var beepsSent: Set<String> = []
     private var lastFrameT = 0.0
+    /// Analysed frames per second the scheduler aims at (0: free-running), read when the session starts.
+    private var pace = SchedulerPace.liveFps
 
     public init(sink: (any LiveRecordingSink)?, capture: CaptureSettings = .current()) {
         self.sink = sink
@@ -107,6 +127,7 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
     public func start(camera: CameraCaptureInfo) async throws {
         guard camera.source == .iphone else { throw CocoaError(.featureUnsupported) }
         let loadStart = HostClock.now()
+        pace = SchedulerPace.fps(recording: capture.enabled)
         let m: Models
         do { m = try Self.loadModels() } catch { print("[Live] model load failed: \(error)"); throw error }
         print("[Live] started: models in \(String(format: "%.1f", HostClock.now() - loadStart)) s, camera \(camera.formatW)x\(camera.formatH) @\(camera.fps), depth \(camera.hasDepth), arkit \(camera.arkit != nil), recording \(sink != nil)")
@@ -129,8 +150,8 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
             models: ["seg": .init(file: SegModel.resourceName(m.config.inference.seg, m.config.inference.seg.inputLandscape),
                                   computeUnits: "cpuAndNeuralEngine"),
                      "depth": .init(file: HkmDepthModel.resourceName(m.config.inference.depth), computeUnits: "cpuAndNeuralEngine")],
-            scheduler: "free",
-            stages: ["seg", "depth", "motion", "preprocess"] + LiveRunner.liveStages.map(\.name) + ["audio"],
+            scheduler: SchedulerPace.label(pace),
+            stages: ["seg", "depth", "motion", "preprocess"] + LiveRunner.liveStages.map(\.name) + ["tones", "audio"],
             arkitUnavailable: camera.arkitUnavailable,
             poseSource: camera.arkit != nil ? "arkit" : "legacy",
             backend: camera.arkit != nil ? "arkit" : "avcapture", lidar: camera.hasDepth,
@@ -145,13 +166,23 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
 
     public func consume(_ event: CameraEvent) {
         guard case .frame(let frame) = event else { return }
-        let src = state.withLock { s -> Int? in
-            guard s.running else { return nil }
+        let (src, busy) = state.withLock { s -> (Int?, Bool) in
+            guard s.running else { return (nil, false) }
             s.srcCount += 1
-            return s.srcCount - 1
+            // v26.4.12 backpressure: a motion step still pending (running or queued) -> this frame's image work is skipped
+            let busy = s.motionPending > 0
+            if busy { s.motionSkipped += 1 } else { s.motionPending += 1 }
+            return (s.srcCount - 1, busy)
         }
         guard let src else { return }
-        motionQueue.async { [self] in motionStep(frame, src: src) }
+        if busy {
+            motionQueue.async { [self] in motionSkip(frame, src: src) }
+        } else {
+            motionQueue.async { [self] in
+                motionStep(frame, src: src)
+                state.withLock { $0.motionPending -= 1 }
+            }
+        }
     }
 
     public func stop() async {
@@ -177,6 +208,23 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
 
     // MARK: - Motion (every source frame, in order)
 
+    /// v26.4.12: the motion step of a frame that arrived while another step was pending: no image work and not offered to
+    /// the analysis. The sample keeps the series' time grid: its time with NaN dx / dy / resid / foe (the readers map NaN to
+    /// "no shift" / "no verdict"), and the track keeps its previous frame, so the next real step's shift spans both frames
+    /// (the pan is not lost). The first frame of a run and a change of orientation are never skipped (they start the run).
+    private func motionSkip(_ frame: CameraFrame, src: Int) {
+        guard let t0, let track = motionTrack, models != nil,
+              (frame.deviceOrientation ?? orientation) == orientation else {
+            motionStep(frame, src: src)
+            return
+        }
+        let t = frame.hostTime - t0
+        if let a = frame.arkit { arPose?.add(t: t, T: a.T, normal: a.tracking == "normal") }
+        let s = track.skippedSample(t: t)
+        motionStore.append(t: s.t, dx: Double(s.dx), dy: Double(s.dy), resid: Double(s.resid), foe: Double(s.foe))
+        motionStore.trim(before: s.t - LiveRunner.seriesWindowS - 10)
+    }
+
     private func motionStep(_ frame: CameraFrame, src: Int) {
         guard let pb = CMSampleBufferGetImageBuffer(frame.sampleBuffer), let m = models else { return }
         let o = frame.deviceOrientation ?? orientation
@@ -187,22 +235,24 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
             generation += 1
             motionTrack = MotionTrack(config: m.config.inference.motion)
             arPose = frame.arkit != nil ? ARPoseTrack() : nil
-            motionLock.withLock { motion = MotionInput(t: [], dx: [], dy: [], resid: [], foe: []) }
+            motionStore = LiveMotion()
         }
         guard let t0, let track = motionTrack else { return }
         if let a = frame.arkit { arPose?.add(t: frame.hostTime - t0, T: a.T, normal: a.tracking == "normal") }
         let start = ContinuousClock.now, cpuStart = ProcessResources.threadCPUMs()
         let angle = Int(orientation.rotationAngle)
-        if let gray = motionFront.motionGray(pb, angle: angle, w: track.width, h: track.height) {
-            let s = track.push(gray: gray, t: frame.hostTime - t0)
-            motionLock.withLock {
-                motion.t.append(s.t); motion.dx.append(Double(s.dx)); motion.dy.append(Double(s.dy))
-                motion.resid.append(Double(s.resid)); motion.foe.append(Double(s.foe))
-                // keep the samples the refresh reads
-                if let k = motion.t.firstIndex(where: { $0 >= s.t - LiveRunner.seriesWindowS - 10 }), k > 0 {
-                    motion = LiveRunner.crop(motion, from: motion.t[k])
-                }
-            }
+        if arPose != nil, arkitPanGeneration.withLock({ $0 }) == generation {
+            // v26.4.11: the pan is the ARKit yaw and the walking frame the ARKit one: nothing reads the image motion
+            let s = track.skipImage(t: frame.hostTime - t0)
+            motionStore.append(t: s.t, dx: Double(s.dx), dy: Double(s.dy), resid: Double(s.resid), foe: Double(s.foe))
+            motionStore.trim(before: s.t - LiveRunner.seriesWindowS - 10)
+        } else if let gray = motionFront.motionGray(pb, angle: angle, w: track.width, h: track.height) {
+            // v26.4.10: an ARKit run's walking frame is "arkit" (no FOE), so the optical flow (Farneback) is not computed
+            let skipFlow = arPose != nil && arkitWalkGeneration.withLock { $0 } == generation
+            let s = track.push(gray: gray, t: frame.hostTime - t0, flow: !skipFlow)
+            motionStore.append(t: s.t, dx: Double(s.dx), dy: Double(s.dy), resid: Double(s.resid), foe: Double(s.foe))
+            // keep the samples the refresh reads (the series window plus margin)
+            motionStore.trim(before: s.t - LiveRunner.seriesWindowS - 10)
         }
         let ms = Self.ms(ContinuousClock.now - start)
         let cost = MotionCost(ms: ms, cpuMs: ProcessResources.threadCPUMs() - cpuStart)
@@ -210,26 +260,29 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
         offer(frame, src: src, motion: cost)
     }
 
-    /// The free-running scheduler: run now if idle, else replace the waiting frame.
+    /// The paced scheduler: skip a frame that is not due yet; run a due frame now if idle, else replace the waiting one.
     private func offer(_ frame: CameraFrame, src: Int, motion cost: MotionCost) {
+        let pace = pace
         let go = state.withLock { s -> Bool in
             guard s.running else { return false }
+            if !SchedulerPace.isDue(frame.hostTime, last: s.lastStartT, fps: pace) { return false }
             if s.busy {
                 if s.waiting != nil { s.droppedSince += 1; s.droppedTotal += 1 }
                 s.waiting = (frame, src, cost)
                 return false
             }
             s.busy = true
+            s.lastStartT = frame.hostTime
             return true
         }
         guard go else { return }
         let gen = generation, o = orientation, t0 = t0 ?? frame.hostTime
-        let mo = motionLock.withLock { motion }
+        let store = motionStore, moEnd = store.end  // the motion samples up to this frame
         let ap = arPose
         let queued = HostClock.now()
         analysisQueue.async { [self] in
-            analyse(frame, src: src, generation: gen, orientation: o, t0: t0, arPose: ap, motion: mo, queuedAt: queued,
-                    motionCost: cost)
+            analyse(frame, src: src, generation: gen, orientation: o, t0: t0, arPose: ap, motion: store, motionEnd: moEnd,
+                    queuedAt: queued, motionCost: cost)
             let next = state.withLock { s -> (CameraFrame, Int, MotionCost)? in
                 let w = s.waiting
                 s.waiting = nil
@@ -242,16 +295,40 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
 
     // MARK: - Analysis
 
+    /// What the side queue hands back at the join (written there, read after `DispatchGroup.wait`).
+    private final class SideWork: @unchecked Sendable {
+        var sens: Sensors?
+        var mo: MotionInput?
+        var camera: HkmCamera?
+        var depthInput: CVPixelBuffer?
+        var lidar: [Float]?
+        var hfov = 68.3
+        /// Wall and thread CPU milliseconds of the whole side job.
+        var ms = 0.0, cpuMs = 0.0
+    }
+
+    /// The sensors / motion the stages and the depth camera read: with the incremental series running the runner drains
+    /// its new samples (no dicts), else the dicts are built.
+    private func snapshot(following: Bool, runner: LiveRunner?, t0: Double, orientation o: VideoOrientation, videoW: Int,
+                          videoH: Int, motion store: LiveMotion, motionEnd moEnd: Int) -> (Sensors?, MotionInput?) {
+        if following, let runner, let source = egoSource {
+            runner.ingest(source)
+            return (nil, nil)
+        }
+        return (sensors.sensors(t0: t0, orientation: o, videoW: videoW, videoH: videoH), store.window(end: moEnd))
+    }
+
     private func analyse(_ frame: CameraFrame, src: Int, generation gen: Int, orientation o: VideoOrientation, t0: Double,
                          arPose: ARPoseTrack?,
-                         motion mo: MotionInput, queuedAt: Double, motionCost: MotionCost) {
+                         motion store: LiveMotion, motionEnd moEnd: Int, queuedAt: Double, motionCost: MotionCost) {
         guard let m = models, let pb = CMSampleBufferGetImageBuffer(frame.sampleBuffer) else { return }
         let begin = HostClock.now()
         let clock = ContinuousClock()
         var stageMs: [(String, Double)] = []
         var cpuMs: [(String, Double)] = []
         guard frame.hostTime >= t0 else { return }  // re-offered from a run that ended
-        if gen != runGeneration { endRun(); startRun(gen, t0: t0) }
+        if gen != runGeneration { endRun(); startRun(gen, t0: t0, orientation: o, motion: store) }
+        egoSource?.motionEnd = moEnd
         let angle = Int(o.rotationAngle)
         // the frame's K (upright) and exposure into the sensors
         var k: [Double]?
@@ -270,57 +347,111 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
         var p0 = clock.now
         var c0 = ProcessResources.threadCPUMs()
         var prepCpu = 0.0
-        let sens = sensors.sensors(t0: t0, orientation: o, videoW: videoW, videoH: videoH)
-        var prep = Self.ms(clock.now - p0)
-        prepCpu += ProcessResources.threadCPUMs() - c0
+        var prep = 0.0
+        // v26.4.4: with the incremental series running, no dicts: the runner drains the new samples (before the depth
+        // model, which reads the gravity at this frame's time); otherwise (warm-up, first frame, fallback) the dicts as before
+        let following = runner?.egoActive == true
         let t = frame.hostTime - t0
-        guard LiveRunner.ready(motion: mo, sensors: sens) || runner?.state != nil else {
-            Self.note("warming up: motion \(mo.t.count), imu \(sensors.imuCount)")
-            return
+        var sens: Sensors?
+        var mo: MotionInput?
+        // v26.4.8: the Neural Engine runs the seg model while the CPU waits; a second queue builds everything the depth
+        // model and the stages need that does not depend on seg (the sensors snapshot / series ingest, the depth input
+        // and its camera inputs, the LiDAR grid) in that time. Once the run has started (the common case) all of it is
+        // on the side queue; before that (warm-up, first frame) the snapshot stays here: a warming-up frame must not
+        // reach the models.
+        let steady = runner?.state != nil
+        if !steady {
+            (sens, mo) = snapshot(following: following, runner: runner, t0: t0, orientation: o, videoW: videoW, videoH: videoH,
+                                  motion: store, motionEnd: moEnd)
+            prep = Self.ms(clock.now - p0)
+            prepCpu += ProcessResources.threadCPUMs() - c0
+            guard LiveRunner.ready(motion: mo, sensors: sens) else {
+                Self.note("warming up: motion \(mo?.t.count ?? 0), imu \(sensors.imuCount)")
+                return
+            }
         }
         // seg: the camera frame letterboxed into the model's input in one hardware pass
         p0 = clock.now; c0 = ProcessResources.threadCPUMs()
         let segSize = videoW >= videoH ? m.config.inference.seg.inputLandscape : m.config.inference.seg.inputPortrait
-        guard let segIn = front.segInput(pb, angle: angle, dstW: segSize.w, dstH: segSize.h) else {
-            Self.note("front end failed (seg input)"); return
+        var segResult: (gridImg: ImageU8, rawSeg: MLMultiArray)?
+        var segFailure = "front end failed (seg input)"
+        let segIn = front.segInput(pb, angle: angle, dstW: segSize.w, dstH: segSize.h)
+        // the side queue starts once the seg input is made: both scale the camera frame on the same hardware scaler, and
+        // started together they queue behind each other (measured: the overlap then saved 2 ms instead of 5)
+        // the side queue (one frame at a time; `sideFront` is only used there, `front` only on this thread; the sensors,
+        // the motion store and the series feed lock internally; the runner is only read by the side queue until the join)
+        let side = SideWork()
+        let sideGroup = DispatchGroup()
+        let side0 = runner
+        sideQueue.async(group: sideGroup) { [self] in
+            let w0 = ContinuousClock.now, k0 = ProcessResources.threadCPUMs()
+            if steady {
+                (side.sens, side.mo) = snapshot(following: following, runner: side0, t0: t0, orientation: o, videoW: videoW,
+                                                videoH: videoH, motion: store, motionEnd: moEnd)
+            } else {
+                (side.sens, side.mo) = (sens, mo)
+            }
+            let s = side.sens
+            let cond = m.config.inference.depth.cond
+            side.hfov = Self.hfov(s, fallback: 68.3)
+            let cameraHeight = HkmCamera.mobileHeight(cond, userHeightM: capture.userHeightM,
+                                                      cameraLocation: capture.location.rawValue) ?? cond.heightRefM
+            if following, let engine = side0?.engine {
+                // the nearest per-frame K of a frame is its own (its time is the query), the pitch interpolates the two gravity
+                // samples around it: the same inputs as the dict held, without building it (kScale is 1 either way)
+                let off = m.config.collision["ego"]["imu"]["mobileTimeOffsetS"].double ?? 0
+                let grav = engine.gravityRows(around: t, offset: off)
+                side.camera = HkmCamera(config: m.config, srcW: videoW, heightM: cameraHeight, hfovDeg: side.hfov, frameT: [t],
+                                        frameK: k ?? [.nan, .nan, .nan, .nan], lens: nil, gravT: grav?.t, grav: grav?.flat)
+            } else {
+                side.camera = HkmCamera(
+                    config: m.config, srcW: videoW, heightM: cameraHeight,
+                    hfovDeg: side.hfov, frameT: s?.vector("frame_t"),
+                    frameK: s?["frame_K"]?.data,
+                    lens: Self.lensFK(s), gravT: s?.vector("grav_t"),
+                    grav: s?["grav"]?.data)
+            }
+            let dSize = HkmDepth.inputSize(m.config.inference.depth, width: videoW, height: videoH)
+            side.depthInput = sideFront.depthInput(pb, angle: angle, w: dSize.w, h: dSize.h)
+            // LiDAR on the depth grid
+            if let d = frame.depth {
+                let rec = d.depthData.flatMap { DepthMapRotation.uprightRecord(from: $0, t: d.hostTime, videoT: frame.hostTime, orientation: o) }
+                    ?? d.arkit.flatMap { DepthMapRotation.uprightRecord(arkit: $0, t: d.hostTime, videoT: frame.hostTime, orientation: o) }
+                if let rec {
+                    let g = m.config.inference.depth.grid
+                    side.lidar = LiveFrontEnd.lidarGrid(bits: rec.depthBits, width: rec.w, height: rec.h, gridW: g.w, gridH: g.h)
+                }
+            }
+            side.ms = Self.ms(ContinuousClock.now - w0)
+            side.cpuMs = ProcessResources.threadCPUMs() - k0
         }
-        let gridImg: ImageU8
-        let rawSeg: MLMultiArray
-        do { (gridImg, rawSeg) = try m.seg.gridAndLogits(canvas: segIn.canvas, meta: segIn.meta) } catch { Self.note("seg failed: \(error)"); return }
+        if let segIn {
+            do {
+                let r = try m.seg.gridAndLogits(canvas: segIn.canvas, meta: segIn.meta)
+                segResult = (r.grid, r.logits)
+            } catch { segFailure = "seg failed: \(error)" }
+        }
+        let segWall = Self.ms(clock.now - p0), segCpu = ProcessResources.threadCPUMs() - c0
+        // join: the wait beyond the seg time is the side queue's remainder (wall, on this thread)
+        p0 = clock.now; c0 = ProcessResources.threadCPUMs()
+        sideGroup.wait()
+        prep += Self.ms(clock.now - p0)
+        prepCpu += (ProcessResources.threadCPUMs() - c0) + side.cpuMs  // the side queue's CPU, measured on its thread
+        guard let (gridImg, rawSeg) = segResult else { Self.note(segFailure); return }
+        sens = side.sens
+        mo = side.mo
         let grid = ClassGrid(width: gridImg.width, height: gridImg.height, data: gridImg.data)
-        stageMs.append(("seg", Self.ms(clock.now - p0)))
-        cpuMs.append(("seg", ProcessResources.threadCPUMs() - c0))
+        stageMs.append(("seg", segWall))
+        cpuMs.append(("seg", segCpu))
         // depth with the camera inputs of this frame
         p0 = clock.now; c0 = ProcessResources.threadCPUMs()
-        let cond = m.config.inference.depth.cond
-        let hfov = Self.hfov(sens, fallback: 68.3)
-        let camera = HkmCamera(
-            config: m.config, srcW: videoW,
-            heightM: HkmCamera.mobileHeight(cond, userHeightM: capture.userHeightM, cameraLocation: capture.location.rawValue)
-                ?? cond.heightRefM,
-            hfovDeg: hfov, frameT: sens?.vector("frame_t"),
-            frameK: sens?["frame_K"].map { a in (0..<a.shape[0]).map { Array(a.data[($0 * 4)..<($0 * 4 + 4)]) } },
-            lens: Self.lensFK(sens), gravT: sens?.vector("grav_t"),
-            grav: sens?["grav"].map { a in (0..<a.shape[0]).map { Array(a.data[($0 * 3)..<($0 * 3 + 3)]) } })
-        let dSize = HkmDepth.inputSize(m.config.inference.depth, width: videoW, height: videoH)
-        let depth = front.depthInput(pb, angle: angle, w: dSize.w, h: dSize.h).flatMap { input in
-            (try? m.depth.depth(input: input, srcW: videoW, srcH: videoH, camera: camera.at(t)))?.stored.map(Float.init)
+        let hfov = side.hfov
+        let depth = side.depthInput.flatMap { input in
+            try? m.depth.storedFloat(input: input, srcW: videoW, srcH: videoH, camera: side.camera!.at(t))
         }
         stageMs.append(("depth", Self.ms(clock.now - p0)))
         cpuMs.append(("depth", ProcessResources.threadCPUMs() - c0))
-        // LiDAR on the depth grid
-        p0 = clock.now; c0 = ProcessResources.threadCPUMs()
-        var lidar: [Float]?
-        if let d = frame.depth {
-            let rec = d.depthData.flatMap { DepthMapRotation.uprightRecord(from: $0, t: d.hostTime, videoT: frame.hostTime, orientation: o) }
-                ?? d.arkit.flatMap { DepthMapRotation.uprightRecord(arkit: $0, t: d.hostTime, videoT: frame.hostTime, orientation: o) }
-            if let rec {
-                let g = m.config.inference.depth.grid
-                lidar = LiveFrontEnd.lidarGrid(bits: rec.depthBits, width: rec.w, height: rec.h, gridW: g.w, gridH: g.h)
-            }
-        }
-        prep += Self.ms(clock.now - p0)
-        prepCpu += ProcessResources.threadCPUMs() - c0
+        let lidar = side.lidar
         // the stages
         if runner == nil {
             runner = makeRunner(m, sens: sens, hfov: hfov, grid: grid, lidar: frame.depth != nil)
@@ -330,7 +461,9 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
         guard let runner else { return }
         let capture = sink?.stageCapture()
         let out = runner.step(LiveRunner.Frame(t: t, grid: grid, depth: depth, lidar: lidar), motion: mo, sensors: sens,
-                              afterStage: capture.map { c in { st, s, f in c.after(st, s, f) } })
+                              source: egoSource, afterStage: capture.map { c in { st, s, f in c.after(st, s, f) } })
+        if runner.arkitWalkActive { arkitWalkGeneration.withLock { $0 = gen } }
+        if runner.arkitPanActive { arkitPanGeneration.withLock { $0 = gen } }
         for (name, v) in out.stageMs {
             if name == "preprocess" { prep += v } else { stageMs.append((name, v)) }
         }
@@ -339,6 +472,9 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
         }
         stageMs.append(("preprocess", prep))
         cpuMs.append(("preprocess", prepCpu))
+        // v26.4.8: sub-timings, apart from the stage lists (the parts are already inside their stage's entry)
+        var subMs: [String: Double] = ["preprocess.side": side.ms], subCpu: [String: Double] = ["preprocess.side": side.cpuMs]
+        for (name, w, c) in out.sub { subMs[name] = w; subCpu[name] = c }
         stageMs.append(("motion", motionCost.ms))  // the motion step of this source frame
         cpuMs.append(("motion", motionCost.cpuMs))  // measured on the motion queue's thread
         // audio
@@ -376,10 +512,11 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
             t: end, frameT: frame.hostTime, i: analysed, src: src, droppedSince: dropped,
             queueMs: max(0, (begin - queuedAt) * 1000), stages: dict, totalMs: (end - begin) * 1000,
             thermal: Self.thermal(), usedARKitPose: frame.arkit != nil && runner.poseEffective == "arkit",
-            cpuMs: cpuDict, memFootprintMB: ProcessResources.footprintMB()))
+            cpuMs: cpuDict, memFootprintMB: ProcessResources.footprintMB(),
+            subMs: subMs, subCpuMs: subCpu, anchorFrozen: out.anchorFrozen))
         if let capture {
             sink?.stages(frame: StageSnapshot(
-                i: analysed, src: src, frameT: frame.hostTime, t: end, videoT: t, stages: capture.stages, seg: grid, depth: depth,
+                i: analysed, src: src, frameT: frame.hostTime, t: end, videoT: t, values: capture.values, seg: grid, depth: depth,
                 segRaw: RawSegOutput(rawSeg)))
         }
         analysed += 1
@@ -387,11 +524,12 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
         lastFrameT = t
     }
 
-    private func startRun(_ gen: Int, t0: Double) {
+    private func startRun(_ gen: Int, t0: Double, orientation o: VideoOrientation, motion store: LiveMotion) {
         runGeneration = gen
         runT0 = t0
         runner = nil
         beepsSent = []
+        egoSource = LiveEgoSource(sensors: sensors, motion: store, t0: t0, orientation: o)
     }
 
     /// Ends the current run: the beeps episodes not sent yet.
@@ -417,7 +555,7 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
             config: cfg, settings: settings, classNames: m.config.inference.seg.classes,
             sounds: jobj([("kinds", jobj([])), ("speechRate", .null)]), worldmapConfig: m.config.worldmap,
             depthHeight: g.h, depthWidth: g.w, depthAnchor: "plane-lidar", lidarProvided: lidar)
-        return LiveRunner(base: base)
+        return LiveRunner(base: base, incremental: true)
     }
 
     // MARK: - Audio out
@@ -453,15 +591,14 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
 
     /// The beeps episodes that ended (more than the episode gap before `now`), each once.
     private func sendBeeps(_ r: LiveRunner, t0: Double, now: Double, final: Bool) {
-        guard let s = r.state else { return }
-        let tones = s.config["tones"]
-        let gap = tones["episodeGapSeconds"].double ?? 1.5
-        let (_, episodes) = Tones.toneEvents(s.frameCollision, s.times, tones, s.frameProximity, s.cwMarks,
-                                            Tones.resolveSounds(tones, s.sounds).kinds)
-        for e in episodes {
+        // v26.4.2: the episodes feed only the recording sink; without one the second tones computation is dead work
+        guard sink != nil, let s = r.state, let tracker = r.toneTracker else { return }
+        let gap = s.config["tones"]["episodeGapSeconds"].double ?? 1.5
+        // v26.4.3: the tracker's episodes (the whole-run function's output; the closed ones already sent are left out)
+        for e in tracker.episodes(sent: beepsSent) {
             let j = e.json
             guard let t = j["t"].double, let tEnd = j["tEnd"].double, final || tEnd < now - gap - 1.0 else { continue }
-            let key = "\(t)|\(j["kind"].string ?? "")|\(j["trackId"].int ?? -1)"
+            let key = ToneTracker.episodeKey(e)
             guard !beepsSent.contains(key) else { continue }
             beepsSent.insert(key)
             sink?.live(event: .beeps(LiveBeeps(
@@ -529,5 +666,32 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
             case .critical: return "critical"
             @unknown default: return "nominal"
         }
+    }
+}
+
+/// The analysis pace. HKA26.4 26.4.15 (user, 2026-12-30, from the device runs): static 5 fps while recording (Capture
+/// feed on), 8 fps live-only; free-running throttles within 1.5 min either way. `-debug.analysisFps <fps>` (a launch
+/// argument or default) overrides both, 0 = free-running; the rules are frame-rate independent since v26.6.11.
+public nonisolated enum SchedulerPace {
+    public static let recordingFps = 5.0
+    public static let liveFps = 8.0
+    public static let key = "debug.analysisFps"
+
+    /// The run's pace: the override if set, else the static fps of the mode.
+    public static func fps(recording: Bool, _ d: UserDefaults = .standard) -> Double {
+        guard d.object(forKey: key) != nil else { return recording ? recordingFps : liveFps }
+        return max(0, d.double(forKey: key))
+    }
+
+    /// The header's `scheduler`: "free" or "paced-<fps>fps".
+    public static func label(_ fps: Double) -> String {
+        fps > 0 ? "paced-\(String(format: "%g", fps))fps" : "free"  // %g: no locale, "3" not "3.0"
+    }
+
+    /// A frame is due when it is at least one period after the last analysed one, less half a 30 fps source frame
+    /// (so a 30 fps feed gives exactly every 10th frame at 3 fps, despite timestamp jitter).
+    public static func isDue(_ t: Double, last: Double?, fps: Double) -> Bool {
+        guard fps > 0, let last else { return true }
+        return t - last >= 1 / fps - 1 / 60
     }
 }

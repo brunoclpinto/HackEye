@@ -6,10 +6,10 @@
 //  section 4.4): per analysed frame, every stage's `writes` in the canonical form of the golden corpus, the seg class
 //  grid as `setup()` received it and the stored depth grid.
 //
-//  Cost split. On the analysis thread: `StageFrameCapture.after` builds the `Canon` values of each stage's writes
-//  right after the stage ran (value types, so later stages cannot change them) and `snapshot` copies nothing more
-//  than references to the grids. On the writer's background queue: the JSON text, the `$same` references, every
-//  sha256 / digest (including the model's raw seg output) and the file writes. The writer never blocks the caller:
+//  Cost split (v26.4.9). On the analysis thread: `StageFrameCapture.after` freezes each stage's writes right after the
+//  stage ran (`StageValue.snapshot`: value types kept, mutable items / tracks / regions copied; cheap scalars built at
+//  once). On the writer's background queue: the `Canon` values of the costly writes, the JSON text, the `$same`
+//  references, every sha256 / digest (including the model's raw seg output) and the file writes. The writer never blocks the caller:
 //  a bounded queue, a frame is dropped and counted when it is full.
 //
 
@@ -129,7 +129,7 @@ public nonisolated struct StageSnapshot: @unchecked Sendable {
     public var t: Double
     /// Seconds on the run's video clock (the corpus' `t`).
     public var videoT: Double
-    public var stages: [(stage: String, writes: [(String, Canon)])]
+    public var stages: [(stage: String, writes: [(String, StageValue)])]
     public var seg: ClassGrid
     /// The stored depth grid (float16 values widened), 68 x 120, or nil.
     public var depth: [Float]?
@@ -137,8 +137,15 @@ public nonisolated struct StageSnapshot: @unchecked Sendable {
 
     public init(i: Int, src: Int, frameT: Double, t: Double, videoT: Double, stages: [(stage: String, writes: [(String, Canon)])],
                 seg: ClassGrid, depth: [Float]?, segRaw: RawSegOutput?) {
+        self.init(i: i, src: src, frameT: frameT, t: t, videoT: videoT,
+                  values: stages.map { ($0.stage, $0.writes.map { ($0.0, StageValue.ready($0.1)) }) },
+                  seg: seg, depth: depth, segRaw: segRaw)
+    }
+
+    public init(i: Int, src: Int, frameT: Double, t: Double, videoT: Double, values: [(stage: String, writes: [(String, StageValue)])],
+                seg: ClassGrid, depth: [Float]?, segRaw: RawSegOutput?) {
         self.i = i; self.src = src; self.frameT = frameT; self.t = t; self.videoT = videoT
-        self.stages = stages; self.seg = seg; self.depth = depth; self.segRaw = segRaw
+        self.stages = values; self.seg = seg; self.depth = depth; self.segRaw = segRaw
     }
 }
 
@@ -146,25 +153,32 @@ public nonisolated struct StageSnapshot: @unchecked Sendable {
 
 /// Collects one frame's stage writes. `after` is the `LiveRunner.step` observer; it runs on the analysis thread.
 public nonisolated final class StageFrameCapture: @unchecked Sendable {
-    public private(set) var stages: [(stage: String, writes: [(String, Canon)])] = []
+    /// The frozen writes (the `Canon` of the costly ones is built by whoever reads `stages` or encodes the snapshot).
+    public private(set) var values: [(stage: String, writes: [(String, StageValue)])] = []
     public private(set) var unmapped: [String] = []
 
     public init() {}
 
+    /// The writes as `Canon` values (builds them: tests; the writer builds them on its own queue).
+    public var stages: [(stage: String, writes: [(String, Canon)])] {
+        values.map { ($0.stage, $0.writes.map { ($0.0, $0.1.build()) }) }
+    }
+
     public func after(_ st: Stage, _ s: RunState, _ f: FrameState) {
-        var writes: [(String, Canon)] = []
+        var writes: [(String, StageValue)] = []
         for attr in st.writes {
             let key = "\(st.name).\(attr)"
             if StageRecordSpec.skipped[key] != nil { continue }
-            guard let v = SceneCanon.value(attr, s, f) ?? ObjectCanon.value(attr, s, f) else {
+            guard let v = StageValue.snapshot(attr, s, f) else {
                 unmapped.append(key)
                 continue
             }
             // an engine object has no stable value: left out; absent it is `null`, as the corpus has it
-            if StageRecordSpec.skippedWhenObject[key] != nil, case .string = v { continue }
+            // (those two are scalar writes, built at once)
+            if StageRecordSpec.skippedWhenObject[key] != nil, case .ready(let c) = v, case .string = c { continue }
             writes.append((attr, v))
         }
-        if !writes.isEmpty { stages.append((st.name, writes)) }
+        if !writes.isEmpty { values.append((st.name, writes)) }
     }
 }
 
@@ -202,7 +216,7 @@ public nonisolated enum StageLineEncoder {
                 CanonJSON.string(attr, into: &o)
                 o.append(0x3A)
                 var text = [UInt8]()
-                CanonJSON.encode(value, into: &text)
+                CanonJSON.encode(value.build(), into: &text)
                 let key = "\(st.stage).\(attr)"
                 // length in characters, as the corpus writer counts
                 let chars = text.reduce(0) { $0 + (($1 & 0xC0) == 0x80 ? 0 : 1) }
@@ -300,6 +314,10 @@ public nonisolated final class StagesWriter: @unchecked Sendable {
     // writer queue only
     private var offset = 0
     private var written = 0
+    // `lock`: the queue's cost (building the `Canon` values, the JSON, the digests, the writes), ms
+    private var encodeMsTotal = 0.0
+    private var encodeMsMax = 0.0
+    private var encodedFrames = 0
 
     public convenience init(url: URL, capacity: Int = 4) throws {
         try self.init(
@@ -336,17 +354,26 @@ public nonisolated final class StagesWriter: @unchecked Sendable {
         }
         guard ok else { return false }
         queue.async { [self] in
+            let t0 = DispatchTime.now().uptimeNanoseconds
             let (line, bin) = StageLineEncoder.encode(snap, binOffset: offset)
             sink.bin(bin)
             sink.line(line)
             offset += bin.count
             written += 1
-            lock.withLock { pending -= 1 }
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+            lock.withLock { pending -= 1; encodedFrames += 1; encodeMsTotal += ms; encodeMsMax = max(encodeMsMax, ms) }
         }
         return true
     }
 
     public var droppedCount: Int { lock.withLock { dropped } }
+
+    /// v26.4.9: the writer queue's cost per frame (wall ms, off the analysis thread): mean and max, and the frames.
+    public var writerCost: (frames: Int, meanMs: Double, maxMs: Double) {
+        lock.withLock {
+            (encodedFrames, encodeMsTotal / Double(max(1, encodedFrames)), encodeMsMax)
+        }
+    }
 
     /// Returns when everything queued so far has been written (tests).
     public func drain() { queue.sync {} }
@@ -363,6 +390,8 @@ public nonisolated final class StagesWriter: @unchecked Sendable {
             let end = StagesEnd(t: t, frames: written, dropped: lock.withLock { dropped }, bytes: offset)
             if let data = try? JSONLineFile.encodeLine(end) { sink.line(data) }
             sink.close()
+            let c = writerCost
+            print("[Stages] writer queue: \(c.frames) frames, mean \(String(format: "%.1f", c.meanMs)) ms, max \(String(format: "%.1f", c.maxMs)) ms")
         }
     }
 }

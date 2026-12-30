@@ -43,7 +43,7 @@ public nonisolated final class ARKitCapture: NSObject, ARSessionDelegate, @unche
 
   init(
     orientation: DeviceOrientationBox, events: @escaping @Sendable (CameraEvent) -> Void,
-    onFailure: @escaping @Sendable () -> Void = {}
+    recording: Bool = true, onFailure: @escaping @Sendable () -> Void = {}
   ) {
     self.onFailure = onFailure
     self.orientation = orientation
@@ -53,30 +53,42 @@ public nonisolated final class ARKitCapture: NSObject, ARSessionDelegate, @unche
 
     let config = ARWorldTrackingConfiguration()
     config.worldAlignment = .gravity
-    config.planeDetection = [.horizontal]
+    config.planeDetection = ARKitVideoFormat.planeDetection(recording: recording)
     let sceneDepth = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
     if sceneDepth {
       config.frameSemantics = .sceneDepth
     }
 
-    // The default video format (the 4:3 one ARKit prefers). A 60 fps default is replaced by its 30 fps
-    // variant of the same size, so the recording keeps the Lab spec's 30 fps; the default is written to the
-    // header then.
+    // The video format (`ARKitVideoFormat.choose`): recording keeps the default (the 4:3 one), a 60 fps default
+    // replaced by its 30 fps variant of the same size (the default is written to the header then); live-only
+    // runs take the smallest 30 fps format the models still read without upscaling (26.4.13).
     let defaultFormat = config.videoFormat
+    let supported = ARWorldTrackingConfiguration.supportedVideoFormats
+    let pick = ARKitVideoFormat.choose(
+      defaultFormat: ARKitVideoFormat.candidate(defaultFormat), candidates: supported.map(ARKitVideoFormat.candidate),
+      recording: recording, needs: ARKitVideoFormat.Needs.bundled())
     var chosen = defaultFormat
     var replacedDefault: [Int]?
-    if defaultFormat.framesPerSecond > 30,
-      let thirty = ARWorldTrackingConfiguration.supportedVideoFormats.first(where: {
-        $0.imageResolution == defaultFormat.imageResolution && $0.framesPerSecond == 30
-      })
+    if let format = supported.first(where: { ARKitVideoFormat.candidate($0) == pick }),
+      ARKitVideoFormat.candidate(format) != ARKitVideoFormat.candidate(defaultFormat)
     {
-      chosen = thirty
-      config.videoFormat = thirty
-      replacedDefault = [
-        Int(defaultFormat.imageResolution.width), Int(defaultFormat.imageResolution.height),
-        defaultFormat.framesPerSecond,
-      ]
+      chosen = format
+      config.videoFormat = format
+      if recording {
+        replacedDefault = [
+          Int(defaultFormat.imageResolution.width), Int(defaultFormat.imageResolution.height),
+          defaultFormat.framesPerSecond,
+        ]
+      }
     }
+    // One line per session: what the device offers and what was chosen (26.4.13 device check).
+    let offered = supported.map {
+      "\(Int($0.imageResolution.width))x\(Int($0.imageResolution.height))@\($0.framesPerSecond)"
+        + ($0.captureDeviceType == .builtInWideAngleCamera && $0.captureDevicePosition == .back ? "" : "*")
+    }
+    print(
+      "[ARKitFormat] recording=\(recording) chosen=\(Int(chosen.imageResolution.width))x"
+        + "\(Int(chosen.imageResolution.height))@\(chosen.framesPerSecond) offered=\(offered.joined(separator: ","))")
     let w = Int(chosen.imageResolution.width)
     let h = Int(chosen.imageResolution.height)
     imageSize = (w, h)

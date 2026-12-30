@@ -181,8 +181,104 @@ public nonisolated enum FaceEdge {
 
     /// Per cell: the angle (deg, 0..90) of the principal axis of the family cells within `crossRadiusM` from the
     /// forward direction; -1 where too few / too round.
+    ///
+    /// v26.4.5: bounded to the rows / columns that can see a family cell. A cell whose `size x size` window holds no
+    /// family cell has `n == 0` exactly and gives -1 (when `crossMinCells > 0`). Inside the box the running sums of
+    /// `uniformFilter` are the reference's: an empty row / column adds only signed zeros (no change of `tmp`, which
+    /// starts at +0.0), so starting a pass at the first output that can see a nonzero entry gives the reference's
+    /// `tmp` bit for bit (same additions in the same order). Otherwise (`crossMinCells <= 0`) the full version runs.
     // py: engine/worldmap/faceedge.py:local_orientation
     static func localOrientation(_ fam: [Bool], _ h: Int, _ w: Int, _ cell: Double, _ cfg: JSONValue) -> [Double] {
+        let minCells = cfg["crossMinCells"].double ?? 6
+        guard minCells > 0 else { return localOrientationFull(fam, h, w, cell, cfg) }
+        var rmin = h, rmax = -1, cmin = w, cmax = -1
+        for i in 0..<h {
+            for j in 0..<w where fam[i * w + j] {
+                if i < rmin { rmin = i }
+                if i > rmax { rmax = i }
+                if j < cmin { cmin = j }
+                if j > cmax { cmax = j }
+            }
+        }
+        var out = [Double](repeating: -1.0, count: h * w)
+        if rmax < 0 { return out }
+        let rad = max(1, pyRoundInt((cfg["crossRadiusM"].double ?? 0.5) / cell))
+        let size = 2 * rad + 1
+        let rows = max(0, rmin - rad)...min(h - 1, rmax + rad)
+        let outCols = max(0, cmin - rad)...min(w - 1, cmax + rad)
+        let nzCols = cmin...cmax
+        let m = fam.map { $0 ? 1.0 : 0.0 }
+        var f = [Double](repeating: 0, count: h * w), r = f
+        for i in 0..<h { for j in 0..<w { f[i * w + j] = -Double(i) * cell; r[i * w + j] = Double(j) * cell } }
+        func u(_ x: [Double]) -> [Double] { uniformFilterBox(x, h, w, size, rows: rows, nonzeroCols: nzCols, outCols: outCols) }
+        let mf0 = m.indices.map { m[$0] * f[$0] }, mr0 = m.indices.map { m[$0] * r[$0] }
+        let n = u(m)
+        let uf = u(mf0), ur = u(mr0)
+        let uff = u(m.indices.map { mf0[$0] * f[$0] }), urr = u(m.indices.map { mr0[$0] * r[$0] })
+        let ufr = u(m.indices.map { mf0[$0] * r[$0] })
+        let elong = cfg["crossElongation"].double ?? 2.0
+        let sz = Double(size)
+        for i in rows {
+            for j in outCols {
+                let p = i * w + j
+                // numpy: `filtered * size * size`, two products (the last bit decides `n >= crossMinCells`)
+                let np = n[p] * sz * sz
+                let safe = max(np, 1.0)
+                let mf = uf[p] * sz * sz / safe, mr = ur[p] * sz * sz / safe
+                let vff = max(uff[p] * sz * sz / safe - mf * mf, 0.0)
+                let vrr = max(urr[p] * sz * sz / safe - mr * mr, 0.0)
+                let vfr = ufr[p] * sz * sz / safe - mf * mr
+                let tr = vff + vrr
+                let hd = (vff - vrr) / 2.0
+                let det = sqrt(max(hd * hd + vfr * vfr, 0.0))
+                let l1 = tr / 2.0 + det, l2 = max(tr / 2.0 - det, 1e-9)
+                let ang = abs(0.5 * degrees(atan2(2.0 * vfr, vff - vrr)))
+                out[p] = np >= minCells && sqrt(l1 / l2) >= elong ? ang : -1.0
+            }
+        }
+        return out
+    }
+
+    /// `uniformFilter` computed only for the output rows `rows` and columns `outCols`, from the nonzero columns
+    /// `nonzeroCols` (the others are exactly zero). Both passes start at the first output of their range: see
+    /// `localOrientation` for why that equals the full filter there.
+    static func uniformFilterBox(_ x: [Double], _ h: Int, _ w: Int, _ size: Int, rows: ClosedRange<Int>,
+                                 nonzeroCols: ClosedRange<Int>, outCols: ClosedRange<Int>) -> [Double] {
+        let s1 = size / 2
+        let sz = Double(size)
+        var a = [Double](repeating: 0, count: h * w)
+        let k0 = rows.lowerBound, k1 = rows.upperBound
+        for j in nonzeroCols {
+            @inline(__always) func at(_ k: Int) -> Double { let i = k - s1; return i >= 0 && i < h ? x[i * w + j] : 0.0 }
+            var tmp = 0.0
+            for k in k0..<(k0 + size) { tmp += at(k) }
+            a[k0 * w + j] = tmp / sz
+            if k1 > k0 {
+                for k in (k0 + 1)...k1 {
+                    tmp += at(k + size - 1) - at(k - 1)
+                    a[k * w + j] = tmp / sz
+                }
+            }
+        }
+        var b = [Double](repeating: 0, count: h * w)
+        let c0 = outCols.lowerBound, c1 = outCols.upperBound
+        for i in rows {
+            @inline(__always) func at(_ k: Int) -> Double { let j = k - s1; return j >= 0 && j < w ? a[i * w + j] : 0.0 }
+            var tmp = 0.0
+            for k in c0..<(c0 + size) { tmp += at(k) }
+            b[i * w + c0] = tmp / sz
+            if c1 > c0 {
+                for k in (c0 + 1)...c1 {
+                    tmp += at(k + size - 1) - at(k - 1)
+                    b[i * w + k] = tmp / sz
+                }
+            }
+        }
+        return b
+    }
+
+    /// The reference version (every cell): used when `crossMinCells <= 0`.
+    static func localOrientationFull(_ fam: [Bool], _ h: Int, _ w: Int, _ cell: Double, _ cfg: JSONValue) -> [Double] {
         let rad = max(1, pyRoundInt((cfg["crossRadiusM"].double ?? 0.5) / cell))
         let size = 2 * rad + 1
         let m = fam.map { $0 ? 1.0 : 0.0 }
@@ -218,9 +314,8 @@ public nonisolated enum FaceEdge {
 
     /// Face / edge / none for the candidate cells (a subset of the family cells in the corridor).
     // py: engine/worldmap/faceedge.py:classify
-    static func classify(_ cand: [Bool], _ fwd: [Double], _ right: [Double], _ size: Int, _ cfg: JSONValue,
+    static func classify(_ idx: [Int], _ fwd: [Double], _ right: [Double], _ size: Int, _ cfg: JSONValue,
                          _ lines: (left: Line?, right: Line?), _ orient: [Double]) -> Result {
-        let idx = cand.indices.filter { cand[$0] }
         let f = idx.map { fwd[$0] }, r = idx.map { right[$0] }
         let n = idx.count
         var prot = [Double](repeating: .nan, count: n), ldist = prot
@@ -368,6 +463,8 @@ public nonisolated final class StaticMap: @unchecked Sendable {
     public var stationary = false
     var feRes: [Int: FaceEdge.Result] = [:]
     var feCache: [String: ([Bool], (left: FaceEdge.Line?, right: FaceEdge.Line?), [Double])] = [:]
+    /// v26.4.5: the family's solid cells (`solid && lut[class]`), once per family and frame (reset in `indexCells`).
+    var feFull: [String: [Bool]] = [:]
     public var ms = 0.0
     public var classes: [UInt8]?
     public var conf: [UInt8]?
@@ -460,7 +557,7 @@ public nonisolated final class StaticMap: @unchecked Sendable {
         feRes = [:]
         feCache = [:]
         indexCells()
-        let bases = ob.objectBases(grid, frame, dmap)
+        let bases = ob.lastBases   // v26.4.5: observe's own `objectBases` of this frame (same grid / frame / depth map)
         bRr = []; bCc = []; bRow = []; bCol = []
         for q in bases.rr.indices {
             let row = ob.orow - rintInt(bases.dist[q] / ob.cell)
@@ -517,6 +614,7 @@ public nonisolated final class StaticMap: @unchecked Sendable {
         solid = classes.indices.map { isObj[$0] && Int(conf[$0]) >= minConf }
         solidGhost = classes.indices.map { isObj[$0] && Int(conf[$0]) >= ghostConf }
         wallSolid = solidOn ? classes.indices.map { wallLut[Int(classes[$0])] && Int(conf[$0]) >= minConf } : nil
+        feFull = [:]
     }
 
     /// A non-keyframe: the pose is dead-reckoned and the fused map is read at the new pose.
@@ -664,17 +762,21 @@ public nonisolated final class StaticMap: @unchecked Sendable {
         let l = lut(it)
         guard let l, let fpr = footprint(it, l) else { return }
         let size = ob.size
-        let famFull = classes.indices.map { solid[$0] && l[Int(classes[$0])] }
-        var cand = [Bool](repeating: false, count: size * size)
-        var any = false
+        let key = familyKey(it)
+        let famFull: [Bool]
+        if let cachedFull = feFull[key] { famFull = cachedFull } else {
+            famFull = classes.indices.map { solid[$0] && l[Int(classes[$0])] }
+            feFull[key] = famFull
+        }
+        // the candidate cells as an ascending index list (raster order, as the Bool grid's `filter` gave)
+        var cand: [Int] = []
         for i in 0..<fpr.h {
             for j in 0..<fpr.w {
                 let p = (fpr.r0 + i) * size + fpr.c0 + j
-                if fpr.fp[i * fpr.w + j] && famFull[p] && corrFull[p] { cand[p] = true; any = true }
+                if fpr.fp[i * fpr.w + j] && famFull[p] && corrFull[p] { cand.append(p) }
             }
         }
-        guard any else { return }
-        let key = familyKey(it)
+        guard !cand.isEmpty else { return }
         if feCache[key] == nil {
             let maxAhead = cfg["maxAheadM"].double ?? 12
             let famA = famFull.indices.map { famFull[$0] && ob.fwd[$0] <= maxAhead }

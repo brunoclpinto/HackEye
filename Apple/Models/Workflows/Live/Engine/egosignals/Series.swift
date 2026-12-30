@@ -45,6 +45,8 @@ public nonisolated struct SensorSeries: Sendable {
     public var biasSource = ""
     public var gpsUpdates: Int?
     public var deviceHeading: (source: String, usable: Double)?
+    /// `Imu.gravityUnit(s, tauS: 1.0)`, shared by `yawRate` and `verticalSignals` (v26.4.2).
+    var gravity1: NDArray?
 }
 
 /// The GPS state of the ego block (`gps_at`).
@@ -61,20 +63,29 @@ public nonisolated enum Egosignals {
         ("medianSeconds", "0.3"), ("enterPx", "0.5"), ("leavePx", "0.8"), ("enterSeconds", "1.5"), ("leaveSeconds", "1.0"),
     ]
 
+    /// The camera-motion cadence (the dy track's step frequency). Only read when there is no sensor series: with one,
+    /// `Stages.egoSeries` replaces it with the IMU's.
+    public static func motionCadence(_ motion: MotionInput, egoCfg: JSONValue,
+                                     cadenceCache: Cadence.WindowCache? = nil) -> [Double] {
+        let dx = motion.dx.map { $0.isNaN ? 0 : $0 }, dy = motion.dy.map { $0.isNaN ? 0 : $0 }
+        return Cadence.estimateCadence(motion.t, dy, windowS: egoCfg["cadenceWindowSeconds"].double ?? 4,
+                                       bandHz: egoCfg["cadenceBandHz"].doubles ?? [0.8, 3.5],
+                                       minPeakRatio: egoCfg["cadenceMinPeakRatio"].double ?? 3,
+                                       dx: dx, minStepHz: egoCfg["minStepHz"].double ?? 1.4,
+                                       harmonicRatio: egoCfg["harmonicMinRatio"].double ?? 0.25,
+                                       cache: cadenceCache)
+    }
+
     /// (t, cadence, cumulative heading, stationary) of the motion track, or nil. The heading step is the lens
-    /// bearing of the image shift (a calibrated pinhole) or `-dx * hfov`.
+    /// bearing of the image shift (a calibrated pinhole) or `-dx * hfov`. `withCadence: false` leaves `cad` empty
+    /// (the caller computes it with `motionCadence` if it ends up needing it).
     // py: engine/egosignals/series.py:motion_series
     public static func motionSeries(_ motion: MotionInput?, hfovDeg: Double, egoCfg: JSONValue, lens: Lens?,
-                                    cadenceCache: Cadence.WindowCache? = nil) -> MotionSeries? {
+                                    cadenceCache: Cadence.WindowCache? = nil, withCadence: Bool = true) -> MotionSeries? {
         guard let motion, motion.t.count >= 2 else { return nil }
         let mt = motion.t
-        let dx = motion.dx.map { $0.isNaN ? 0 : $0 }, dy = motion.dy.map { $0.isNaN ? 0 : $0 }
-        let cad = Cadence.estimateCadence(mt, dy, windowS: egoCfg["cadenceWindowSeconds"].double ?? 4,
-                                          bandHz: egoCfg["cadenceBandHz"].doubles ?? [0.8, 3.5],
-                                          minPeakRatio: egoCfg["cadenceMinPeakRatio"].double ?? 3,
-                                          dx: dx, minStepHz: egoCfg["minStepHz"].double ?? 1.4,
-                                          harmonicRatio: egoCfg["harmonicMinRatio"].double ?? 0.25,
-                                          cache: cadenceCache)
+        let dx = motion.dx.map { $0.isNaN ? 0 : $0 }
+        let cad = withCadence ? motionCadence(motion, egoCfg: egoCfg, cadenceCache: cadenceCache) : []
         // v26.6.4: no flow stationary estimate (`ego.stationary.*` is gone); the IMU's is the one used
         let stat: [Bool]? = nil
         let steps: [Double]
@@ -95,7 +106,8 @@ public nonisolated enum Egosignals {
     /// Everything the device sensors give the pass on the motion track's time base, or nil without usable sensors.
     // py: engine/egosignals/series.py:sensor_series
     public static func sensorSeries(_ sens: Sensors?, _ mser: MotionSeries?, _ times: [Double], _ egoCfg: JSONValue,
-                                    hfovDeg: Double, cadenceCache: Cadence.WindowCache? = nil) -> SensorSeries? {
+                                    hfovDeg: Double, cadenceCache: Cadence.WindowCache? = nil,
+                                    cadenceDt: Double? = nil) -> SensorSeries? {
         guard let sens, sens.has("gyro"), sens.has("accl") else { return nil }
         let mt = mser?.mt ?? times
         guard mt.count >= 2 else { return nil }
@@ -110,20 +122,22 @@ public nonisolated enum Egosignals {
         let stCfg = JSONValue.object(stDefault).merged(icfg.section("stationary"))
         let st = Cadence.estimateStationary(tu, NP.interp(tu, et, en), cfg: stCfg)
         out.statImu = nearest(tu, mt).map { st[$0] }
-        let (vt, vert, side) = Imu.verticalSignals(s, rateHz: icfg["cadenceRateHz"].double ?? 60.0)
+        let gu1 = Imu.gravityUnit(s, tauS: 1.0)
+        out.gravity1 = gu1
+        let (vt, vert, side) = Imu.verticalSignals(s, rateHz: icfg["cadenceRateHz"].double ?? 60.0, gravity1: gu1)
         let cad = Cadence.estimateCadence(vt, vert, windowS: egoCfg["cadenceWindowSeconds"].double ?? 4,
                                           bandHz: egoCfg["cadenceBandHz"].doubles ?? [0.8, 3.5],
                                           minPeakRatio: egoCfg["cadenceMinPeakRatio"].double ?? 3,
                                           dx: side, minStepHz: egoCfg["minStepHz"].double ?? 1.4,
                                           harmonicRatio: egoCfg["harmonicMinRatio"].double ?? 0.25,
-                                          cache: cadenceCache)
+                                          cache: cadenceCache, dtOverride: cadenceDt)
         out.cad = nearest(vt, mt).map { cad[$0] }
         var gcfg = icfg
         gcfg["gravityTauS"] = egoCfg["gravityTauS"].isNull ? .number("0.5") : egoCfg["gravityTauS"]
-        var (pt, pitch, roll) = Imu.gravityAngles(s, gcfg)
         if isMobile(sens) {
             let dev = (icfg["mobilePitchSource"].string ?? "grav") == "grav" ? Imu.gravityAnglesDevice(s, icfg) : nil
-            if let dev { (pt, pitch, roll) = dev }
+            // v26.4.2: the low-passed accelerometer angles are overwritten by the device gravity's, so only computed without it
+            let (pt, pitch, roll) = dev ?? Imu.gravityAngles(s, gcfg)
             let off = icfg["mobileTimeOffsetS"].double ?? 0.0
             out.pitchSource = dev != nil ? "grav" : "accl"
             if dev == nil && off == 0.0 {
@@ -137,6 +151,7 @@ public nonisolated enum Egosignals {
             out.roll = NP.interp(shifted, pt, roll)
             return out
         }
+        let (pt, pitch, roll) = Imu.gravityAngles(s, gcfg)
         let k = nearest(pt, mt)
         out.pitch = k.map { pitch[$0] }
         out.roll = k.map { roll[$0] }
@@ -168,26 +183,35 @@ public nonisolated enum Egosignals {
         return source == "auto" && (egoCfg["autoHeading"].string ?? "imu") == "device"
     }
 
-    /// Fill `sser` with the gyro heading, its GPS-corrected twin and the device heading.
+    /// Fill `sser` with the gyro heading, its GPS-corrected twin and the device heading. `needGps` / `needDevice` false
+    /// (the live refresh, when nothing reads them) skip the GPS course offset and the device heading series.
     // py: engine/egosignals/series.py:sensor_heading
-    public static func sensorHeading(_ sser: inout SensorSeries, _ stat: [Bool]?, _ egoCfg: JSONValue) {
+    public static func sensorHeading(_ sser: inout SensorSeries, _ stat: [Bool]?, _ egoCfg: JSONValue,
+                                     needGps: Bool = true, needDevice: Bool = true) {
         let icfg = egoCfg.section("imu")
         let mt = sser.mt
-        let (h, bias, src) = Imu.headingSeries(sser.s, mt, statT: stat != nil ? mt : nil, stat: stat, icfg)
+        let (h, bias, src) = Imu.headingSeries(sser.s, mt, statT: stat != nil ? mt : nil, stat: stat, icfg,
+                                               gravity1: sser.gravity1)
         sser.headingImu = h
         sser.biasDegPerS = bias
         sser.biasSource = src
-        let g = egoCfg.section("gps")
         sser.headingGps = h
-        if (g["enabled"].bool ?? true) && sser.s.has("gps") {
-            let (off, updates, _) = Imu.gpsCourseOffset(sser.s, mt, h, g)
-            sser.headingGps = zip(h, off).map { $0 + $1 }
-            sser.gpsUpdates = updates
-        }
-        if let dev = Imu.deviceHeadingSeries(sser.s, mt, icfg) {
+        if needGps { sensorGpsHeading(&sser, egoCfg) }
+        if needDevice, let dev = Imu.deviceHeadingSeries(sser.s, mt, icfg) {
             sser.headingDev = dev.rel
             sser.headingDevAbs = dev.abs
             sser.deviceHeading = (dev.source, dev.usable)
+        }
+    }
+
+    /// The GPS-corrected heading (`headingGps`, `gpsUpdates`) over `headingImu`.
+    public static func sensorGpsHeading(_ sser: inout SensorSeries, _ egoCfg: JSONValue) {
+        let g = egoCfg.section("gps")
+        if (g["enabled"].bool ?? true) && sser.s.has("gps") {
+            let h = sser.headingImu
+            let (off, updates, _) = Imu.gpsCourseOffset(sser.s, sser.mt, h, g)
+            sser.headingGps = zip(h, off).map { $0 + $1 }
+            sser.gpsUpdates = updates
         }
     }
 

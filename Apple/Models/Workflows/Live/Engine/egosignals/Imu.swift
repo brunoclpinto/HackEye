@@ -75,9 +75,11 @@ public nonisolated enum Imu {
 
     /// (gyro times, yaw rate rad/s about gravity; + = turning right).
     // py: engine/egosignals/imu.py:yaw_rate
-    public static func yawRate(_ s: Sensors, _ cfg: JSONValue) -> (t: [Double], rate: [Double]) {
+    /// `gravity1`: the caller's `gravityUnit(s, tauS: 1.0)` of the same sensors, reused when the yaw tau is 1.0 too.
+    public static func yawRate(_ s: Sensors, _ cfg: JSONValue, gravity1: NDArray? = nil) -> (t: [Double], rate: [Double]) {
         let c = config(cfg)
-        let gu = gravityUnit(s, tauS: c["yawGravityTauS"].double ?? 1.0)
+        let tau = c["yawGravityTauS"].double ?? 1.0
+        let gu = tau == 1.0 ? (gravity1 ?? gravityUnit(s, tauS: tau)) : gravityUnit(s, tauS: tau)
         let gt = s.vector("gyro_t"), at = s.vector("accl_t")
         let cols = (0..<3).map { NP.interp(gt, at, gu.column($0)) }
         let gyro = s["gyro"]!
@@ -128,8 +130,8 @@ public nonisolated enum Imu {
     /// Heading (deg) at `times`, 0 at the first time, + = right turn; info {biasDegPerS, biasSource}.
     // py: engine/egosignals/imu.py:heading_series
     public static func headingSeries(_ s: Sensors, _ times: [Double], statT: [Double]?, stat: [Bool]?,
-                                     _ cfg: JSONValue) -> ([Double], biasDegPerS: Double, biasSource: String) {
-        let (gt, rate) = yawRate(s, cfg)
+                                     _ cfg: JSONValue, gravity1: NDArray? = nil) -> ([Double], biasDegPerS: Double, biasSource: String) {
+        let (gt, rate) = yawRate(s, cfg, gravity1: gravity1)
         let bias: [Double], src: String
         if let b = s.values["gyro_bias_corrected"], b.truthy {
             (bias, src) = ([Double](repeating: 0, count: rate.count), "device")
@@ -225,9 +227,10 @@ public nonisolated enum Imu {
 
     /// (uniform times, acceleration along gravity, sideways acceleration) at `rateHz`.
     // py: engine/egosignals/imu.py:vertical_signals
-    public static func verticalSignals(_ s: Sensors, rateHz: Double = 60.0) -> (t: [Double], vert: [Double], side: [Double]) {
+    public static func verticalSignals(_ s: Sensors, rateHz: Double = 60.0, gravity1: NDArray? = nil)
+        -> (t: [Double], vert: [Double], side: [Double]) {
         let t = s.vector("accl_t"), a = s["accl"]!
-        let gu = gravityUnit(s, tauS: 1.0)
+        let gu = gravity1 ?? gravityUnit(s, tauS: 1.0)
         var vert = [Double](repeating: 0, count: a.count), side = vert
         for i in 0..<a.count {
             vert[i] = a[i, 0] * gu[i, 0] + a[i, 1] * gu[i, 1] + a[i, 2] * gu[i, 2]

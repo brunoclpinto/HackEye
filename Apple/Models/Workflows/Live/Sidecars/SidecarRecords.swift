@@ -154,16 +154,29 @@ public nonisolated struct TimingsFrame: Codable, Sendable, Equatable {
   public var cpuMs: [String: Double]?
   /// HKA26.3 A0.7: `phys_footprint` when the frame finished.
   public var memFootprintMB: Double?
+  /// HKA26.4 26.4.8: sub-timings inside a stage, wall and CPU milliseconds (`detection.planeFit`, `detection.lidarFit`,
+  /// `detection.items`, `detection.geometry`, `detection.itemDepth`, `detection.rest`; `preprocess.side` = the side
+  /// queue's work that overlaps the seg prediction). Kept apart from `stages` / `cpuMs`: those are what
+  /// `run_metrics.py` sums, the parts of a stage are already in its entry (no double counting).
+  public var subMs: [String: Double]?
+  public var subCpuMs: [String: Double]?
+  /// HKA26.4 26.4.8: the plane anchor was frozen when the detection stage began (then the plane fit does not run).
+  public var anchorFrozen: Bool?
 
   private enum CodingKeys: String, CodingKey {
     case type, t, frameT, i, src, droppedSince, queueMs, stages, totalMs, thermal, cpuMs, memFootprintMB
+    case subMs, subCpuMs, anchorFrozen
   }
 
   public init(
     t: Double, frameT: Double, i: Int, src: Int, droppedSince: Int, queueMs: Double,
     stages: [String: Double], totalMs: Double, thermal: String, usedARKitPose: Bool = false,
-    cpuMs: [String: Double]? = nil, memFootprintMB: Double? = nil
+    cpuMs: [String: Double]? = nil, memFootprintMB: Double? = nil,
+    subMs: [String: Double]? = nil, subCpuMs: [String: Double]? = nil, anchorFrozen: Bool? = nil
   ) {
+    self.subMs = subMs
+    self.subCpuMs = subCpuMs
+    self.anchorFrozen = anchorFrozen
     self.cpuMs = cpuMs
     self.memFootprintMB = memFootprintMB
     self.usedARKitPose = usedARKitPose

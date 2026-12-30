@@ -103,6 +103,30 @@ public nonisolated final class LiveFrontEnd: @unchecked Sendable {
         vImageBufferFill_ARGB8888(&b, black, vImage_Flags(kvImageNoFlags))
     }
 
+    /// Fills a BGRA buffer with opaque black except the rect (`x`, `y`, `w`, `h`) (clamped to the buffer; an empty or
+    /// outside rect fills everything).
+    static func fillBlackOutside(_ pb: CVPixelBuffer, x: Int, y: Int, w: Int, h: Int) {
+        let bw = CVPixelBufferGetWidth(pb), bh = CVPixelBufferGetHeight(pb)
+        let x0 = max(0, min(x, bw)), y0 = max(0, min(y, bh))
+        let x1 = max(x0, min(x + w, bw)), y1 = max(y0, min(y + h, bh))
+        guard x1 > x0, y1 > y0 else { fillBlack(pb); return }
+        CVPixelBufferLockBaseAddress(pb, [])
+        defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+        guard let base = CVPixelBufferGetBaseAddress(pb) else { return }
+        let row = CVPixelBufferGetBytesPerRow(pb)
+        let black: [UInt8] = [0, 0, 0, 255]
+        func fill(_ c0: Int, _ r0: Int, _ c1: Int, _ r1: Int) {
+            guard c1 > c0, r1 > r0 else { return }
+            var b = vImage_Buffer(data: base.advanced(by: r0 * row + c0 * 4), height: vImagePixelCount(r1 - r0),
+                                  width: vImagePixelCount(c1 - c0), rowBytes: row)
+            vImageBufferFill_ARGB8888(&b, black, vImage_Flags(kvImageNoFlags))
+        }
+        fill(0, 0, bw, y0)      // above
+        fill(0, y1, bw, bh)     // below
+        fill(0, y0, x0, y1)     // left
+        fill(x1, y0, bw, y1)    // right
+    }
+
     /// The upright size of a sensor-orientation buffer.
     static func upright(_ src: CVPixelBuffer, angle: Int) -> (w: Int, h: Int) {
         let w = CVPixelBufferGetWidth(src), h = CVPixelBufferGetHeight(src)
@@ -118,8 +142,12 @@ public nonisolated final class LiveFrontEnd: @unchecked Sendable {
         let quarter = angle % 180 != 0
         guard let small = scaled(src, w: quarter ? rh : rw, h: quarter ? rw : rh),
               let canvas = pooled(w: dstW, h: dstH) else { return nil }
-        Self.fillBlack(canvas)
-        guard Self.rotate(small, angle: angle, into: canvas, x: pyRound(meta.padX), y: pyRound(meta.padY)) else { return nil }
+        // v26.4.2: the rotated image overwrites its whole rect (vImage rotate: every destination pixel), so only the pad
+        // around it is cleared; the pooled canvas may hold the previous frame's image there (orientation / size change)
+        let (sw, sh) = (CVPixelBufferGetWidth(small), CVPixelBufferGetHeight(small))
+        let (ix, iy) = (pyRound(meta.padX), pyRound(meta.padY))
+        Self.fillBlackOutside(canvas, x: ix, y: iy, w: quarter ? sh : sw, h: quarter ? sw : sh)
+        guard Self.rotate(small, angle: angle, into: canvas, x: ix, y: iy) else { return nil }
         return (canvas, meta)
     }
 

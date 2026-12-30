@@ -136,17 +136,49 @@ public nonisolated final class LidarDepth: LidarHeight, @unchecked Sendable {
         return out
     }
 
+    /// The points within `thr` of the plane (n, d): `abs(x*n0 + y*n1 + z*n2 - d) < thr`, the scalar expression in the same
+    /// operation order, two lanes at a time (no fused multiply-add: Swift does not contract).
+    static func inlierCount(_ x: [Double], _ y: [Double], _ z: [Double], _ n: (Double, Double, Double), _ d: Double,
+                            _ thr: Double) -> Int {
+        let count = x.count
+        if count == 0 { return 0 }
+        let n0 = SIMD2<Double>(repeating: n.0), n1 = SIMD2<Double>(repeating: n.1), n2 = SIMD2<Double>(repeating: n.2)
+        let dv = SIMD2<Double>(repeating: d), tv = SIMD2<Double>(repeating: thr), zero = SIMD2<Double>(repeating: 0)
+        var acc = SIMD2<Int64>(repeating: 0), k = 0
+        x.withUnsafeBufferPointer { bx in y.withUnsafeBufferPointer { by in z.withUnsafeBufferPointer { bz in
+            let px = UnsafeRawPointer(bx.baseAddress!), py = UnsafeRawPointer(by.baseAddress!), pz = UnsafeRawPointer(bz.baseAddress!)
+            while k + 2 <= count {
+                let o = k * 8
+                let vx = px.loadUnaligned(fromByteOffset: o, as: SIMD2<Double>.self)
+                let vy = py.loadUnaligned(fromByteOffset: o, as: SIMD2<Double>.self)
+                let vz = pz.loadUnaligned(fromByteOffset: o, as: SIMD2<Double>.self)
+                let r = vx * n0 + vy * n1 + vz * n2 - dv
+                let a = r.replacing(with: -r, where: r .< zero)
+                acc &+= SIMD2<Int64>(repeating: 0).replacing(with: 1, where: a .< tv)
+                k += 2
+            }
+        } } }
+        var cnt = Int(acc[0] &+ acc[1])
+        while k < count {
+            if abs(x[k] * n.0 + y[k] * n.1 + z[k] * n.2 - d) < thr { cnt += 1 }
+            k += 1
+        }
+        return cnt
+    }
+
     /// (camera height m, pitch deg up, inlier fraction) of the ground through the LiDAR points of the walking region.
     // py: engine/depthscale/lidar.py:LidarDepth.fit_plane
     public func fitPlane(_ lid: [Float]?, _ regionMask: [Bool]?) -> (Double, Double, Double)? {
         guard let lid, let regionMask else { return nil }
         var p: [(Double, Double, Double)] = []  // (float32 comparisons: numpy casts the Python floats to the array's type)
+        var sx: [Double] = [], sy: [Double] = [], sz: [Double] = []  // the same points, columnar, for the candidate counts
         for r in 0..<dh {
             for c in 0..<dw {
                 let k = r * dw + c, l = lid[k]
                 guard regionMask[ri[r] * gw + ci[c]], l.isFinite, l >= Float(0.3), l <= Float(hMaxM) else { continue }
                 let z = Double(l)
-                p.append((xn[k] * z, yn[k] * z, z))
+                let q = (xn[k] * z, yn[k] * z, z)
+                p.append(q); sx.append(q.0); sy.append(q.1); sz.append(q.2)
             }
         }
         let nPts = p.count
@@ -167,9 +199,8 @@ public nonisolated final class LidarDepth: LidarHeight, @unchecked Sendable {
         }
         if nrms.isEmpty { return nil }
         var bestJ = 0, bestCnt = -1
-        for j in nrms.indices {
-            let n = nrms[j], d = ds[j]
-            let cnt = p.reduce(0) { $0 + (abs($1.0 * n.0 + $1.1 * n.1 + $1.2 * n.2 - d) < thr ? 1 : 0) }
+        for j in nrms.indices {  // the draws are all made; each count is an integer, the first maximum wins (strict >)
+            let cnt = Self.inlierCount(sx, sy, sz, nrms[j], ds[j], thr)
             if cnt > bestCnt { (bestJ, bestCnt) = (j, cnt) }
         }
         var mask = p.map { abs($0.0 * nrms[bestJ].0 + $0.1 * nrms[bestJ].1 + $0.2 * nrms[bestJ].2 - ds[bestJ]) < thr }

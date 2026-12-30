@@ -8,6 +8,7 @@
 //  Used by the motion track's residual flow and focus of expansion (HKA26.2 S1).
 //
 
+import Accelerate
 import Foundation
 
 public nonisolated struct Farneback: Sendable {
@@ -17,10 +18,15 @@ public nonisolated struct Farneback: Sendable {
     public let iterations: Int
     public let polyN: Int
     public let polySigma: Double
+    /// v26.4.12: the polynomial-expansion kernels, set up once (they depend on `polyN` / `polySigma` only).
+    private let gauss: Gaussian
+
+    typealias Gaussian = (g: [Float], xg: [Float], xxg: [Float], ig11: Double, ig03: Double, ig33: Double, ig55: Double)
 
     public init(pyrScale: Double, levels: Int, winsize: Int, iterations: Int, polyN: Int, polySigma: Double) {
         self.pyrScale = pyrScale; self.levels = levels; self.winsize = winsize
         self.iterations = iterations; self.polyN = polyN; self.polySigma = polySigma
+        gauss = Self.prepareGaussian(polyN: polyN, polySigma: polySigma)
     }
 
     public init(_ c: DeviceConfig.Farneback) {
@@ -33,34 +39,57 @@ public nonisolated struct Farneback: Sendable {
     // py: cv2.calcOpticalFlowFarneback (optflowgf.cpp FarnebackOpticalFlowImpl::calc)
     public func flow(_ prev: ImageU8, _ next: ImageU8) -> ImageF32 {
         precondition(prev.width == next.width && prev.height == next.height && prev.channels == 1)
+        return flow(expand(prev), expand(next), width: prev.width, height: prev.height)
+    }
+
+    /// Number of pyramid levels above the full-size one for a frame of this size.
+    private func levelCount(width: Int, height: Int) -> Int {
         let minSize = 32.0
         var nLevels = 0
         var scale = 1.0
         while nLevels < levels {
             scale *= pyrScale
-            if Double(prev.width) * scale < minSize || Double(prev.height) * scale < minSize { break }
+            if Double(width) * scale < minSize || Double(height) * scale < minSize { break }
             nLevels += 1
         }
-        let fimgs = [ImageF32(prev), ImageF32(next)]
-        var prevFlow: ImageF32?
-        var flow = ImageF32(width: 1, height: 1, channels: 2)
-        for k in stride(from: nLevels, through: 0, by: -1) {
+        return nLevels
+    }
+
+    /// v26.4.12: one frame's part of the flow: its polynomial expansion at every pyramid level, coarsest first (the
+    /// order `flow` consumes them). It depends on the frame alone, so a frame's expansion is computed once and used as
+    /// `next` and again `lag` frames later as `prev`.
+    public func expand(_ img: ImageU8) -> [ImageF32] {
+        let nLevels = levelCount(width: img.width, height: img.height)
+        let f = ImageF32(img)
+        return stride(from: nLevels, through: 0, by: -1).map { k in
             var s = 1.0
             for _ in 0..<k { s *= pyrScale }
             let sigma = (1 / s - 1) * 0.5
             let smooth = max(cvRound(sigma * 5) | 1, 3)
-            let w = cvRound(Double(prev.width) * s), h = cvRound(Double(prev.height) * s)
+            let w = cvRound(Double(img.width) * s), h = cvRound(Double(img.height) * s)
+            let blurred = Filter.gaussianBlur(f, ksize: smooth, sigma: sigma)
+            return polyExp(Resize.linear(blurred, width: w, height: h))
+        }
+    }
+
+    /// The flow from the two frames' expansions (`expand`), as `flow(_:_:)` of the frames they came from.
+    public func flow(_ e0: [ImageF32], _ e1: [ImageF32], width: Int, height: Int) -> ImageF32 {
+        let nLevels = levelCount(width: width, height: height)
+        precondition(e0.count == nLevels + 1 && e1.count == nLevels + 1)
+        var prevFlow: ImageF32?
+        var flow = ImageF32(width: 1, height: 1, channels: 2)
+        for (li, k) in stride(from: nLevels, through: 0, by: -1).enumerated() {
+            var s = 1.0
+            for _ in 0..<k { s *= pyrScale }
+            let w = cvRound(Double(width) * s), h = cvRound(Double(height) * s)
             if let pf = prevFlow {
                 flow = Resize.linear(pf, width: w, height: h)
                 let f = Float(1 / pyrScale)
-                for i in flow.data.indices { flow.data[i] *= f }
+                flow.data = vDSP.multiply(f, flow.data)
             } else {
                 flow = ImageF32(width: w, height: h, channels: 2)
             }
-            let r = fimgs.map { img -> ImageF32 in
-                let blurred = Filter.gaussianBlur(img, ksize: smooth, sigma: sigma)
-                return polyExp(Resize.linear(blurred, width: w, height: h))
-            }
+            let r = [e0[li], e1[li]]
             var m = ImageF32(width: w, height: h, channels: 5)
             updateMatrices(r[0], r[1], flow, &m, 0, h)
             for i in 0..<iterations {
@@ -75,7 +104,9 @@ public nonisolated struct Farneback: Sendable {
 
     /// optflowgf.cpp `FarnebackPrepareGaussian`: the 1-D kernels g, x g, x^2 g and four entries of the inverse
     /// 6x6 moment matrix.
-    func prepareGaussian() -> (g: [Float], xg: [Float], xxg: [Float], ig11: Double, ig03: Double, ig33: Double, ig55: Double) {
+    func prepareGaussian() -> Gaussian { gauss }
+
+    static func prepareGaussian(polyN: Int, polySigma: Double) -> Gaussian {
         let n = polyN
         let sigma = polySigma < Double(Float.ulpOfOne) ? Double(n) * 0.3 : polySigma
         var g = [Float](repeating: 0, count: 2 * n + 1), xg = g, xxg = g
@@ -104,7 +135,7 @@ public nonisolated struct Farneback: Sendable {
         G[2][2] = G[1][1]; G[0][3] = G[1][1]; G[0][4] = G[1][1]; G[3][0] = G[1][1]; G[4][0] = G[1][1]
         G[4][4] = G[3][3]
         G[3][4] = G[5][5]; G[4][3] = G[5][5]
-        let inv = Self.invert(G)
+        let inv = invert(G)
         return (g, xg, xxg, inv[1][1], inv[0][3], inv[3][3], inv[5][5])
     }
 
@@ -132,7 +163,7 @@ public nonisolated struct Farneback: Sendable {
     /// quadratic fit, vertical pass in float, horizontal pass in double, replicated borders.
     func polyExp(_ src: ImageF32) -> ImageF32 {
         let n = polyN
-        let (g, xg, xxg, ig11, ig03, ig33, ig55) = prepareGaussian()
+        let (g, xg, xxg, ig11, ig03, ig33, ig55) = gauss
         let width = src.width, height = src.height
         var dst = [Float](repeating: 0, count: width * height * 5)
         // row has n*3 floats of border on each side; index i maps to storage i + n*3.

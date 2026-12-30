@@ -22,6 +22,12 @@
 //  Fed the whole run's series (`refresh: false` with full inputs), the runner is the batch pipeline frame by frame:
 //  the parity test checks it reproduces `events.json`.
 //
+//  HKA26.4 26.4.4 (`incremental`): the refresh above is replaced by `EgoIncremental`, the run-anchored incremental form of
+//  the Lab's whole-run series: the runner pulls each new motion / IMU / GPS sample once from an `EgoSource`, updates only
+//  the samples whose values can still change, and hands the stages the last `seriesWindowS` of rows in the same shape as
+//  before. Its values equal `Stages.egoSeries` / `walkingFrame` over all the samples since the run's start (the Lab's
+//  batch), not the causal 30 s rebuild. A run it cannot follow exactly (see `EgoIncremental`) keeps the 30 s rebuild.
+//
 
 import Foundation
 
@@ -76,6 +82,10 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
         public var stageMs: [(String, Double)] = []
         /// HKA26.3 A0.7: the CPU ms of the same steps, same names, on the calling thread.
         public var stageCpuMs: [(String, Double)] = []
+        /// v26.4.8: sub-timings inside a stage (name, wall ms, CPU ms), not part of the stage lists (no double counting).
+        public var sub: [(String, Double, Double)] = []
+        /// v26.4.8: the plane anchor was frozen when the detection stage began (the plane fit then does not run); nil without an anchor.
+        public var anchorFrozen: Bool?
     }
 
     public let base: Base
@@ -83,12 +93,20 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
     /// Rebuild the series before every frame (live). Off: the series of the first `step`'s inputs stand (the batch
     /// equivalence check feeds the whole run's).
     public let refresh: Bool
+    /// v26.4.4: follow the ego series incrementally (needs an `EgoSource`); the 30 s rebuild stays the fallback.
+    public let incremental: Bool
+    /// The incremental series of this run (set on the first frame when the run is one they follow).
+    public private(set) var engine: EgoIncremental?
+    /// Whether the incremental series run: the caller then need not build the motion / sensors dicts for `step`.
+    public var egoActive: Bool { engine?.valid ?? false }
     /// The run state once the first frame ran.
     public private(set) var state: RunState?
     public private(set) var frames = 0
     private var spoken = 0
     /// The last tone time reported, per stream (collision, proximity, crosswalk: each stream's tones are in order).
     private var toneMark: [String: Double] = [:]
+    /// v26.4.3: the incremental tone state (`ToneTracker`); the workflow reads the beeps episodes from it.
+    private(set) var toneTracker: ToneTracker?
     /// The LiDAR answer of the frame being run (the provider of `RunState.lidarIn`).
     private let lidarBox = LidarBox()
     /// The batch provider, when given (the equivalence check); else the frame's `lidar`.
@@ -97,6 +115,26 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
     /// The ARKit pose track of the run (frames from an ARKit session), handed to the stages; nil = the gyro heading
     /// and cadence speed, as the Lab.
     public var arPose: ARPoseTrack?
+
+    /// v26.4.10: on a run whose ARKit pose is in effect the walking frame is "arkit" (the config's "auto" stays for runs
+    /// without). Off = the config's walking frame, the old behaviour (tests).
+    public var arkitWalking = true
+    /// The run's walking frame is the ARKit one (the override took effect at setup).
+    public var arkitWalkActive: Bool { state?.egoCfg["walkingFrame"].string == "arkit" }
+
+    /// v26.4.11: on a run whose ARKit pose and ARKit walking frame are in effect the tracking pan comes from the ARKit yaw
+    /// (no phase correlation, so the motion step does no image work). Off = the image pan (tests).
+    public var arkitPanning = true
+    /// The run's tracking pan is the ARKit yaw (decided at setup).
+    public var arkitPanActive: Bool { state?.arkitPan ?? false }
+
+    /// v26.4.14 (user): LiDAR on = plane fit off, LiDAR off = plane fit on. With LiDAR the anchor's value is replaced by
+    /// LiDAR's scale on every frame LiDAR has one; the cost of keeping the fallback warm is not paid. Frames without a
+    /// LiDAR scale (before LiDAR's first scale, LiDAR gaps) then have no metric depth scale, and `depthPitchDeg` is null.
+    /// True = the old behaviour (the fit runs with LiDAR too; tests, the Lab's batch path).
+    public var planeFitWithLidar = false
+    /// The run skips the plane fit (LiDAR in effect, decided at setup).
+    public var planeFitOff: Bool { state?.planeFitOff ?? false }
 
     /// What the run uses ("arkit" | "legacy"), decided at setup from `ego.poseSource` and the poses so far; "legacy"
     /// before the first frame.
@@ -108,12 +146,20 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
     /// The live stage list: `STAGES` without `output_frame`.
     public static let liveStages = Stages.all.filter { $0.name != "output_frame" }
 
-    public init(base: Base, stages: [Stage] = LiveRunner.liveStages, refresh: Bool = true,
+    public init(base: Base, stages: [Stage] = LiveRunner.liveStages, refresh: Bool = true, incremental: Bool = false,
                 lidarProvider: (@Sendable (Double) -> [Float]?)? = nil) {
         self.base = base
         self.stages = stages
         self.refresh = refresh
+        self.incremental = incremental
         self.lidarProvider = lidarProvider
+    }
+
+    /// Pulls the samples that arrived since the last call into the incremental series (no-op before the first frame, or
+    /// when they do not run). The workflow calls it before the depth model, which reads the gravity at the frame time.
+    public func ingest(_ source: EgoSource) {
+        guard let e = engine, e.valid else { return }
+        e.ingest(source)
     }
 
     /// Whether `setup` can build the series from these samples (`sensor_series`: two motion samples, 200 gyro and 100
@@ -122,13 +168,17 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
         guard let m = motion, m.t.count >= 2 else { return false }
         guard let sens = sensors else { return true }
         let lo = m.t[0] - 6.0, hi = m.t[m.t.count - 1] + 6.0
-        func n(_ k: String) -> Int { sens.vector(k).filter { $0 >= lo && $0 <= hi }.count }
-        return n("gyro_t") >= 200 && n("accl_t") >= 100
+        return countWithin(sens.vector("gyro_t"), lo, hi) >= 200 && countWithin(sens.vector("accl_t"), lo, hi) >= 100
+    }
+
+    /// How many of the ascending `t` lie in [`lo`, `hi`]: two binary searches (v26.4.2; was a filter over the whole array).
+    static func countWithin(_ t: [Double], _ lo: Double, _ hi: Double) -> Int {
+        max(0, NP.searchRight(t, hi) - NP.searchLeft(t, lo))
     }
 
     /// Runs one analysed frame with the motion track and the sensors received so far.
     @discardableResult
-    public func step(_ fr: Frame, motion: MotionInput?, sensors: Sensors?,
+    public func step(_ fr: Frame, motion: MotionInput?, sensors: Sensors?, source: EgoSource? = nil,
                      afterStage: ((Stage, RunState, FrameState) -> Void)? = nil) -> Output {
         var out = Output()
         var recordMs = 0.0, recordCpuMs = 0.0
@@ -142,14 +192,31 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
             s.n += 1
             s.grids = [fr.grid]
             if let d = fr.depth { s.depthT = [fr.t]; s.depthMaps = [d] }
-            if refresh {
+            var followed = false
+            if refresh, let e = engine, e.valid, let src = source {
+                // v26.4.4: only the new samples and the provisional tail are computed
+                let t0 = clock.now, c0 = ProcessResources.threadCPUMs()
+                e.ingest(src)
+                if e.valid {
+                    e.update()
+                    if e.valid && e.updated {
+                        e.apply(to: s, frameT: fr.t)
+                        followed = true
+                    }
+                }
+                out.stageMs.append(("preprocess", ms(clock.now - t0)))
+                out.stageCpuMs.append(("preprocess", ProcessResources.threadCPUMs() - c0))
+            }
+            // the 30 s rebuild: the default, and the fallback when the incremental series could not follow a sample
+            if refresh, !followed, motion != nil || sensors != nil {
+                s.incr = nil
                 let t0 = clock.now, c0 = ProcessResources.threadCPUMs()
                 let lo = fr.t - Self.seriesWindowS
                 let tPrev = s.prevT
                 let (oldM, oldFlow) = (s.mser, s.flowHcum)
                 s.motion = motion.map { Self.crop($0, from: lo) }
                 s.sensors = sensors.map { Self.crop($0, from: lo - 6.0) }
-                Stages.egoSeries(s, gpsStep: false)
+                Stages.egoSeries(s, gpsStep: false, lean: true)
                 Stages.walkingFrame(s)
                 // the cumulative headings continue the previous series
                 if let o = oldM, var m = s.mser, !m.mt.isEmpty, !o.mt.isEmpty {
@@ -182,8 +249,34 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
             let c = arPose?.poseCounts ?? (poses: 0, normal: 0)
             s.poseEffective = PoseSourceRule.useARKit(poseSource: s.poseSource, ego: s.egoCfg, poses: c.poses, normal: c.normal)
                 ? "arkit" : "legacy"
-            if refresh { s.cadenceCache = Cadence.WindowCache() }
+            // v26.4.10: ARKit runs use the ARKit walking frame ("arkit": no FOE / GPS series, so no Farneback); AVCapture
+            // runs and runs whose pose source is not in effect keep the config's walking frame
+            if arkitWalking, s.poseEffective == "arkit" {
+                s.egoCfg["walkingFrame"] = .string("arkit")
+                Stages.walkingFrame(s)
+            }
+            // v26.4.11: the pan from the ARKit yaw. Needs the ARKit walking frame (the FOE, the other reader of the image
+            // motion, is off) and a heading source that is not the flow (`ego.headingSource` auto / imu / gyro / device).
+            if arkitPanning, s.poseEffective == "arkit", s.egoCfg["walkingFrame"].string == "arkit",
+               ["auto", "imu", "gyro", "device"].contains(s.egoCfg["headingSource"].string ?? "auto") {
+                s.arkitPan = true
+            }
+            // v26.4.14: LiDAR in effect (`s.lidar`, set by the setup stages) -> no plane fit
+            if !planeFitWithLidar, s.lidar != nil { s.planeFitOff = true }
+            // v26.4.2: no cadence WindowCache in the live runner (it hit ~3 %, its key hashing cost more)
             state = s
+            if incremental, refresh, let src = source, let e = EgoIncremental(s) {
+                // v26.4.4: from here the ego series are the run-anchored incremental ones (the setup's batch series on
+                // the first frame's samples are the same values)
+                e.ingest(src)
+                if e.valid {
+                    e.update()
+                    if e.valid && e.updated {
+                        e.apply(to: s, frameT: fr.t)
+                        engine = e
+                    }
+                }
+            }
             out.stageMs.append(("preprocess", ms(clock.now - t0)))
             out.stageCpuMs.append(("preprocess", ProcessResources.threadCPUMs() - c0))
         }
@@ -201,6 +294,10 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
             st.fn(s, f)
             out.stageMs.append((st.name, ms(clock.now - t0)))
             out.stageCpuMs.append((st.name, ProcessResources.threadCPUMs() - c0))
+            if st.name == "detection" {
+                out.sub += f.sub.map { ($0.name, $0.ms, $0.cpuMs) }
+                out.anchorFrozen = f.anchorFrozen
+            }
             // HKA26.3 A2: the stage record's capture, timed apart so the stage costs stay the stages' own
             if let afterStage {
                 let r0 = clock.now, rc0 = ProcessResources.threadCPUMs()
@@ -219,12 +316,14 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
             out.speech = Array(s.events[spoken...])
             spoken = s.events.count
         }
-        // the tones of the run so far, past the last one reported
-        let tones = s.config["tones"]
-        let (toneEv, _) = Tones.toneEvents(s.frameCollision, s.times, tones, s.frameProximity, s.cwMarks,
-                                          Tones.resolveSounds(tones, s.sounds).kinds)
+        // the tones of the run so far, past the last one reported (v26.4.3: the incremental tracker, one computation
+        // per frame, shared with the beeps episodes the workflow sends)
+        let tn0 = clock.now, tnc0 = ProcessResources.threadCPUMs()
+        let tracker = toneTracker ?? ToneTracker(config: s.config, sounds: s.sounds)
+        toneTracker = tracker
+        tracker.update(s)
         var marks = toneMark
-        for e in toneEv {
+        for e in tracker.tones(after: toneMark) {
             let kind = e["kind"]?.string ?? ""
             let stream = kind.hasPrefix("collision") ? "collision" : kind
             guard let t = e["t"]?.double, t > (toneMark[stream] ?? -.infinity) else { continue }
@@ -233,12 +332,14 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
         }
         toneMark = marks
         out.tones = out.tones.stableSorted(by: { ($0["t"]?.double ?? 0) < ($1["t"]?.double ?? 0) })
+        out.stageMs.append(("tones", ms(clock.now - tn0)))
+        out.stageCpuMs.append(("tones", ProcessResources.threadCPUMs() - tnc0))
         return out
     }
 
     /// The motion track from `t0` on.
     public static func crop(_ m: MotionInput, from t0: Double) -> MotionInput {
-        let k = m.t.firstIndex { $0 >= t0 } ?? m.t.count
+        let k = NP.searchLeft(m.t, t0)  // the first sample at or after t0 (ascending times)
         guard k > 0 else { return m }
         return MotionInput(t: Array(m.t[k...]), dx: Array(m.dx[k...]), dy: Array(m.dy[k...]),
                            resid: Array(m.resid[k...]), foe: Array(m.foe[k...]))
@@ -256,6 +357,8 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
     @discardableResult
     public func finish() -> RunState? {
         guard let s = state else { return nil }
+        // v26.4.4: the FOE run totals once, from the incremental estimates
+        if let e = engine, e.valid, e.foeOn { s.walkInfo = e.walkInfo() }
         Stages.finish(s)
         return s
     }

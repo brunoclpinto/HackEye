@@ -75,6 +75,9 @@ public nonisolated final class Observer: @unchecked Sendable {
     public var rayHidden: [Bool]?
     public var seen: [Bool] = []
     public var lastHorizon: Double?
+    /// v26.4.5: this frame's `objectBases` (observe computed them; `StaticMap.update` reads them instead of repeating the
+    /// call on the same grid / frame / depth map).
+    public var lastBases: (rr: [Int], cc: [Int], dist: [Double], lat: [Double]) = ([], [], [], [])
 
     /// `settings` = the worldmap settings of the run (`hfovDeg`, `cameraHeightM`, `lateralOffsetM`, `projection`,
     /// `distanceSource`, `objectDistance`, `useHorizon`, `groundGeometry`); `kLens` = the run's calibrated lens.
@@ -473,6 +476,7 @@ public nonisolated final class Observer: @unchecked Sendable {
         rayClear = nil
         rayHidden = nil
         let (rr, cc, dist, latB) = objectBases(grid, frame, dmap, kgrid: kgrid)
+        lastBases = (rr, cc, dist, latB)
         if !rr.isEmpty {
             var ry: [Int] = [], cx: [Int] = [], vv: [UInt8] = [], kk: [Double] = []
             let col = latB.map { oc + rintInt($0 / cell) }
@@ -508,19 +512,54 @@ public nonisolated final class Observer: @unchecked Sendable {
     }
 
     /// Surfaces: every map cell looks up the image pixel that sees it through the lens ground geometry.
+    /// v26.4.5: the frame-constant trig (pitch, its cos / sin, the roll's cos / sin) is computed once and the row-only
+    /// parts (`z`, `y`, `y / z`, `y / z * fy`) once per row; every per-cell expression is the one of
+    /// `GroundGeom.groundPixel` / `Lens.project` (same operands, same order).
     // py: engine/worldmap/observer.py:Observer._ground_surfaces
     func groundSurfaces(_ obs: inout [UInt8], _ grid: [UInt8], _ kgrid: [UInt8], _ horizon: Double, _ camHF: Double) {
-        for p in 0..<(size * size) {
-            let f = fwd[p]
-            var ok = f >= minFwd && f <= maxRange
-            let d = ok ? f : 1.0
-            let lat = right[p] - latOff
-            let (rowF, colF) = GroundGeom.groundPixel(geo, d, lat, horizon, camH: camHF)
-            ok = ok && rowF.isFinite && colF.isFinite
-            guard ok else { continue }
-            let ri = Int(rowF.rounded(.down)), ci = Int(colF.rounded(.down))
-            guard ri >= 0, ri < gh, ci >= 0, ci < gw else { continue }
-            if kgrid[ri * gw + ci] == WorldmapKinds.surface { obs[p] = grid[ri * gw + ci] }
+        let lens = geo.lens
+        if lens.model == .equidistant {   // the generic per-cell path (an equidistant lens has per-cell trig)
+            for p in 0..<(size * size) {
+                let f = fwd[p]
+                var ok = f >= minFwd && f <= maxRange
+                let d = ok ? f : 1.0
+                let lat = right[p] - latOff
+                let (rowF, colF) = GroundGeom.groundPixel(geo, d, lat, horizon, camH: camHF)
+                ok = ok && rowF.isFinite && colF.isFinite
+                guard ok else { continue }
+                let ri = Int(rowF.rounded(.down)), ci = Int(colF.rounded(.down))
+                guard ri >= 0, ri < gh, ci >= 0, ci < gw else { continue }
+                if kgrid[ri * gw + ci] == WorldmapKinds.surface { obs[p] = grid[ri * gw + ci] }
+            }
+            return
+        }
+        let phi = GroundGeom.pitch(geo, horizon)
+        let h = camHF
+        let cp = cos(phi), sp = sin(phi)
+        let roll = geo.roll
+        let rolled = roll != 0
+        let cr = cos(roll), sr = sin(roll)
+        let fx = lens.fx, fy = lens.fy, cx = lens.cx, cy = lens.cy
+        var lat = [Double](repeating: 0, count: size)
+        for j in 0..<size { lat[j] = right[j] - latOff }
+        for i in 0..<size {
+            let f = fwd[i * size]
+            guard f >= minFwd && f <= maxRange else { continue }
+            let z = f * cp + h * sp
+            let y = h * cp - f * sp
+            guard z > 1e-6 else { continue }   // NaN row / column: skipped by the finite test
+            let yn = y / z
+            let pyRow = yn * fy
+            for j in 0..<size {
+                let xn = lat[j] / z
+                var px = xn * fx, py = pyRow
+                if rolled { (px, py) = (px * cr + py * sr, -px * sr + py * cr) }
+                let colF = px + cx, rowF = py + cy
+                guard rowF.isFinite && colF.isFinite else { continue }
+                let ri = Int(rowF.rounded(.down)), ci = Int(colF.rounded(.down))
+                guard ri >= 0, ri < gh, ci >= 0, ci < gw else { continue }
+                if kgrid[ri * gw + ci] == WorldmapKinds.surface { obs[i * size + j] = grid[ri * gw + ci] }
+            }
         }
     }
 }

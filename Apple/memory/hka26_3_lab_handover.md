@@ -42,3 +42,22 @@ The Lab's docker and the HackEye-Models mount are not on the Xcode Mac, so phase
   DECISIONS "HKA26.3 run metrics".
 - On the A14 the CPU clock drops ×1.9 ~90 s into a run regardless of `thermalState`; the accelerator ~×1.3. For
   cost decisions, CPU work is the expensive kind.
+
+## HKA26.4 (2026-12-29)
+Phone efficiency takes full priority; the Lab follows later. Value-changing phone steps (26.4.4 run-anchored incremental history = the Lab's "whole" batch, not the causal 30 s runner; 26.4.10 `ARTravelYaw` walking frame; 26.4.11 pan from the ARKit yaw; 26.4.13 live video format) each leave a note here. The Lab's `series.py` already has no motion cadence (the pre-plan's P1 Lab note was wrong). Plan: `Apple/docs/plans/HKA26.4.md`.
+
+### 26.4.4 run-anchored incremental history (value-changing)
+- The phone's ego series now equal the Lab's whole-run batch (`Pipeline.run` / `Stages.setup` / `egoSeries`) over the samples so far, not the causal 30 s runner. Cadence, stationary, heading, walking yaw, pitch/roll and flow pan are anchored at run start; the old 30 s rebuild only remains as the fallback (non-mobile, raw IMU, gps / device heading, bias not corrected, out-of-order sample, lost block, window-length ties).
+- Lab adoption question: the phone fixes the cadence step `dt` (median diff of the 60 Hz vertical grid) at setup, because the batch's median varies in the last bits with the array length. The tests inject the same `dt` into the batch (`cadenceDtOverride`) and are bitwise equal. On a long run the natural batch `dt` differs from the fixed one in the last bits (11 of 18 compares in the tiled 776 s run), so against a Lab run over the whole file the phone's cadence can differ at the 1e-15 level. Decide whether the Lab also fixes `dt` after the first window (phone priority: the phone keeps it).
+
+
+### 26.4.10 ARKit walking frame (value-changing, ARKit runs)
+- The phone forces `ego.walkingFrame` "arkit" (`ARTravelYaw`, ported from `arwalk.py`) on ARKit runs when the ARKit pose is in effect, and skips Farneback / FOE there (no FOE fallback: psi 0, source "none" until the first estimate and after the 10 s hold). The bundled config still ships "auto" with `arkitWalk.auto` false, so AVCapture runs keep the FOE. Lab adoption question: whether the Lab's default should become "arkit" for recordings with `arpose` (the Lab's `auto` + `arkitWalk.auto` true keeps the series fallback). Old-vs-new on a real walk is owed (no ARKit walk with video on the Xcode Mac).
+
+### 26.4.11 pan from the ARKit yaw (value-changing, ARKit runs)
+- On ARKit runs (pose in effect, walking frame "arkit") the phone takes the tracking pan (`flow_heading` -> `pan_shift`) from the ARKit camera yaw instead of image phase correlation, and its motion step does no image work (`flow_heading` is the cumulative ARKit yaw step, held over tracking gaps). The Lab's `flow_pan` stays the image shift.
+
+### 26.4.13 ARKit live-only video format (value-changing, phone)
+- Live-only ARKit runs take the smallest 30 fps wide-camera format of the default's 4:3 aspect that the seg (1280x736) and depth (640x352) inputs still read without upscaling (e.g. 1024x768 instead of 1920x1440); recording keeps 1920x1440. The seg / depth inputs of those runs come from a lower-resolution source (other resampling); Lab replays are unaffected. Device check owed (supported list, chosen format, LiDAR, tracking, A/B walk); plane detection is off unless Capture feed is on.
+- **v26.4.14 (2026-12-30):** the phone no longer runs the plane fit when LiDAR is in effect (live runner `planeFitWithLidar` false): LiDAR's scale replaces the anchor; frames without a LiDAR scale have no plane fallback and `depthPitchDeg` is null. The Lab batch path is unchanged.
+- **v26.4.15 (2026-12-30):** the phone's analysis pace is static: 5 fps while recording, 8 fps live-only (was free-running); `-debug.analysisFps` overrides it. Recordings from now on carry "paced-5fps" in the timings header.

@@ -653,7 +653,9 @@ private extension CameraIphone {
     lastReportedAngle = angle
     orientationBox = DeviceOrientationBox(VideoOrientation(rotationAngle: angle) ?? .portrait)
     
-    let capture = ARKitCapture(orientation: orientationBox, events: events) { [weak self] in
+    // Plane detection and the full-size video format are for the recording only (26.4.13).
+    let recording = CaptureSettings.current().enabled
+    let capture = ARKitCapture(orientation: orientationBox, events: events, recording: recording) { [weak self] in
       Task { await self?.arkitSessionDidFail() }
     }
     self.arkit = capture

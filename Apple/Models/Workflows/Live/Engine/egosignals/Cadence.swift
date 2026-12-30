@@ -16,7 +16,7 @@ public nonisolated enum Cadence {
     public static let corroboratedRatioFrac = 0.7
 
     /// cos / sin tables of an `n`-sample window zero-padded to `nfft`: rows = rfft bins (nfft / 2 + 1), cols = n.
-    private final class DFTTable: @unchecked Sendable {
+    final class DFTTable: @unchecked Sendable {
         let n: Int, bins: Int
         let cosT: [Double], sinT: [Double]
         init(n: Int, nfft: Int) {
@@ -94,9 +94,9 @@ public nonisolated enum Cadence {
         }
     }
 
-    private static let tables = TableCache()
+    static let tables = TableCache()
 
-    private final class TableCache: @unchecked Sendable {
+    final class TableCache: @unchecked Sendable {
         private var map: [Int: DFTTable] = [:]
         private let lock = NSLock()
         func table(n: Int, nfft: Int) -> DFTTable {
@@ -213,10 +213,13 @@ public nonisolated enum Cadence {
     // py: engine/egosignals/cadence.py:estimate_cadence
     public static func estimateCadence(_ t: [Double], _ dy: [Double], windowS: Double, bandHz: [Double],
                                        minPeakRatio: Double, dx: [Double]? = nil, minStepHz: Double = 1.4,
-                                       harmonicRatio: Double = 0.25, cache: WindowCache? = nil) -> [Double] {
+                                       harmonicRatio: Double = 0.25, cache: WindowCache? = nil,
+                                       dtOverride: Double? = nil) -> [Double] {
         var out = [Double](repeating: .nan, count: t.count)
         if t.count < 8 { return out }
-        let dt = NP.median(NP.diff(t))
+        // `dtOverride` (v26.4.4): the incremental series fix the sample step at setup (the median of the grid's diffs
+        // moves in the last bits as a run grows); the test reference passes the same value
+        let dt = dtOverride ?? NP.median(NP.diff(t))
         guard dt > 0 else { return out }
         let tu = NP.arange(t[0], t[t.count - 1] + 1e-9, dt)
         let yu = NP.interp(tu, t, dy)

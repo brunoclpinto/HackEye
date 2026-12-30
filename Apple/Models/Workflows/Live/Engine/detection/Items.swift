@@ -171,7 +171,8 @@ public nonisolated enum Detection {
     /// Components (per class, 4-connected, below the horizon) with contact geometry.
     // py: engine/detection/items.py:detect_items
     public static func detectItems(_ grid: ClassGrid, _ ids: ClassIds, _ geo: FrameGeo, _ config: JSONValue,
-                                   dmap: DepthMap? = nil, ratioDmap: DepthMap? = nil) -> [Item] {
+                                   dmap: DepthMap? = nil, ratioDmap: DepthMap? = nil,
+                                   labels shared: DetectionLabels? = nil) -> [Item] {
         let gh = geo.gh, gw = geo.gw
         let minPixels = (config["minComponentFraction"].double ?? 0) * Double(gw) * Double(gh)
         let maxRange = config["geometry"]["maxRangeM"].double ?? 30
@@ -179,12 +180,12 @@ public nonisolated enum Detection {
         let laneBase = (config["roles"]["staticSource"].string ?? "image") == "map"
             ? [] : (config["roles"]["laneBaseClasses"].strings ?? [])
         precondition(laneBase.isEmpty, "roles.laneBaseClasses without the map source: lane_part_item is not ported")
-        var present = [Int](repeating: 0, count: grid.maxValue + 1)
-        for v in grid.data { present[Int(v)] += 1 }
+        // v26.4.7: one bucketing pass for the grid, one labelling per class inside its own box, shared by both calls of
+        // a frame (the labels depend only on the grid and the rows below the horizon)
+        let lab = shared.flatMap { $0.matches(grid, geo.below) ? $0 : nil } ?? DetectionLabels(grid, geo.below)
         let splitCfg = config.section("personSplit")
         let splitOn = splitCfg["enabled"].bool ?? false
         let splitNames = Set(splitCfg["classes"].strings ?? ["person", "rider"])
-        var fullCache: [Int: (LabelGrid, [(rows: Range<Int>, cols: Range<Int>)])] = [:]
         var treeCfg = config.section("tree")
         let treePole = treeCfg["poleClass"].string ?? "pole"
         let canopy = treeCfg["canopyClass"].string ?? "nature vegetation"
@@ -194,15 +195,8 @@ public nonisolated enum Detection {
         let alongRatio = config["roles"]["alongPathRatio"].double ?? 0.5
         for group in Classes.itemGroups {
             for cid in ids.items[group] ?? [] {
-                if cid >= present.count || present[cid] == 0 { continue }
-                var mask = [Bool](repeating: false, count: gh * gw)
-                var anyPx = false
-                for r in 0..<gh where geo.below[r] {
-                    for c in 0..<gw where Int(grid.data[r * gw + c]) == cid { mask[r * gw + c] = true; anyPx = true }
-                }
-                if !anyPx { continue }
-                let (labels, n) = NDImage.label(mask, width: gw, height: gh)
-                let objs = NDImage.findObjects(labels, width: gw, height: gh, count: n)
+                guard cid < 256, lab.belowCount[cid] > 0 else { continue }
+                let (labels, objs) = lab.below(cid)
                 for (k0, sl) in objs.enumerated() {
                     let k = Int32(k0 + 1)
                     let w = sl.cols.count, h = sl.rows.count
@@ -216,12 +210,7 @@ public nonisolated enum Detection {
                     }
                     if Double(rr.count) < minPixels { continue }
                     var pieces = [Piece(rr: rr, cc: cc, mask: comp, mw: w, mh: h, c0: sl.cols.lowerBound, r0: sl.rows.lowerBound)]
-                    if fullCache[cid] == nil {  // the same class without the horizon cut: heads above it
-                        let (fl, fn) = NDImage.label(grid.data.map { Int($0) == cid }, width: gw, height: gh)
-                        fullCache[cid] = (LabelGrid(width: gw, height: gh, data: fl),
-                                          NDImage.findObjects(fl, width: gw, height: gh, count: fn))
-                    }
-                    let (fl, fobj) = fullCache[cid]!
+                    let (fl, fobj) = lab.full(cid)  // the same class without the horizon cut: heads above it
                     let fid = Int(fl.data[rr[0] * gw + cc[0]])
                     var fullRef: FullRef? = FullRef(labels: fl, rows: fobj[fid - 1].rows, cols: fobj[fid - 1].cols, label: fid)
                     if splitOn && splitNames.contains(ids.names[cid]) {
@@ -315,5 +304,117 @@ public nonisolated enum Detection {
             }
         }
         return items
+    }
+}
+
+/// The class buckets of one frame's grid and the labellings built from them (`detect_items`' `label` of each class below
+/// the horizon, and of the whole class for the person split / tree test). One pass over the grid finds each class's
+/// bounding box (all cells, and the cells below the horizon); a class is labelled only inside its box, in the same raster
+/// order, so the numbers equal `NDImage.label` on the whole grid. Shared by the two `detectItems` calls of a frame.
+public nonisolated final class DetectionLabels: @unchecked Sendable {
+    typealias Objects = [(rows: Range<Int>, cols: Range<Int>)]
+    struct Box { var r0 = Int.max, r1 = -1, c0 = Int.max, c1 = -1 }  // r1 / c1 inclusive while collecting
+    let gh: Int, gw: Int
+    let data: [UInt8]
+    let belowRows: [Bool]
+    /// Cells of each class below the horizon (0 = nothing to label).
+    private(set) var belowCount = [Int](repeating: 0, count: 256)
+    private var allBox = [Box](repeating: Box(), count: 256)
+    private var belowBox = [Box](repeating: Box(), count: 256)
+    private var belowCache: [Int: ([Int32], Objects)] = [:]
+    private var fullCache: [Int: (LabelGrid, Objects)] = [:]
+
+    init(_ grid: ClassGrid, _ below: [Bool]) {
+        gh = grid.height; gw = grid.width; data = grid.data; belowRows = below
+        data.withUnsafeBufferPointer { g in
+            for r in 0..<gh {
+                let isBelow = below[r], row = r * gw
+                var c = 0
+                while c < gw {  // runs of one class
+                    let v = g[row + c]
+                    var e = c + 1
+                    while e < gw && g[row + e] == v { e += 1 }
+                    let k = Int(v)
+                    allBox[k].r0 = min(allBox[k].r0, r); allBox[k].r1 = max(allBox[k].r1, r)
+                    allBox[k].c0 = min(allBox[k].c0, c); allBox[k].c1 = max(allBox[k].c1, e - 1)
+                    if isBelow {
+                        belowCount[k] += e - c
+                        belowBox[k].r0 = min(belowBox[k].r0, r); belowBox[k].r1 = max(belowBox[k].r1, r)
+                        belowBox[k].c0 = min(belowBox[k].c0, c); belowBox[k].c1 = max(belowBox[k].c1, e - 1)
+                    }
+                    c = e
+                }
+            }
+        }
+    }
+
+    /// True when these labels were built from this grid and these below-horizon rows.
+    func matches(_ grid: ClassGrid, _ below: [Bool]) -> Bool {
+        grid.width == gw && grid.height == gh && below == belowRows && grid.data == data
+    }
+
+    /// The components of class `cid` on the rows below the horizon: labels (whole-grid layout) and their boxes.
+    func below(_ cid: Int) -> ([Int32], Objects) {
+        if let c = belowCache[cid] { return c }
+        let r = label(cid, belowBox[cid], belowOnly: true)
+        belowCache[cid] = r
+        return r
+    }
+
+    /// The components of class `cid` over the whole grid.
+    func full(_ cid: Int) -> (LabelGrid, Objects) {
+        if let c = fullCache[cid] { return c }
+        let (l, o) = label(cid, allBox[cid], belowOnly: false)
+        let r = (LabelGrid(width: gw, height: gh, data: l), o)
+        fullCache[cid] = r
+        return r
+    }
+
+    /// `NDImage.label` (4-connected, raster numbering) + `findObjects` of `grid == cid` (rows below the horizon only when
+    /// `belowOnly`) inside `box`; cells outside the box are not in the class, so they stay 0.
+    private func label(_ cid: Int, _ box: Box, belowOnly: Bool) -> ([Int32], Objects) {
+        var labels = [Int32](repeating: 0, count: gw * gh)
+        guard box.r1 >= 0 else { return (labels, []) }
+        let r0 = box.r0, r1 = box.r1, c0 = box.c0, c1 = box.c1, w = gw
+        let cls = UInt8(cid)
+        var next: Int32 = 0
+        var stack: [Int] = []
+        var ro = [Int](), rx = [Int](), co = [Int](), cx = [Int]()
+        data.withUnsafeBufferPointer { g in
+            belowRows.withUnsafeBufferPointer { bl in
+                labels.withUnsafeMutableBufferPointer { L in
+                    for r in r0...r1 {
+                        if belowOnly && !bl[r] { continue }
+                        for c in c0...c1 {
+                            let s = r * w + c
+                            guard g[s] == cls, L[s] == 0 else { continue }
+                            next += 1
+                            L[s] = next
+                            stack.append(s)
+                            while let p = stack.popLast() {
+                                let pr = p / w, pc = p % w
+                                if pc > c0, g[p - 1] == cls, L[p - 1] == 0 { L[p - 1] = next; stack.append(p - 1) }
+                                if pc < c1, g[p + 1] == cls, L[p + 1] == 0 { L[p + 1] = next; stack.append(p + 1) }
+                                if pr > r0, g[p - w] == cls, (!belowOnly || bl[pr - 1]), L[p - w] == 0 { L[p - w] = next; stack.append(p - w) }
+                                if pr < r1, g[p + w] == cls, (!belowOnly || bl[pr + 1]), L[p + w] == 0 { L[p + w] = next; stack.append(p + w) }
+                            }
+                        }
+                    }
+                    let n = Int(next)
+                    ro = [Int](repeating: Int.max, count: n + 1); rx = [Int](repeating: -1, count: n + 1)
+                    co = ro; cx = rx
+                    for r in r0...r1 {
+                        for c in c0...c1 {
+                            let l = Int(L[r * w + c])
+                            if l == 0 { continue }
+                            ro[l] = min(ro[l], r); rx[l] = max(rx[l], r)
+                            co[l] = min(co[l], c); cx[l] = max(cx[l], c)
+                        }
+                    }
+                }
+            }
+        }
+        let n = Int(next)
+        return (labels, (0..<n).map { (ro[$0 + 1]..<(rx[$0 + 1] + 1), co[$0 + 1]..<(cx[$0 + 1] + 1)) })
     }
 }

@@ -217,8 +217,35 @@ public nonisolated enum NP {
 /// Python `round(x, nd)`: the double nearest to the correctly rounded decimal (half to even on the exact binary value).
 public nonisolated func pyRound(_ x: Double, _ nd: Int) -> Double {
     guard x.isFinite else { return x }
+    // v26.4.3 exact fast path. 10^nd is exact for nd <= 22, so y = fl(x * 10^nd) is within |y| * 2^-53 of the true
+    // product R. With |y| <= 2^40 that is under 2^-13; when y is farther than 2^-10 from a .5 tie, R rounds to the same
+    // integer N as y does. The slow path prints "%.ndf" (correctly rounded, N / 10^nd exactly) and parses it, i.e. the
+    // double nearest to N / 10^nd; the IEEE division N / 10^nd of two exact operands is that same double. The sign of
+    // a zero result is kept (rounded() of -0.3 is -0.0, as "%.4f" prints "-0.0000").
+    if nd >= 0 && nd <= 22 {
+        let scale = pyRoundPow10[nd]
+        let y = x * scale
+        let a = abs(y)
+        if a <= 1_099_511_627_776.0 {  // 2^40
+            let frac = a - a.rounded(.down)
+            if abs(frac - 0.5) > 0.0009765625 {  // 2^-10
+                return y.rounded(.toNearestOrEven) / scale
+            }
+        }
+    }
+    return pyRoundSlow(x, nd)
+}
+
+/// The reference `pyRound` (v26.4.3 keeps it as the fallback and the test oracle).
+public nonisolated func pyRoundSlow(_ x: Double, _ nd: Int) -> Double {
+    guard x.isFinite else { return x }
     return Double(String(format: "%.\(nd)f", x)) ?? x
 }
+
+private nonisolated let pyRoundPow10: [Double] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19,
+    1e20, 1e21, 1e22,
+]
 
 /// `round_opt` (`_r` in the stages): `None` stays `None`.
 // py: engine/core/geom.py:round_opt

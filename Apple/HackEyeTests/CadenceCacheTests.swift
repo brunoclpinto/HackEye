@@ -85,7 +85,7 @@ struct CadenceCacheTests {
         let mi = LiveRunnerTests.motion(m, upTo: t)
         let si = inp.sensors.map { LiveRunnerTests.sensors($0, upTo: t) }
         guard r.state != nil || LiveRunner.ready(motion: mi, sensors: si) else { continue }
-        if !cached { r.state?.cadenceCache = nil }
+        if cached, r.state?.cadenceCache == nil { r.state?.cadenceCache = Cadence.WindowCache() }  // the runner has none since 26.4.2
         r.step(LiveRunnerTests.frame(inp, i), motion: mi, sensors: si)
       }
       return (r, r.state?.cadenceCache?.hitRate ?? 0)
@@ -137,6 +137,7 @@ struct CadenceCacheTests {
       let k = i % inp.times.count
       let fr = LiveRunner.Frame(t: t, grid: inp.grids[k], depth: inp.depth.map { $0.maps[k] })
       r.step(fr, motion: LiveRunnerTests.motion(mt, upTo: t), sensors: LiveRunnerTests.sensors(st, upTo: t))
+      if r.state?.cadenceCache == nil { r.state?.cadenceCache = Cadence.WindowCache() }  // the runner has none since 26.4.2
       if t - lo < 30, let c = r.state?.cadenceCache { atEarly = (c.hits, c.misses) }
       t += 1.0; i += 1
     }

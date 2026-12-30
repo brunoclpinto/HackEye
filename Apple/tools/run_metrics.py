@@ -10,6 +10,11 @@ the measures that can't be derived from each other:
 5. loadCores: process CPU; with several runs in time order, the heat model (accumulated load, leak tau 600 s,
    carried across the gaps) at each thermal transition.
 
+v26.4.8 additions: `subMs` / `subCpuMs` (parts inside a stage, e.g. `detection.planeFit`; already inside the stage's own entry, so
+never added to the totals) are reported as median CPU ms per key in `subCpuP50`, and `anchorFrozenPct` is the share of frames
+whose plane anchor was frozen when detection began (the plane fit runs only before that). `preprocess` holds, from 26.4.8, the CPU
+of the side queue that runs the depth input, LiDAR grid and sensors snapshot during the seg prediction (its wall is only the join wait).
+
 Derived, reported only as a check: fps = 1000 / mean(totalMs) while the analysis queue is ~100 % busy; dropped
 source frames = source fps - fps. The first STEADY_S seconds are not steady state (the live series window fills)
 and are left out of the per-frame figures.
@@ -93,6 +98,11 @@ def run(label: str, parts: list[str], cores: int) -> dict:
             thermal[x["thermal"]] = round(x["t"] - t0)
             last = x["thermal"]
     fps = len(frames) / dur
+    sub: dict[str, list[float]] = {}
+    for f in steady:
+        for k, v in (f.get("subCpuMs") or {}).items():
+            sub.setdefault(k, []).append(v)
+    frozen = [f["anchorFrozen"] for f in steady if "anchorFrozen" in f]
     return {
         "label": label,
         "durationS": round(dur),
@@ -107,6 +117,8 @@ def run(label: str, parts: list[str], cores: int) -> dict:
         "backgroundCores": round((proc_core_s - stage_core_s - motion_core_s) / dur, 2),
         "loadCores": round(proc_core_s / dur, 2),
         "thermalFirstS": thermal,
+        "subCpuP50": {k: round(st.median(v), 2) for k, v in sorted(sub.items())},
+        "anchorFrozenPct": round(100 * sum(frozen) / len(frozen)) if frozen else None,
         "check": {
             "fps": round(fps, 2),
             "fpsFromTotalMs": round(1000 / st.mean(f["totalMs"] for f in frames), 2),

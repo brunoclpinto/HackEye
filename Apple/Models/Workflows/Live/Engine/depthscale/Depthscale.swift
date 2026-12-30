@@ -141,6 +141,35 @@ public nonisolated struct PlaneFit: Sendable {
 public nonisolated enum Anchors {
     /// The ground plane through the walking-region cells, from the z-depth map and the pixel rays (nil = invalid
     /// frame): deterministic RANSAC, then least squares on the inliers with 3 rounds of 2.5 x MAD rejection.
+    /// `resid(s)` entries `<= tau`, counted two lanes at a time: `abs(w*s0 + xn*s1 + s2 - yn) <= tau` in the scalar order.
+    static func residCount(_ w: [Double], _ xn: [Double], _ yn: [Double], _ s: [Double], _ tau: Double) -> Int {
+        let n = w.count
+        let s0 = SIMD2<Double>(repeating: s[0]), s1 = SIMD2<Double>(repeating: s[1]), s2 = SIMD2<Double>(repeating: s[2])
+        let tv = SIMD2<Double>(repeating: tau), zero = SIMD2<Double>(repeating: 0)
+        var acc = SIMD2<Int64>(repeating: 0), k = 0
+        if n >= 2 {
+            w.withUnsafeBufferPointer { bw in xn.withUnsafeBufferPointer { bx in yn.withUnsafeBufferPointer { by in
+                let pw = UnsafeRawPointer(bw.baseAddress!), px = UnsafeRawPointer(bx.baseAddress!), py = UnsafeRawPointer(by.baseAddress!)
+                while k + 2 <= n {
+                    let o = k * 8
+                    let vw = pw.loadUnaligned(fromByteOffset: o, as: SIMD2<Double>.self)
+                    let vx = px.loadUnaligned(fromByteOffset: o, as: SIMD2<Double>.self)
+                    let vy = py.loadUnaligned(fromByteOffset: o, as: SIMD2<Double>.self)
+                    let r = vw * s0 + vx * s1 + s2 - vy
+                    let a = r.replacing(with: -r, where: r .< zero)
+                    acc &+= SIMD2<Int64>(repeating: 0).replacing(with: 1, where: a .<= tv)
+                    k += 2
+                }
+            } } }
+        }
+        var cnt = Int(acc[0] &+ acc[1])
+        while k < n {
+            if abs(w[k] * s[0] + xn[k] * s[1] + s[2] - yn[k]) <= tau { cnt += 1 }
+            k += 1
+        }
+        return cnt
+    }
+
     // py: engine/depthscale/anchors.py:plane_fit
     public static func planeFit(_ region: Region?, _ dmap: DepthMap, _ horizon: Double, _ gh: Int, _ gw: Int, _ f: Double,
                                 _ minRows: Double, _ hfovDeg: Double, _ projection: String, _ distCfg: JSONValue,
@@ -150,11 +179,12 @@ public nonisolated enum Anchors {
         let (fx, fy) = lens.map { ($0.fx, $0.fy) } ?? (f, f)
         let dh = dmap.height, dw = dmap.width
         var z: [Double] = [], px: [Double] = [], py: [Double] = []
+        let dcol = (0..<gw).map { min(dw - 1, Int((Double($0) + 0.5) / Double(gw) * Double(dw))) }  // per column, once
         for r in 0..<gh {
             if Double(r) + 0.5 - horizon * Double(gh) < minRows { continue }
             let dr = min(dh - 1, Int((Double(r) + 0.5) / Double(gh) * Double(dh)))
             for c in 0..<gw where region.mask[r * gw + c] {
-                let v = Double(dmap[dr, min(dw - 1, Int((Double(c) + 0.5) / Double(gw) * Double(dw)))])
+                let v = Double(dmap[dr, dcol[c]])
                 if v.isFinite && v > 0 {
                     z.append(v); px.append(Double(c) + 0.5 - cx); py.append(Double(r) + 0.5 - cy)
                 }
@@ -190,7 +220,7 @@ public nonisolated enum Anchors {
         for _ in 0..<(distCfg["planeRansacTrials"].int ?? 60) {
             let idx = rng.choiceNoReplace(n, 3)
             guard let sol = Lin3.solve(idx.map { rows[$0] }, idx.map { yn[$0] }) else { continue }
-            let cnt = resid(sol).filter { $0 <= tau }.count
+            let cnt = residCount(w, xn, yn, sol, tau)
             if cnt > bestCnt { (best, bestCnt) = (sol, cnt) }
         }
         guard var sol = best else { return nil }

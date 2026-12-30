@@ -171,7 +171,17 @@ extension Stages {
         }
         if s.walkOn {
             var wf: [(String, JSONValue)] = [("mode", .string("walking")), ("estimator", .string(s.walkLabel))]
-            if let w = s.walkInfo {
+            // v26.4.10: with the ARKit estimator its totals are the run's (the series' are the fallback's)
+            if let ar = s.arWalk {
+                let w = ar.info()
+                wf += [("observations", jint(w.observations)), ("estimates", jint(w.estimates)),
+                       ("medianDeg", jnum(w.medianDeg)), ("iqrDeg", jnum(w.iqrDeg))]
+                if let base = s.walkBase, let fb = s.walkInfo {
+                    wf += [("fallback", .string(base)),
+                           ("fallbackInfo", jobj([("observations", jint(fb.observations)), ("estimates", jint(fb.estimates)),
+                                                  ("medianDeg", jnum(fb.medianDeg)), ("iqrDeg", jnum(fb.iqrDeg))]))]
+                }
+            } else if let w = s.walkInfo {
                 wf += [("observations", jint(w.observations)), ("estimates", jint(w.estimates)),
                        ("medianDeg", jnum(w.medianDeg)), ("iqrDeg", jnum(w.iqrDeg))]
                 // `walking_yaw_foe` names its source (its harness diagnostics shifts / segments are offline only)

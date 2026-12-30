@@ -74,11 +74,9 @@ public nonisolated final class WorldMap: @unchecked Sendable {
     var posC = [0.0, 0.0]
     var rawPrev: (Double, Double)?
     public let fusion: Fusion
-    public var lastTraffic: (packed: [UInt8], table: [[UInt8]])?
     var lastDs: Double?
     let firstDs: Double?
     public var lastPose: (Double, Double, Double) = (0, 0, 0)
-    public var lastLayers: (surface: [UInt8], object: [UInt8])?
     public var lastFrame: JSONValue = .null
     public var lastDmap: DepthMap?
     public var alignDeg = 0.0, alignM = 0.0
@@ -208,8 +206,6 @@ public nonisolated final class WorldMap: @unchecked Sendable {
         alignDeg = alignTh
         alignM = hypot(posC[0] - raw.0, posC[1] - raw.1)
         let snap = fusion.snapshot(t, pose, observer)
-        lastLayers = (snap.surface, snap.object)
-        lastTraffic = fusion.lastTraffic
         return (snap.classes, snap.conf)
     }
 
@@ -227,8 +223,6 @@ public nonisolated final class WorldMap: @unchecked Sendable {
         agreePrior = prior
         fusion.update(t, pose, obs, w, observer)
         let snap = fusion.snapshot(t, pose, observer)
-        lastLayers = (snap.surface, snap.object)
-        lastTraffic = fusion.lastTraffic
         let seen = observer.seen
         let nSeen = seen.filter { $0 }.count
         if nSeen > 0 {

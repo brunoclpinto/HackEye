@@ -347,6 +347,12 @@ public nonisolated final class Traffic: @unchecked Sendable {
 }
 
 /// World-frame float32 class votes (`windowM` square of `cellM` cells, recentred), plus an observation count.
+///
+/// v26.4.5: the votes are cell-major (`votes[cell * K + layer]`) and toroidal: logical cell (i, j) lives at physical row
+/// `(i + oy) % n`, column `(j + ox) % n`, so a recentre moves the origin and clears the wrapped strips instead of
+/// copying 62 MB. Every access goes through `physCell`; `logicalVotes` / `logicalCount` give the layer-major,
+/// logical-order view (tests, serialisation). The arithmetic and the summation order per cell are those of the
+/// layer-major version.
 // py: engine/worldmap/fusion.py:Fusion
 public nonisolated final class Fusion: @unchecked Sendable {
     let cfg: JSONValue
@@ -360,15 +366,27 @@ public nonisolated final class Fusion: @unchecked Sendable {
     let isSurface: [Bool]
     let lut: [Int]
     let surfLayers: [Int], objLayers: [Int]
-    var votes: [[Float]]               // (K, n * n)
+    /// The class value of each surface / object layer (`classes[surfLayers[l]]`).
+    let surfClass: [UInt8], objClass: [UInt8]
+    /// The layer count K.
+    let K: Int
+    /// (n * n, K) cell-major, toroidal (see the type comment).
+    var votes: [Float]
+    /// (n * n) observation counts, toroidal like the votes.
     var count: [UInt16]
+    /// The physical row / column of logical row / column 0.
+    var oy = 0, ox = 0
     public var x0: Double, y0: Double
     var tBase = 0.0
     public var tr: Traffic?
-    public var lastTraffic: (packed: [UInt8], table: [[UInt8]])?
     var names: [String] = []
     var grp: [Int] = []
     var void: [Bool] = []
+    // `replaceable` constants (the traffic config read once)
+    var rpStrongMax = 0.8, rpMax = 0.6, rpSplit = 0.25
+    var rpInferredConf: Float = 0
+    var rpKeepGid: Int?
+    var rpRoadCls = -1
 
     init(_ cfg: JSONValue, kind: [UInt8], present: [Int], startXY: (Double, Double), names: [String]?, traffic: Bool) {
         self.cfg = cfg
@@ -390,15 +408,22 @@ public nonisolated final class Fusion: @unchecked Sendable {
         var l = [Int](repeating: -1, count: 256)
         for (k, c) in keep.enumerated() { l[c] = k }
         lut = l
-        surfLayers = isS.indices.filter { isS[$0] }
-        objLayers = isS.indices.filter { !isS[$0] }
+        let sl = isS.indices.filter { isS[$0] }
+        let ol = isS.indices.filter { !isS[$0] }
+        surfLayers = sl
+        objLayers = ol
+        let cl = keep.map { UInt8($0) }
+        surfClass = sl.map { cl[$0] }
+        objClass = ol.map { cl[$0] }
         let nn = n
-        votes = [[Float]](repeating: [Float](repeating: 0, count: nn * nn), count: max(1, keep.count))
+        K = max(1, keep.count)
+        votes = [Float](repeating: 0, count: nn * nn * max(1, keep.count))
         count = [UInt16](repeating: 0, count: nn * nn)
         x0 = startXY.0 - Double(nn) * cell / 2.0
         y0 = startXY.1 - Double(nn) * cell / 2.0
         if traffic, let names, cfg["traffic"].truthy {
-            tr = Traffic(cfg["traffic"], n: n, cell: cell, names: names)
+            let trf = Traffic(cfg["traffic"], n: n, cell: cell, names: names)
+            tr = trf
             self.names = names
             var g = [Int](repeating: -1, count: 256)
             for (gi, (_, members)) in (cfg["traffic"].section("groups").items ?? []).enumerated() {
@@ -407,7 +432,42 @@ public nonisolated final class Fusion: @unchecked Sendable {
             grp = g
             let unsure = Set(cfg["traffic"]["unsureClasses"].strings ?? [])
             void = names.map { unsure.contains($0) } + [Bool](repeating: false, count: max(0, 256 - names.count))
+            let c = trf.cfg
+            rpStrongMax = c["strongMaxShare"].double ?? 0.8
+            rpMax = c["maxShare"].double ?? 0.6
+            rpSplit = c["splitShare"].double ?? 0.25
+            rpInferredConf = Float(255.0 * (c["inferredConf"].double ?? 0.6))
+            if let keepName = c["keepGroup"].string,
+               let gid = (c.section("groups").items ?? []).firstIndex(where: { $0.key == keepName }) {
+                rpKeepGid = gid
+                let roadName = c["classes"]["road"].string
+                rpRoadCls = roadName.flatMap { names.firstIndex(of: $0) } ?? -1
+            }
         }
+    }
+
+    /// The physical cell index (row * n + column) of logical cell (iy, ix), both in 0..<n.
+    @inline(__always)
+    func physCell(_ iy: Int, _ ix: Int) -> Int {
+        var r = iy + oy
+        if r >= n { r -= n }
+        var c = ix + ox
+        if c >= n { c -= n }
+        return r * n + c
+    }
+
+    /// Layer `k` of the votes in logical order (`n * n`), as the layer-major version stored it.
+    func logicalVotes(_ k: Int) -> [Float] {
+        var out = [Float](repeating: 0, count: n * n)
+        for i in 0..<n { for j in 0..<n { out[i * n + j] = votes[physCell(i, j) * K + k] } }
+        return out
+    }
+
+    /// The observation counts in logical order.
+    func logicalCount() -> [UInt16] {
+        var out = [UInt16](repeating: 0, count: n * n)
+        for i in 0..<n { for j in 0..<n { out[i * n + j] = count[physCell(i, j)] } }
+        return out
     }
 
     /// `new[i, j] = old[i + sy, j + sx]` (fill outside).
@@ -428,14 +488,46 @@ public nonisolated final class Fusion: @unchecked Sendable {
         tr.infer(t, x0, y0)
     }
 
+    /// The window moved: new logical cell (i, j) holds old logical cell (i + sy, j + sx), zero outside. Toroidal: the
+    /// origin moves by (sy, sx) and the strips that wrapped round (logical rows / columns whose source is outside)
+    /// are cleared.
+    func shiftToroidal(_ sy: Int, _ sx: Int) {
+        let n = n, K = K
+        oy = ((oy + sy) % n + n) % n
+        ox = ((ox + sx) % n + n) % n
+        // logical rows / columns without a source
+        func gap(_ s: Int) -> Range<Int> {
+            if s >= n || s <= -n { return 0..<n }
+            return s > 0 ? (n - s)..<n : s < 0 ? 0..<(-s) : 0..<0
+        }
+        let rowsGap = gap(sy), colsGap = gap(sx)
+        votes.withUnsafeMutableBufferPointer { vb in
+            count.withUnsafeMutableBufferPointer { cb in
+                for i in rowsGap {
+                    var r = i + oy
+                    if r >= n { r -= n }
+                    (vb.baseAddress! + r * n * K).update(repeating: 0, count: n * K)
+                    (cb.baseAddress! + r * n).update(repeating: 0, count: n)
+                }
+                for j in colsGap {
+                    var c = j + ox
+                    if c >= n { c -= n }
+                    for r in 0..<n {
+                        (vb.baseAddress! + (r * n + c) * K).update(repeating: 0, count: K)
+                        cb[r * n + c] = 0
+                    }
+                }
+            }
+        }
+    }
+
     // py: engine/worldmap/fusion.py:Fusion._recentre
     func recentre(_ x: Double, _ y: Double, marginM: Double = 22.0) {
         let half = Double(n) * cell / 2.0
         let cx = x0 + half, cy = y0 + half
         if abs(x - cx) <= half - marginM && abs(y - cy) <= half - marginM { return }
         let sx = pyRoundInt((x - cx) / cell), sy = pyRoundInt((y - cy) / cell)
-        votes = votes.map { Fusion.shift($0, n, sy, sx, Float(0)) }
-        count = Fusion.shift(count, n, sy, sx, UInt16(0))
+        shiftToroidal(sy, sx)
         x0 += Double(sx) * cell
         y0 += Double(sy) * cell
         tr?.recentre(sy, sx)
@@ -466,67 +558,94 @@ public nonisolated final class Fusion: @unchecked Sendable {
         let i0 = max(0, Int((((wys.min() ?? 0) - y0) / cell).rounded(.down)))
         let i1 = min(n, Int((((wys.max() ?? 0) - y0) / cell).rounded(.up)))
         if i1 <= i0 || j1 <= j0 { return }
-        var ii: [Int] = [], jj: [Int] = [], rows: [Int] = [], cols: [Int] = [], inb: [Bool] = []
+        var ii: [Int] = [], jj: [Int] = [], rows: [Int] = [], cols: [Int] = [], inb: [Bool] = [], pcs: [Int] = []
         let cnt = (i1 - i0) * (j1 - j0)
         ii.reserveCapacity(cnt); jj.reserveCapacity(cnt); rows.reserveCapacity(cnt); cols.reserveCapacity(cnt)
+        pcs.reserveCapacity(cnt); inb.reserveCapacity(cnt)
+        // per column: dx = x0 + (j + 0.5) * cell - x, and its two products (the same expressions as per cell)
+        var dxS = [Double](), dxC = [Double]()
+        dxS.reserveCapacity(j1 - j0); dxC.reserveCapacity(j1 - j0)
+        for j in j0..<j1 {
+            let dx = x0 + (Double(j) + 0.5) * cell - x
+            dxS.append(dx * s); dxC.append(dx * c)
+        }
+        let ocD = Double(ob.oc), orD = Double(ob.orow)
         for i in i0..<i1 {
+            let dy = y0 + (Double(i) + 0.5) * cell - y
+            let dyC = dy * c, dyS = dy * s
             for j in j0..<j1 {
-                let dx = x0 + (Double(j) + 0.5) * cell - x
-                let dy = y0 + (Double(i) + 0.5) * cell - y
-                let fwd = dx * s + dy * c
-                let right = dx * c - dy * s
-                let col = Int((Double(ob.oc) + right / cell + 0.5).rounded(.down))
-                let row = Int((Double(ob.orow) - fwd / cell + 0.5).rounded(.down))
+                let fwd = dxS[j - j0] + dyC
+                let right = dxC[j - j0] - dyS
+                let col = Int((ocD + right / cell + 0.5).rounded(.down))
+                let row = Int((orD - fwd / cell + 0.5).rounded(.down))
                 inb.append(col >= 0 && col < size && row >= 0 && row < size)
-                ii.append(i); jj.append(j)
+                ii.append(i); jj.append(j); pcs.append(physCell(i, j))
                 rows.append(min(max(row, 0), size - 1)); cols.append(min(max(col, 0), size - 1))
             }
         }
-        clearStaleObjects(obs, ob, rows, cols, ii, jj, inb, ob.lastHorizon)
-        cutHiddenSurfaces(ob, rows, cols, ii, jj, inb)
-        var ks: [Int] = [], ia: [Int] = [], ja: [Int] = [], amp: [Float] = []
+        clearStaleObjects(obs, ob, rows, cols, pcs, inb, ob.lastHorizon)
+        cutHiddenSurfaces(ob, rows, cols, pcs, inb)
+        var ks: [Int] = [], pa: [Int] = [], amp: [Float] = []
         for q in ii.indices where inb[q] {
             let p = rows[q] * size + cols[q]
             let cls = obs[p]
             guard cls != MapKind.unknown else { continue }
             let k = lut[Int(cls)]
             guard k >= 0 else { continue }
-            ks.append(k); ia.append(ii[q]); ja.append(jj[q]); amp.append(w[p] * Float(1.0))
+            ks.append(k); pa.append(pcs[q]); amp.append(w[p] * Float(1.0))
         }
         if ks.isEmpty { return }
         if confront {
-            addConfronted(ks, ia, ja, amp, 1.0)
+            addConfronted(ks, pa, amp, 1.0)
         } else {
-            for q in ks.indices { votes[ks[q]][ia[q] * n + ja[q]] += amp[q] }
+            let K = K
+            votes.withUnsafeMutableBufferPointer { vb in
+                for q in ks.indices { vb[pa[q] * K + ks[q]] += amp[q] }
+            }
         }
-        for q in ia.indices { count[ia[q] * n + ja[q]] &+= 1 }
+        count.withUnsafeMutableBufferPointer { cb in
+            for q in pa.indices { cb[pa[q]] &+= 1 }
+        }
     }
 
-    /// The new votes at the SEEN world cells: the other classes of the same layer group x `conflictFactor`, then the
-    /// group's total capped at `voteCap` (float32, as numpy).
+    /// The new votes at the SEEN world cells (`pcs` = physical cell indices): the other classes of the same layer group x
+    /// `conflictFactor`, then the group's total capped at `voteCap` (float32, as numpy).
     // py: engine/worldmap/fusion.py:Fusion._add_confronted
-    func addConfronted(_ ks: [Int], _ ia: [Int], _ ja: [Int], _ a: [Float], _ scale: Double) {
+    func addConfronted(_ ks: [Int], _ pcs: [Int], _ a: [Float], _ scale: Double) {
         let conf32 = Float(conflict)
         let cap32 = Float(voteCap * scale)
-        for layers in [surfLayers, objLayers] where !layers.isEmpty {
-            let inGroup = Set(layers)
-            for q in ks.indices where inGroup.contains(ks[q]) {
-                let p = ia[q] * n + ja[q]
-                var v = layers.map { votes[$0][p] }
-                let pos = layers.firstIndex(of: ks[q]) ?? 0
-                if conflict < 1.0 {
-                    let own = v[pos]
-                    for l in v.indices { v[l] *= conf32 }
-                    v[pos] = own
+        let hasConflict = conflict < 1.0, hasCap = voteCap > 0.0
+        let K = K
+        // the two layer groups (surface first, object second): each layer's group and position in it
+        let groups = [surfLayers, objLayers]
+        var groupOf = [Int](repeating: -1, count: K), posOf = [Int](repeating: 0, count: K)
+        for (g, layers) in groups.enumerated() { for (l, layer) in layers.enumerated() { groupOf[layer] = g; posOf[layer] = l } }
+        var scratch = [Float](repeating: 0, count: max(surfLayers.count, objLayers.count, 1))
+        votes.withUnsafeMutableBufferPointer { vb in
+            scratch.withUnsafeMutableBufferPointer { v in
+                for q in ks.indices {
+                    let k = ks[q]
+                    let g = groupOf[k]
+                    guard g >= 0 else { continue }
+                    let layers = groups[g]
+                    let m = layers.count
+                    let base = pcs[q] * K
+                    for l in 0..<m { v[l] = vb[base + layers[l]] }
+                    let pos = posOf[k]
+                    if hasConflict {
+                        let own = v[pos]
+                        for l in 0..<m { v[l] *= conf32 }
+                        v[pos] = own
+                    }
+                    v[pos] += a[q]
+                    if hasCap {
+                        var tot: Float = 0
+                        for l in 0..<m { tot = l == 0 ? v[0] : tot + v[l] }
+                        let f = min(Float(1.0), cap32 / max(tot, Float(1e-12)))
+                        for l in 0..<m { v[l] *= f }
+                    }
+                    for l in 0..<m { vb[base + layers[l]] = v[l] }
                 }
-                v[pos] += a[q]
-                if voteCap > 0.0 {
-                    var tot: Float = 0
-                    for l in v.indices { tot = l == 0 ? v[0] : tot + v[l] }
-                    let f = min(Float(1.0), cap32 / max(tot, Float(1e-12)))
-                    for l in v.indices { v[l] *= f }
-                }
-                for (l, layer) in layers.enumerated() { votes[layer][p] = v[l] }
             }
         }
     }
@@ -539,24 +658,28 @@ public nonisolated final class Fusion: @unchecked Sendable {
         let th = radians(pose.2)
         let s = sin(th), c = cos(th)
         let mv = Float(minVotes)
-        return fwd.indices.map { q in
-            let (iy, ix) = egoToWorldIdx(fwd[q], right[q], s, c, pose)
-            let inside = iy >= 0 && iy < n && ix >= 0 && ix < n
-            let p = min(max(iy, 0), n - 1) * n + min(max(ix, 0), n - 1)
-            var tot: Float = 0, best = 0, bestV = -Float.infinity
-            for (l, layer) in surfLayers.enumerated() {
-                let v = votes[layer][p]
-                tot = l == 0 ? v : tot + v
-                if v > bestV { bestV = v; best = l }
+        let sl = surfLayers, sc = surfClass
+        let n = n, K = K
+        return votes.withUnsafeBufferPointer { vb in
+            fwd.indices.map { q in
+                let (iy, ix) = egoToWorldIdx(fwd[q], right[q], s, c, pose)
+                let inside = iy >= 0 && iy < n && ix >= 0 && ix < n
+                let p = physCell(min(max(iy, 0), n - 1), min(max(ix, 0), n - 1)) * K
+                var tot: Float = 0, best = 0, bestV = -Float.infinity
+                for l in 0..<sl.count {
+                    let v = vb[p + sl[l]]
+                    tot = l == 0 ? v : tot + v
+                    if v > bestV { bestV = v; best = l }
+                }
+                return inside && tot * Float(1.0) > mv ? sc[best] : MapKind.unknown
             }
-            return inside && tot * Float(1.0) > mv ? classes[surfLayers[best]] : MapKind.unknown
         }
     }
 
     /// A world cell the frame sees as a surface loses `1 - objectClearFactor` of its object votes, except near a cell
     /// the frame writes as an object, and except a band at the bottom edge of the image.
     // py: engine/worldmap/fusion.py:Fusion._clear_stale_objects
-    func clearStaleObjects(_ obs: [UInt8], _ ob: Observer, _ row: [Int], _ col: [Int], _ ii: [Int], _ jj: [Int],
+    func clearStaleObjects(_ obs: [UInt8], _ ob: Observer, _ row: [Int], _ col: [Int], _ pcs: [Int],
                            _ ok: [Bool], _ frameHorizon: Double?) {
         let f = cfg["objectClearFactor"].double ?? 1.0
         if f >= 1.0 || objLayers.isEmpty { return }
@@ -575,69 +698,96 @@ public nonisolated final class Fusion: @unchecked Sendable {
         let lim = dBottom + (cfg["objectClearBottomM"].double ?? 0.5)
         for p in clear.indices { clear[p] = clear[p] && !near[p] && ob.fwd[p] >= lim }
         let f32 = Float(f)
-        for q in ii.indices where ok[q] && clear[row[q] * size + col[q]] {
-            let p = ii[q] * n + jj[q]
-            for k in objLayers { votes[k][p] *= f32 }
+        let K = K, ol = objLayers
+        votes.withUnsafeMutableBufferPointer { vb in
+            for q in pcs.indices where ok[q] && clear[row[q] * size + col[q]] {
+                let base = pcs[q] * K
+                for k in ol { vb[base + k] *= f32 }
+            }
         }
     }
 
     /// A world cell that maps to an ego cell hidden behind a building loses `1 - surfaceHiddenFactor` of its surface
     /// votes.
     // py: engine/worldmap/fusion.py:Fusion._cut_hidden_surfaces
-    func cutHiddenSurfaces(_ ob: Observer, _ row: [Int], _ col: [Int], _ ii: [Int], _ jj: [Int], _ ok: [Bool]) {
+    func cutHiddenSurfaces(_ ob: Observer, _ row: [Int], _ col: [Int], _ pcs: [Int], _ ok: [Bool]) {
         let f = cfg["surfaceHiddenFactor"].double ?? 1.0
         guard let hid = ob.rayHidden, f < 1.0 else { return }
         let f32 = Float(f)
-        for q in ii.indices where ok[q] && hid[row[q] * ob.size + col[q]] {
-            let p = ii[q] * n + jj[q]
-            for k in surfLayers { votes[k][p] *= f32 }
+        let K = K, sl = surfLayers, size = ob.size
+        votes.withUnsafeMutableBufferPointer { vb in
+            for q in pcs.indices where ok[q] && hid[row[q] * size + col[q]] {
+                let base = pcs[q] * K
+                for k in sl { vb[base + k] *= f32 }
+            }
         }
     }
 
-    /// The traffic layer may replace the map's surface here (unsure segmentation), never on an object.
+    /// The traffic layer may replace the map's surface here (unsure segmentation), never on an object. The caller has
+    /// checked `tr.inferred[p] != unknown` and `inside`; `vp` is the cell's K votes, `strong` the strip's `strong[p]`,
+    /// `inferred` its `inferred[p]`. The config values are read once (`rp*`), the layer indices are precomputed, and
+    /// the sort of the surface votes is replaced by a second-largest pass (the sort path stays for NaN votes).
     // py: engine/worldmap/fusion.py:Fusion._replaceable
-    func replaceable(_ v: [Float], _ p: Int, _ inside: Bool) -> Bool {
-        guard let tr else { return false }
-        let c = tr.cfg
-        guard tr.inferred[p] != MapKind.unknown, inside else { return false }
-        if surfLayers.isEmpty { return true }
-        let sub = surfLayers.map { v[$0] }
-        var raw: Float = 0, top = 0
-        for (l, x) in sub.enumerated() {
-            raw = l == 0 ? x : raw + x
-            if x > sub[top] { top = l }
+    @inline(__always)
+    func replaceable(_ vp: UnsafePointer<Float>, _ strong: Bool, _ inferred: UInt8) -> Bool {
+        let sl = surfLayers
+        let cnt = sl.count
+        if cnt == 0 { return true }
+        var raw: Float = 0, top = 0, topV: Float = 0
+        for l in 0..<cnt {
+            let x = vp[sl[l]]
+            if l == 0 { raw = x; topV = x } else {
+                raw = raw + x
+                if x > topV { topV = x; top = l }
+            }
         }
-        let topV = sub[top]
         let share = topV / max(raw, Float(1e-12))
         let known = raw * Float(1.0) > Float(floor)
-        let cid = Int(classes[surfLayers[top]])
-        let limit = tr.strong[p] ? (c["strongMaxShare"].double ?? 0.8) : (c["maxShare"].double ?? 0.6)
+        let cid = Int(surfClass[top])
+        let limit = strong ? rpStrongMax : rpMax
         var unsure = !known || Double(share) < limit || void[cid]
-        if sub.count > 1 {
-            let second = sub.sorted()[sub.count - 2]
+        // the split test only matters while the cell is still "sure"; it needs a known top in a group
+        if cnt > 1 && !unsure && known && grp[cid] >= 0 {
             var sec = 0, secV = -Float.infinity
-            for (l, x) in sub.enumerated() {
+            for l in 0..<cnt {
+                let x = vp[sl[l]]
                 let y = x == topV ? Float(-1.0) : x
                 if y > secV { secV = y; sec = l }
             }
-            let secCls = Int(classes[surfLayers[sec]])
-            let g1 = grp[cid], g2 = grp[secCls]
-            let split = known && g1 >= 0 && g2 >= 0 && g1 != g2
-                && Double(second) >= (c["splitShare"].double ?? 0.25) * Double(raw)
-            unsure = unsure || split
+            let g2 = grp[Int(surfClass[sec])]
+            if g2 >= 0 && grp[cid] != g2 {
+                let second = secondLargest(vp, sl, topV)
+                if Double(second) >= rpSplit * Double(raw) { unsure = true }
+            }
         }
-        if let keep = c["keepGroup"].string, let gid = (c.section("groups").items ?? []).firstIndex(where: { $0.key == keep }) {
-            let roadName = c["classes"]["road"].string
-            let roadCls = roadName.flatMap { names.firstIndex(of: $0) } ?? -1
-            if known && grp[cid] == gid && Int(tr.inferred[p]) != roadCls { unsure = false }
+        if let gid = rpKeepGid {
+            if known && grp[cid] == gid && Int(inferred) != rpRoadCls { unsure = false }
         }
         return unsure
     }
 
-    /// The fused map in the ego frame: (classes, conf, surface layer, object layer).
+    /// `sub.sorted()[count - 2]` of the surface votes: the second largest value (ties count twice). NaN votes take the
+    /// sorting path of the reference.
+    func secondLargest(_ vp: UnsafePointer<Float>, _ sl: [Int], _ topV: Float) -> Float {
+        var m1 = -Float.infinity, m2 = -Float.infinity
+        for l in sl.indices {
+            let x = vp[sl[l]]
+            if x.isNaN { return sl.map { vp[$0] }.sorted()[sl.count - 2] }
+            if x > m1 { m2 = m1; m1 = x } else if x > m2 { m2 = x }
+        }
+        return m2
+    }
+
+    /// The fused map in the ego frame: (classes, conf).
+    /// v26.4.2: the Python snapshot's other outputs (the surface / object layers, the dominant traffic family per cell and
+    /// the packed traffic table with the strip table) had no reader on the phone (`trafficRegion` is the X6 stub, the
+    /// stage record does not write them; the Lab reads only the `rep` bit of the packed table). They are not computed;
+    /// when X6 brings traffic back, restore `Traffic.dominant()` and the packed table from git history (v26.4.1).
+    /// v26.4.5: the ego-to-world products are hoisted per row / column (same expressions), the votes are read through
+    /// one pointer, no per-cell allocation.
     // py: engine/worldmap/fusion.py:Fusion.snapshot
     public func snapshot(_ t: Double, _ pose: (Double, Double, Double), _ ob: Observer)
-        -> (classes: [UInt8], conf: [UInt8], surface: [UInt8], object: [UInt8]) {
+        -> (classes: [UInt8], conf: [UInt8]) {
         let size = ob.size
         let th = radians(pose.2)
         let s = sin(th), c = cos(th)
@@ -645,81 +795,75 @@ public nonisolated final class Fusion: @unchecked Sendable {
         let win = cfg["objectWinShare"].double ?? 0.0
         let win32 = Float(win)
         let useWin = win > 0.0 && !objLayers.isEmpty && !surfLayers.isEmpty
-        let K = votes.count
+        let K = K, n = n
+        let obFwd = ob.fwd, obRight = ob.right, obKind = ob.kind
+        let ol = objLayers, objClassV = objClass
+        let isSurf = isSurface
+        let cls0 = classes
+        let trf = tr
+        let inferred = trf?.inferred ?? [], strongA = trf?.strong ?? []
+        let infConf = rpInferredConf
         var classesOut = [UInt8](repeating: MapKind.unknown, count: size * size)
         var conf = [UInt8](repeating: 0, count: size * size)
-        var surf = classesOut, objs = classesOut
-        var iyA = [Int](repeating: 0, count: size * size), ixA = iyA, inA = [Bool](repeating: false, count: size * size)
-        var rep = [Bool](repeating: false, count: size * size)
-        var v = [Float](repeating: 0, count: K)
-        let domAll = tr?.dominant()
-        for p in 0..<(size * size) {
-            let (iy0, ix0) = egoToWorldIdx(ob.fwd[p], ob.right[p], s, c, pose)
-            let inside = iy0 >= 0 && iy0 < n && ix0 >= 0 && ix0 < n
-            let iy = min(max(iy0, 0), n - 1), ix = min(max(ix0, 0), n - 1)
-            iyA[p] = iy; ixA[p] = ix; inA[p] = inside
-            let q = iy * n + ix
-            var vsum: Float = 0, top = 0
-            for k in 0..<K {
-                v[k] = votes[k][q]
-                vsum = k == 0 ? v[k] : vsum + v[k]
-                if v[k] > v[top] { top = k }
-            }
-            let total = vsum * Float(1.0)
-            let share = v[top] / max(vsum, Float(1e-12))
-            let known = inside && total > floor32
-            var cls = known ? classes[top] : MapKind.unknown
-            var cf: Float = known ? Float(255.0) * min(Float(1.0), total / full32) * share : 0
-            if useWin {
-                var oRaw: Float = 0, oTop = 0
-                for (l, k) in objLayers.enumerated() {
-                    oRaw = l == 0 ? v[k] : oRaw + v[k]
-                    if v[k] > v[objLayers[oTop]] { oTop = l }
+        // `pose.0 + s * fwd + c * right` = (pose.0 + s * fwd) + c * right, `pose.1 + c * fwd - s * right` likewise:
+        // the row part and the column part are computed once.
+        var cR = [Double](repeating: 0, count: size), sR = cR
+        for j in 0..<size { cR[j] = c * obRight[j]; sR[j] = s * obRight[j] }
+        let x0 = x0, y0 = y0, cell = cell
+        votes.withUnsafeBufferPointer { vb in
+            let vbase = vb.baseAddress!
+            for i in 0..<size {
+                let fwdI = obFwd[i * size]
+                let wxRow = pose.0 + s * fwdI
+                let wyRow = pose.1 + c * fwdI
+                for j in 0..<size {
+                    let p = i * size + j
+                    let wx = wxRow + cR[j]
+                    let wy = wyRow - sR[j]
+                    let iy0 = Int(((wy - y0) / cell).rounded(.down)), ix0 = Int(((wx - x0) / cell).rounded(.down))
+                    let inside = iy0 >= 0 && iy0 < n && ix0 >= 0 && ix0 < n
+                    let iy = min(max(iy0, 0), n - 1), ix = min(max(ix0, 0), n - 1)
+                    let q = iy * n + ix
+                    let vp = vbase + physCell(iy, ix) * K
+                    var vsum = vp[0], top = 0, vtop = vp[0]
+                    var k = 1
+                    while k < K {
+                        let x = vp[k]
+                        vsum = vsum + x
+                        if x > vtop { vtop = x; top = k }
+                        k += 1
+                    }
+                    let total = vsum * Float(1.0)
+                    let share = vtop / max(vsum, Float(1e-12))
+                    let known = inside && total > floor32
+                    var cls = known ? cls0[top] : MapKind.unknown
+                    var cf: Float = known ? Float(255.0) * min(Float(1.0), total / full32) * share : 0
+                    if useWin {
+                        var oRaw: Float = 0, oTop = 0, oTopV: Float = 0
+                        for (l, k) in ol.enumerated() {
+                            let x = vp[k]
+                            if l == 0 { oRaw = x; oTopV = x } else {
+                                oRaw = oRaw + x
+                                if x > oTopV { oTopV = x; oTop = l }
+                            }
+                        }
+                        let oDec = oRaw * Float(1.0)
+                        if inside && oDec > floor32 && oRaw >= win32 * max(vsum, Float(1e-12)) && isSurf[top] {
+                            let oShare = oTopV / max(oRaw, Float(1e-12))
+                            cls = objClassV[oTop]
+                            cf = Float(255.0) * min(Float(1.0), oDec / full32) * oShare
+                        }
+                    }
+                    if trf != nil, inside, inferred[q] != MapKind.unknown,
+                       replaceable(vp, strongA[q], inferred[q]), obKind[Int(cls)] != WorldmapKinds.object {
+                        cls = inferred[q]
+                        cf = max(cf, infConf)
+                    }
+                    classesOut[p] = cls
+                    conf[p] = UInt8(cf)
                 }
-                let oDec = oRaw * Float(1.0)
-                if inside && oDec > floor32 && oRaw >= win32 * max(vsum, Float(1e-12)) && isSurface[top] {
-                    let oShare = v[objLayers[oTop]] / max(oRaw, Float(1e-12))
-                    cls = classes[objLayers[oTop]]
-                    cf = Float(255.0) * min(Float(1.0), oDec / full32) * oShare
-                }
             }
-            // the separate layers
-            for (sel, isS) in [(surfLayers, true), (objLayers, false)] where !sel.isEmpty {
-                var ssum: Float = 0, st = 0
-                for (l, k) in sel.enumerated() {
-                    ssum = l == 0 ? v[k] : ssum + v[k]
-                    if v[k] > v[sel[st]] { st = l }
-                }
-                if inside && ssum * Float(1.0) > floor32 {
-                    if isS { surf[p] = classes[sel[st]] } else { objs[p] = classes[sel[st]] }
-                }
-            }
-            if let tr, replaceable(v, q, inside), ob.kind[Int(cls)] != WorldmapKinds.object {
-                rep[p] = true
-                let inf = tr.inferred[q]
-                cls = inf
-                cf = max(cf, Float(255.0 * (tr.cfg["inferredConf"].double ?? 0.6)))
-                surf[p] = inf
-            }
-            classesOut[p] = cls
-            conf[p] = UInt8(cf)
         }
-        if let tr, let dom = domAll {
-            var packed = [UInt8](repeating: 0, count: size * size)
-            for p in 0..<(size * size) {
-                let q = iyA[p] * n + ixA[p]
-                let d: UInt8 = inA[p] ? dom[q] : 0
-                let st = Int(tr.strip[q])
-                let stv = inA[p] && st >= 0 ? st : 15
-                packed[p] = UInt8(truncatingIfNeeded: Int(d) | (stv << 2) | ((rep[p] ? 1 : 0) << 6))
-            }
-            var table = [[UInt8]](repeating: [UInt8](repeating: 0, count: 5), count: 15)
-            for (k, info) in tr.strips.prefix(15).enumerated() {
-                table[k] = [UInt8(min(info.counts[0], 255)), UInt8(min(info.counts[1], 255)), UInt8(min(info.counts[2], 255)),
-                            UInt8(tr.clsOf[info.surface] ?? 255), UInt8(min(Int(info.seconds), 255))]
-            }
-            lastTraffic = (packed, table)
-        }
-        return (classesOut, conf, surf, objs)
+        return (classesOut, conf)
     }
 }

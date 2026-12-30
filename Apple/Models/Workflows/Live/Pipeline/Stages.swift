@@ -498,16 +498,25 @@ public nonisolated enum Stages {
     /// series of the data seen so far.
     // py: engine/pipeline/stages.py:setup (the motion / sensor series)
     /// `gpsStep`: false skips the GPS step length (a whole-run median, live leaves the step to the GPS speed scale).
-    static func egoSeries(_ s: RunState, gpsStep: Bool = true) {
+    /// `lean`: the live refresh (state from `setup` already persists `mobile`): skips the series nothing reads, the GPS
+    /// course offset unless the GPS heading is used and the device heading unless the heading source or the GPS walking
+    /// frame reads it. `setup` keeps everything (the golden parity tests read all of them).
+    static func egoSeries(_ s: RunState, gpsStep: Bool = true, lean: Bool = false) {
         let egoM = s.egoCfg
         s.mser = Egosignals.motionSeries(s.motion, hfovDeg: s.settings.hfovDeg, egoCfg: egoM, lens: s.flowLens,
-                                       cadenceCache: s.cadenceCache)
+                                       cadenceCache: s.cadenceCache, withCadence: false)
         // degrees of flow heading per image width of shift
         s.panDegPerFrac = s.flowLens.map { degrees($0.w / $0.fx) } ?? s.settings.hfovDeg
         s.flowHcum = s.mser?.hcum
         s.sser = s.sensors != nil
             ? Egosignals.sensorSeries(s.sensors, s.mser, s.times, s.egoCfg, hfovDeg: s.settings.hfovDeg,
-                                       cadenceCache: s.cadenceCache) : nil
+                                       cadenceCache: s.cadenceCache, cadenceDt: s.cadenceDtOverride) : nil
+        // v26.4.2: the camera-motion cadence is discarded when the sensor series exists (`s.mser` is rebuilt below with
+        // the IMU's); computed only when there is none
+        if s.sser == nil, var m = s.mser, let mo = s.motion {
+            m.cad = Egosignals.motionCadence(mo, egoCfg: egoM, cadenceCache: s.cadenceCache)
+            s.mser = m
+        }
         s.headingSource = "flow"
         s.cadenceSource = "image"
         s.stationarySource = "image"
@@ -519,8 +528,9 @@ public nonisolated enum Stages {
             s.cadS = ss.cad
             s.cadenceSource = "imu"
             (s.statS, s.stationarySource) = (ss.statImu, "imu")
-            Egosignals.sensorHeading(&ss, s.statS, s.egoCfg)
             let hAuto = ["auto", "imu", "gyro", "device"].contains(s.hSrc)
+            let needDevice = !lean || (hAuto && Egosignals.headingDevice(s.hSrc, s.egoCfg)) || walkingFrameKind(s) == "gps"
+            Egosignals.sensorHeading(&ss, s.statS, s.egoCfg, needGps: !lean, needDevice: needDevice)
             if hAuto, ss.headingDev != nil, Egosignals.headingDevice(s.hSrc, s.egoCfg) {
                 s.useGps = false
                 (s.hcumS, s.headingSource) = (ss.headingDev, "device")
@@ -528,6 +538,7 @@ public nonisolated enum Stages {
                 let g = s.egoCfg.section("gps")
                 s.useGps = s.hSrc != "gyro" && (g["course"].bool ?? true) && (g["enabled"].bool ?? true)
                     && (!Egosignals.isMobile(s.sensors) || (g["mobileCourse"].bool ?? false))
+                if lean && s.useGps { Egosignals.sensorGpsHeading(&ss, s.egoCfg) }
                 s.hcumS = s.useGps ? ss.headingGps : ss.headingImu
                 s.headingSource = s.useGps && (ss.gpsUpdates ?? 0) > 0 ? "imu+gps" : "imu"
             } else {
@@ -550,6 +561,14 @@ public nonisolated enum Stages {
         }
     }
 
+    /// "camera", "foe", "gps" or "arkit": the walking frame the config and the run resolve to.
+    static func walkingFrameKind(_ s: RunState) -> String {
+        let wf = s.egoCfg["walkingFrame"].string ?? "camera"
+        return s.mobile && s.sser != nil
+            ? (wf == "auto" ? ((s.egoCfg.section("foe")["auto"].bool ?? false) ? "foe" : "gps") : wf)
+            : "camera"
+    }
+
     /// The walking frame (FOE or GPS yaw) over the series. Part of `setup`; called again by the live runner.
     // py: engine/pipeline/stages.py:setup (the walking frame)
     static func walkingFrame(_ s: RunState) {
@@ -557,11 +576,17 @@ public nonisolated enum Stages {
         s.walkPsi = nil
         s.walkValid = nil
         let wf = s.egoCfg["walkingFrame"].string ?? "camera"
-        precondition(["auto", "camera", "foe", "gps"].contains(wf), "ego.walkingFrame must be auto, camera, foe or gps")
-        let wfKind = s.mobile && s.sser != nil
-            ? (wf == "auto" ? ((s.egoCfg.section("foe")["auto"].bool ?? false) ? "foe" : "gps") : wf)
-            : "camera"
+        precondition(["auto", "camera", "foe", "gps", "arkit"].contains(wf), "ego.walkingFrame must be auto, camera, foe, gps or arkit")
+        let wfKind = walkingFrameKind(s)
         s.walkLabel = "gps"
+        // v26.4.10: "arkit" = the ARKit travel bearing minus the camera yaw (`ARTravelYaw`, per frame); "auto" = the ARKit one
+        // only with `ego.arkitWalk.auto` (shipped false). The estimator persists across the live refreshes.
+        let arCfg = s.egoCfg.section("arkitWalk")
+        if s.sser != nil, s.arWalk == nil, wf == "arkit" || (wf == "auto" && (arCfg["auto"].bool ?? false)) {
+            let ar = ARTravelYaw(arCfg)
+            ar.setSource(s.sensors)
+            if wf == "arkit" || ar.available { s.arWalk = ar }
+        }
         if wfKind == "foe", let ss = s.sser {
             s.walkOn = true
             s.walkLabel = "foe"
@@ -579,6 +604,16 @@ public nonisolated enum Stages {
                 s.walkValid = [Bool](repeating: false, count: s.mtS!.count)
                 s.walkInfo = (0, 0, 0, 0)
             }
+        }
+        s.walkBase = wfKind == "arkit" ? nil : s.walkLabel
+        if s.arWalk != nil {
+            if !s.walkOn {  // "arkit": no fallback series
+                s.walkOn = true
+                s.walkPsi = [Double](repeating: 0, count: s.mtS!.count)
+                s.walkValid = [Bool](repeating: false, count: s.mtS!.count)
+                s.walkInfo = (0, 0, 0, 0)
+            }
+            s.walkLabel = "arkit"
         }
     }
 
@@ -604,8 +639,16 @@ public nonisolated enum Stages {
             if s.sser != nil, let fh = s.flowHcum { f.flowHeading = npInterp(f.t, m.mt, fh) }  // the image shift
             f.stationary = m.stat?[j] ?? false
             if s.arPose != nil { arkitHeading(s, f) }
+            if s.arkitPan, let ar = s.arPose { arkitPanHeading(s, f, ar, m) }
             if let ss = s.sser {
-                let pitch = npInterp(f.t, m.mt, ss.pitch), roll = npInterp(f.t, m.mt, ss.roll)
+                // v26.4.4: with the incremental series, pitch / roll are interpolated at the frame only
+                let pitch: Double, roll: Double
+                if let inc = s.incr {
+                    let pr = inc.pitchRoll(at: f.t)
+                    (pitch, roll) = (pr.pitch, pr.roll)
+                } else {
+                    (pitch, roll) = (npInterp(f.t, m.mt, ss.pitch), npInterp(f.t, m.mt, ss.roll))
+                }
                 f.pitchNow = pitch
                 f.rollNow = roll
                 f.egoSens = EgoSens(present: true, pitchDeg: pyRound(pitch, 2), rollDeg: pyRound(roll, 2),
@@ -617,12 +660,19 @@ public nonisolated enum Stages {
                 }
                 if s.mobile {
                     // the phone's wobble: |d pitch / dt| (deg/s, central difference over +-50 ms)
-                    f.egoSens.pitchRateDegS = pyRound(
-                        abs(npInterp(f.t + 0.05, m.mt, ss.pitch) - npInterp(f.t - 0.05, m.mt, ss.pitch)) / 0.1, 2)
+                    let pAhead = s.incr?.pitch(at: f.t + 0.05) ?? npInterp(f.t + 0.05, m.mt, ss.pitch)
+                    let pBehind = s.incr?.pitch(at: f.t - 0.05) ?? npInterp(f.t - 0.05, m.mt, ss.pitch)
+                    f.egoSens.pitchRateDegS = pyRound(abs(pAhead - pBehind) / 0.1, 2)
                     // psi_w at this frame and where the lowest row meets the ground along it
                     if s.walkOn, let valid = s.walkValid, let psi = s.walkPsi {
-                        f.walkSrc = valid[j] ? s.walkLabel : "none"
+                        f.walkSrc = valid[j] ? (s.walkBase ?? s.walkLabel) : "none"
                         f.walkYaw = f.walkSrc != "none" ? psi[j] : 0.0
+                        // v26.4.10: the ARKit travel direction where it has a value, else the series above
+                        if let ar = s.arWalk {
+                            if ar.shared == nil, !ar.hasSource { ar.shared = s.arPose }
+                            let cut = f.t + (s.egoCfg["setupSensorLeadS"].double ?? 0.10)
+                            if let psiAr = ar.update(t: f.t, cut: cut) { (f.walkSrc, f.walkYaw) = ("arkit", psiAr) }
+                        }
                     }
                     f.groundVisible = GroundGeom.groundVisibleFromM(s.lens, pitchDeg: pitch, cameraHeightM: cameraHeightM(s),
                                                                     walkYawDeg: f.walkYaw)
@@ -668,7 +718,7 @@ public nonisolated enum Stages {
 
     /// The feature items again on the FIXED lane (the danger cone is for dangers only); they replace the cone's.
     // py: engine/pipeline/stages.py:_features_fixed_lane
-    static func featuresFixedLane(_ s: RunState, _ f: FrameState, _ items: [Item]) -> [Item] {
+    static func featuresFixedLane(_ s: RunState, _ f: FrameState, _ items: [Item], labels: DetectionLabels? = nil) -> [Item] {
         let only = Set(s.geoCfg["featuresFixedLaneClasses"].strings ?? [])  // empty = every feature class
         var featIds = s.ids!
         var it2: [String: [Int]] = [:]
@@ -681,7 +731,7 @@ public nonisolated enum Stages {
         var geom = cfg["geometry"]
         geom["dangerConeFromM"] = .null
         cfg["geometry"] = geom
-        let fixed = Detection.detectItems(f.grid, featIds, geoFixed, cfg, dmap: s.relative ? nil : f.dmap)
+        let fixed = Detection.detectItems(f.grid, featIds, geoFixed, cfg, dmap: s.relative ? nil : f.dmap, labels: labels)
         return items.filter { $0.group != "feature" || (!only.isEmpty && !only.contains($0.className)) } + fixed
     }
 
@@ -703,9 +753,27 @@ public nonisolated enum Stages {
     // py: engine/pipeline/stages.py:detection
     static func detection(_ s: RunState, _ f: FrameState) {
         guard f.keyframe else { return }
+        // v26.4.8: sub-timings of the stage (wall and thread CPU ms) for the timings sidecar; `rest` is what the parts leave
+        let clock = ContinuousClock(), w0 = clock.now, c0 = ProcessResources.threadCPUMs()
+        f.sub = []
+        let frozenAtStart = s.anchor?.frozen  // the fit runs only while it is not
+        defer {
+            let w = Double((clock.now - w0).components.seconds) * 1000 + Double((clock.now - w0).components.attoseconds) / 1e15
+            let c = ProcessResources.threadCPUMs() - c0
+            f.sub.append(("detection.rest", max(0, w - f.sub.reduce(0) { $0 + $1.ms }), max(0, c - f.sub.reduce(0) { $0 + $1.cpuMs })))
+            f.anchorFrozen = frozenAtStart
+        }
+        func timed<T>(_ name: String, _ body: () -> T) -> T {
+            let t0 = clock.now, tc = ProcessResources.threadCPUMs()
+            let r = body()
+            let d = clock.now - t0
+            f.sub.append((name, Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15,
+                          ProcessResources.threadCPUMs() - tc))
+            return r
+        }
         f.k = s.scale.value  // gait scale from the frames so far
         let cone = s.geoCfg["dangerConeFromM"].double
-        f.geo = frameGeometry(s, f, cone: cone)
+        f.geo = timed("detection.geometry") { frameGeometry(s, f, cone: cone) }
         f.dmap = nil
         if let maps = s.depthMaps, let dt = s.depthT, let d = s.depth {
             var j = min(max(NP.searchLeft(dt, f.t), 0), dt.count - 1)
@@ -714,27 +782,39 @@ public nonisolated enum Stages {
             f.dmap = DepthMap(width: d.width, height: d.height, data: maps[j])
         }
         // the people split reads metric depth only; a phone's split also reads the depth ratios
-        f.items = Detection.detectItems(f.grid, s.ids, f.geo!, s.config, dmap: s.relative ? nil : f.dmap,
-                                        ratioDmap: s.mobile ? f.dmap : nil)
-        if let c = cone, c != 0, s.geoCfg["featuresFixedLane"].bool ?? false {
-            f.items = featuresFixedLane(s, f, f.items!)  // the cone is for dangers only
+        timed("detection.items") {
+            let labels = DetectionLabels(f.grid, f.geo!.below)  // shared by both calls (v26.4.7)
+            f.items = Detection.detectItems(f.grid, s.ids, f.geo!, s.config, dmap: s.relative ? nil : f.dmap,
+                                            ratioDmap: s.mobile ? f.dmap : nil, labels: labels)
+            if let c = cone, c != 0, s.geoCfg["featuresFixedLane"].bool ?? false {
+                f.items = featuresFixedLane(s, f, f.items!, labels: labels)  // the cone is for dangers only
+            }
         }
         guard var dmap = f.dmap else { return }
         if s.relative {
             f.aHz = s.anchorHorizon ?? s.horizon  // fixed: no horizon jitter
-            s.anchor!.update(Anchors.planeFit(f.region, dmap, f.aHz!, s.gh, s.gw, s.f, s.anchorRows, s.settings.hfovDeg,
-                                              s.depthRays, s.distCfg, s.kLens), f.dt)
+            // v26.4.2: once frozen, `update` changes nothing but `fit`, which nothing reads (`depthscale_report` falls back to it
+            // only while the anchor has no value, and a frozen anchor has one); the fit's RNG is seeded per call. So skip it.
+            // v26.4.14: not on a live run with LiDAR (`planeFitOff`): LiDAR's scale replaces the anchor there
+            if !s.anchor!.frozen && !s.planeFitOff {
+                timed("detection.planeFit") {
+                    s.anchor!.update(Anchors.planeFit(f.region, dmap, f.aHz!, s.gh, s.gw, s.f, s.anchorRows, s.settings.hfovDeg,
+                                                      s.depthRays, s.distCfg, s.kLens), f.dt)
+                }
+            }
         }
         f.lidScale = nil
         if s.lidar != nil {
-            dmap = lidarDepth(s, f, dmap)
+            dmap = timed("detection.lidarFit") { lidarDepth(s, f, dmap) }
             f.dmap = dmap
         }
-        for it in f.items! {
-            it.depthOn = true
-            let pref = s.lidar != nil && f.lidScale != nil && it.group == "static" ? s.lidar!.pref : nil
-            it.depthRaw = DepthItems.itemDepthM(it, dmap, s.gh, s.gw, s.depthRowsFrac, prefer: pref,
-                                                preferMin: s.lidar?.prefMin ?? (3, 0.25, 8, 5.0))
+        timed("detection.itemDepth") {
+            for it in f.items! {
+                it.depthOn = true
+                let pref = s.lidar != nil && f.lidScale != nil && it.group == "static" ? s.lidar!.pref : nil
+                it.depthRaw = DepthItems.itemDepthM(it, dmap, s.gh, s.gw, s.depthRowsFrac, prefer: pref,
+                                                    preferMin: s.lidar?.prefMin ?? (3, 0.25, 8, 5.0))
+            }
         }
     }
 
@@ -908,6 +988,26 @@ public nonisolated enum Stages {
                 }
             }
         }
+    }
+
+    /// v26.4.11 (live ARKit runs): `f.flowHeading`, the cumulative heading the tracking pan differences, from the ARKit
+    /// yaw instead of the image shift. Same quantity and sign as `flowHcum` (degrees, + = the camera turns right; the
+    /// pan is `-(fh - prev) / panDegPerFrac`): each frame adds the yaw change since the last frame within one ARKit
+    /// segment. Phase correlation ignores parallax; the yaw is the camera's rotation. When there is no normal pose or
+    /// the segment changed (the origin may jump) the step is the image shift's change over the same span (`flowHcum`
+    /// interpolated at both frame times), which is 0 once the image motion is not computed: the heading holds.
+    static func arkitPanHeading(_ s: RunState, _ f: FrameState, _ ar: ARPoseTrack, _ m: MotionSeries) {
+        var step = 0.0
+        let h = ar.heading(at: f.t)
+        if let h, let last = s.arPanLast, last.seg == h.segment {
+            step = h.deg - last.deg
+        } else if let prevT = s.arPanPrevT, let fh = s.flowHcum, fh.count == m.mt.count {
+            step = npInterp(f.t, m.mt, fh) - npInterp(prevT, m.mt, fh)
+        }
+        if let h { s.arPanLast = (h.deg, h.segment) }
+        s.arPanCum += step
+        s.arPanPrevT = f.t
+        f.flowHeading = s.arPanCum
     }
 
     /// HKA26.2 live only: the ARKit heading in place of the gyro heading. A new ARKit segment starts at the heading

@@ -323,6 +323,22 @@ public nonisolated final class Track: @unchecked Sendable {
     /// (distance m, clock quarter, steps, t) of the last danger phrase.
     public var said: [Double]?
 
+    /// v26.4.9: a copy of every field (arrays are values; `ghostSrc` is copied too), for the stage record's snapshot.
+    public func copy() -> Track {
+        let c = Track(id: id, group: group, className: className, box: box, lastT: lastT, firstT: firstT,
+                      lastDistance: lastDistance, lastLateral: lastLateral, lanePart: lanePart)
+        c.history = history; c.closing = closing; c.moving = moving; c.dangerDone = dangerDone; c.finalDone = finalDone
+        c.featureDone = featureDone; c.thinDone = thinDone; c.contactS = contactS; c.presentRun = presentRun
+        c.presentT0 = presentT0; c.role = role; c.roleRun = roleRun; c.roleT0 = roleT0; c.memId = memId
+        c.linkedT = linkedT; c.underLast = underLast; c.underFired = underFired; c.dhist = dhist; c.lhist = lhist
+        c.lpStrongT = lpStrongT; c.alongS = alongS; c.alongT = alongT; c.featureFrames = featureFrames
+        c.featureS = featureS; c.featureLastT = featureLastT; c.approachDone = approachDone; c.mstate = mstate
+        c.proxRun = proxRun; c.proxT0 = proxT0; c.contextSeen = contextSeen; c.ghostSrc = ghostSrc?.copy()
+        c.ghostT0 = ghostT0; c.stillT0 = stillT0; c.dPrev = dPrev; c.dPrevT = dPrevT; c.dfPrev = dfPrev
+        c.dfPrevT = dfPrevT; c.jumpT = jumpT; c.said = said
+        return c
+    }
+
     public init(id: Int, group: String, className: String, box: ItemBox, lastT: Double, firstT: Double,
                 lastDistance: Double, lastLateral: Double, lanePart: Bool = false) {
         self.id = id; self.group = group; self.className = className; self.box = box; self.lastT = lastT

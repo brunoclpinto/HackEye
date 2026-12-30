@@ -182,16 +182,20 @@ public nonisolated final class SegModel: @unchecked Sendable {
     private let landscape: MLModel
     private let portrait: MLModel
     private let skyClass: UInt8
+    private var backings: [ObjectIdentifier: OutputBackingPool] = [:]
+
+    /// Whether both packages predict into pooled IOSurface backings (26.4.8).
+    public var usesBackings: Bool { backings.count == 2 }
 
     /// Bundle resource names of the two packages (`Seg-<model>-<W>x<H>-int8`).
     public static func resourceName(_ c: DeviceConfig.Seg, _ size: (w: Int, h: Int)) -> String {
         "Seg-" + c.model.replacingOccurrences(of: "-1280", with: "") + "-\(size.w)x\(size.h)-int8"
     }
 
-    public init(config: DeviceConfig.Seg, bundle: Bundle = .main, computeUnits: MLComputeUnits = .cpuAndNeuralEngine) throws {
+    public init(config: DeviceConfig.Seg, bundle: Bundle = .main, computeUnits: MLComputeUnits = .cpuAndNeuralEngine,
+                tuning: CoreMLTuning = .shipped) throws {
         self.config = config
-        let cfg = MLModelConfiguration()
-        cfg.computeUnits = computeUnits
+        let cfg = tuning.configuration(computeUnits: computeUnits)
         func load(_ size: (w: Int, h: Int)) throws -> MLModel {
             let name = Self.resourceName(config, size)
             guard let url = bundle.url(forResource: name, withExtension: "mlmodelc") else {
@@ -201,6 +205,11 @@ public nonisolated final class SegModel: @unchecked Sendable {
         }
         landscape = try load(config.inputLandscape)
         portrait = try load(config.inputPortrait)
+        if tuning.backings {
+            for m in [landscape, portrait] {
+                backings[ObjectIdentifier(m)] = OutputBackingPool(name: "seg", description: m.modelDescription.outputDescriptionsByName["seg"])
+            }
+        }
         guard let sky = config.classID("nature sky") else { throw DeviceConfig.ConfigError.missingKey("nature sky") }
         skyClass = UInt8(sky)
     }
@@ -224,7 +233,9 @@ public nonisolated final class SegModel: @unchecked Sendable {
     /// The same, with the model's raw output (the logits, by reference) for the stage record's digest.
     public func gridAndLogits(canvas: CVPixelBuffer, meta: Letterbox.Meta) throws -> (grid: ImageU8, logits: MLMultiArray) {
         let model = CVPixelBufferGetWidth(canvas) >= CVPixelBufferGetHeight(canvas) ? landscape : portrait
-        let out = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: canvas)]))
+        let input = try MLDictionaryFeatureProvider(dictionary: ["image": MLFeatureValue(pixelBuffer: canvas)])
+        let out = try backings[ObjectIdentifier(model)].map { try model.prediction(from: input, options: $0.options()) }
+            ?? model.prediction(from: input)
         guard let logits = out.featureValue(for: "seg")?.multiArrayValue else { throw CocoaError(.coderValueNotFound) }
         let gh = SegGrid.gridHeight(gridW: config.grid.w, srcW: Int(meta.srcW), srcH: Int(meta.srcH))
         return (SegGrid.sampledGrid(logits, meta: meta, gridW: config.grid.w, gridH: gh, skyClass: skyClass), logits)

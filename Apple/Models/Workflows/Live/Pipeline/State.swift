@@ -134,6 +134,10 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var cadS: [Double]?
     /// The live runner's memo of cadence windows (nil in the batch pipeline).
     public var cadenceCache: Cadence.WindowCache?
+    /// v26.4.4: the incremental ego series (nil = the series are the arrays above, whole or windowed).
+    public var incr: EgoIncremental?
+    /// v26.4.4 (tests): the cadence grid step the batch uses instead of the median of the grid's diffs.
+    public var cadenceDtOverride: Double?
     public var statS: [Bool]?
     public var useGps = false
     public var hcumS: [Double]?
@@ -148,6 +152,10 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var walkValid: [Bool]?
     public var walkInfo: (observations: Int, estimates: Int, medianDeg: Double, iqrDeg: Double)?
     public var walkLabel = "gps"
+    /// v26.4.10: the estimator behind the "arkit" walking frame (`ARTravelYaw`), nil without one; `walkBase` = the series
+    /// estimator under it ("foe" | "gps"), nil for "arkit" alone (no fallback series).
+    public var arWalk: ARTravelYaw?
+    public var walkBase: String?
     /// `ego.poseSource` as configured ("legacy" | "arkit" | "auto") and what the run uses ("legacy" | "arkit"):
     /// "arkit" = the heading and speed come from `ARPoseTrack` (`PoseSourceRule`).
     public var poseSource = "legacy"
@@ -270,6 +278,16 @@ public nonisolated final class RunState: @unchecked Sendable {
     public var nextLanePartId = CoreTypes.lanePartIdBase
     public var lastHardPanT = -Double.infinity
     public var prevHeading: Double?
+    /// v26.4.11: the tracking pan comes from the ARKit yaw (set at the first frame of an ARKit run, see `LiveRunner`).
+    public var arkitPan = false
+    /// v26.4.14: a run with LiDAR takes its metric scale from LiDAR, so the plane fit (the relative-depth anchor, ~26 ms
+    /// per frame on the A14) is not run (set at the first frame, see `LiveRunner.planeFitWithLidar`).
+    public var planeFitOff = false
+    /// The cumulative pan heading (deg, + = right, as `flowHcum`) built from the ARKit yaw, the last ARKit sample used
+    /// (yaw, segment) and the time of the last frame it was advanced at.
+    public var arPanCum = 0.0
+    public var arPanLast: (deg: Double, seg: Int)?
+    public var arPanPrevT: Double?
     public var heldSpeed: Double?
     public var heldT = -Double.infinity
     public var egoHist: [(Double, Double)] = []
@@ -300,6 +318,10 @@ public nonisolated final class FrameState: @unchecked Sendable {
     public var dt = 0.0
     public var grid: ClassGrid!
     public var keyframe = true
+    /// v26.4.8: the detection stage's sub-timings (name, wall ms, thread CPU ms) and whether the plane anchor was frozen
+    /// after it; only read by the runner for the timings sidecar.
+    public var sub: [(name: String, ms: Double, cpuMs: Double)] = []
+    public var anchorFrozen: Bool?
     // S2: surface_region / surface_horizon
     public var region: Region?
     public var group: String?
