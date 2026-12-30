@@ -1,4 +1,4 @@
-"""v26.6.0: a request with no frame schedule analyses the phone's frames (timings sidecar), else 3 fps (v26.6.11; was 6); per-frame sensor cutoffs."""
+"""v26.6.0: a request with no frame schedule analyses the phone's frames (timings sidecar), else 5 fps (v26.7.0; 3 at v26.6.11, 6 before); per-frame sensor cutoffs."""
 
 import json
 
@@ -61,12 +61,12 @@ def test_the_auto_request_and_the_explicit_one_share_a_run_id(env):
     assert analysis._run_id(auto) == analysis._run_id(analysis._normalise_request(_req(tmp)))  # deterministic
 
 
-def test_no_sidecar_means_6_fps_with_the_old_request_form(env):
+def test_no_sidecar_means_5_fps_with_the_old_request_form(env):
     _rec, tmp = env
     r = analysis._normalise_request(_req(tmp))
-    assert r["fps"] == 3.0 and "frameTimes" not in r and "frameTimesFrom" not in r
-    assert r == analysis._normalise_request(_req(tmp, fps=3.0))
-    assert analysis._run_id(r) == analysis._run_id(analysis._normalise_request(_req(tmp, fps=3)))
+    assert r["fps"] == 5.0 and "frameTimes" not in r and "frameTimesFrom" not in r
+    assert r == analysis._normalise_request(_req(tmp, fps=5.0))
+    assert analysis._run_id(r) == analysis._run_id(analysis._normalise_request(_req(tmp, fps=5)))
 
 
 def test_explicit_fps_wins_over_the_sidecar_and_keeps_its_old_id(env):
@@ -85,10 +85,10 @@ def test_explicit_frame_times_win_over_the_sidecar(env):
     assert r["frameTimes"] == [3.0, 4.0] and "frameTimesFrom" not in r
 
 
-def test_an_unusable_sidecar_falls_back_to_6_fps(env):
+def test_an_unusable_sidecar_falls_back_to_5_fps(env):
     rec, tmp = env
     rec["timings"] = str(_sidecar(tmp, [(1.0, 1.2, 100.0), (500.0, 501.0, 100.0)]))  # a time outside the recording
-    assert analysis._normalise_request(_req(tmp))["fps"] == 3.0
+    assert analysis._normalise_request(_req(tmp))["fps"] == 5.0
     rec["timings"] = str(tmp / "missing.timings.jsonl")
     assert "frameTimes" not in analysis._normalise_request(_req(tmp))
     (tmp / "empty.timings.jsonl").write_text(json.dumps({"type": "header"}) + "\n")

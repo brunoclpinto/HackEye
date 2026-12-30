@@ -6,6 +6,8 @@ they are read). Fields are listed in the order of first assignment in ``run_coll
 fresh empty container.
 """
 
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -150,6 +152,15 @@ class RunState:
     ar_seg: Any = None
     ar_last: Any = None  # the last heading given and the legacy heading of that frame: the bridge across a gap
     ar_last_leg: Any = None
+    arkit_pan: Any = None  # v26.7.0 (HKA26.4 26.4.11): the tracking pan comes from the ARKit yaw (set by CausalRunner, ``arkit_live``)
+    ar_pan_last: Any = None  # (ARKit heading deg, segment) of the last frame that had a normal pose
+    ar_pan_cum: Any = (
+        None  # the cumulative pan heading (deg) the tracker differences, as ``flow_hcum`` is for the image pan
+    )
+    ar_pan_prev_t: Any = None
+    plane_fit_off: Any = (
+        None  # v26.7.0 (HKA26.4 26.4.14): no plane fit (a live run with LiDAR: LiDAR's scale replaces the anchor)
+    )
     smap: Any = None
     map_ms: Any = None
     jump_cfg: Any = None

@@ -23,13 +23,15 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 
+from engine.core.config import RUNNER_KEYS
+from engine.egosignals.anchored import AnchoredEgo
 from engine.pipeline import keyframe
-from engine.pipeline.stages import STAGES, Stage, ego_series, finish, setup, walking_frame
+from engine.pipeline.stages import STAGES, Stage, arkit_pose_in_effect, ego_series, finish, setup, walking_frame
 from engine.pipeline.state import FrameState, RunState
 from engine.sounds.tones import resolve_sounds
 from engine.sounds.tones import tone_events as _tone_events
 
-__all__ = ["CausalRunner", "crop_motion", "crop_sensors", "ready", "setup_mode"]
+__all__ = ["RUNNER_KEYS", "CausalRunner", "arkit_live_plan", "crop_motion", "crop_sensors", "ready", "setup_mode"]
 
 Arr = npt.NDArray[np.float64]
 
@@ -48,6 +50,12 @@ _SENSOR_GROUPS: tuple[tuple[str, ...], ...] = (
     ),  # v26.6.7: cropped like the other streams (the ARKit track is fed from the full arrays)
 )
 _SETUP_MODES = ("whole", "causal")
+_PAN_HEADING_SOURCES = (
+    "auto",
+    "imu",
+    "gyro",
+    "device",
+)  # ``ego.headingSource`` values whose heading is not the image flow (v26.7.0)
 
 
 def setup_mode(config: dict[str, Any], motion: Any) -> str:
@@ -104,11 +112,93 @@ def ready(motion: dict[str, Any] | None, sensors: dict[str, Any] | None) -> bool
     return gb - ga >= 200 and ab - aa >= 100
 
 
-class CausalRunner:
-    """The frame pipeline with the series rebuilt from the samples so far (see the module docstring)."""
+def _first_ready(tms: Arr, cut: Arr, mt_all: Arr, sensors: dict[str, Any] | None) -> int:
+    """The index of the first frame whose samples so far allow the series (``ready``), ``len(tms)`` when none does."""
+    for i in range(len(tms)):
+        k = int(np.searchsorted(mt_all, tms[i], side="right"))
+        if k < 2:
+            continue
+        s_i = crop_sensors(sensors, -math.inf, float(cut[i])) if sensors is not None else None
+        if ready({"t": mt_all[:k]}, s_i):
+            return i
+    return len(tms)
 
-    def __init__(self, stages: list[Stage] = STAGES) -> None:
+
+def _arkit_gate(
+    ego_cfg: dict[str, Any], in_effect: bool, arkit_walking: bool, arkit_panning: bool
+) -> tuple[bool, bool]:
+    """(force the ARKit walking frame, pan from the ARKit yaw) of a run whose ARKit pose is ``in_effect`` (Swift ``LiveRunner.step``,
+    26.4.10 / 26.4.11). The pan needs the ARKit walking frame (the FOE, the other reader of the image motion, is off) and a heading
+    source that is not the flow."""
+    force = bool(arkit_walking and in_effect)
+    frame_arkit = force or str(ego_cfg.get("walkingFrame", "camera")) == "arkit"
+    pan = bool(
+        arkit_panning
+        and in_effect
+        and frame_arkit
+        and str(ego_cfg.get("headingSource", "auto")) in _PAN_HEADING_SOURCES
+    )
+    return force, pan
+
+
+def arkit_live_plan(
+    config: dict[str, Any],
+    sensors: dict[str, Any] | None,
+    frame_times: Any,
+    cutoffs: Any,
+    motion_t: Any,
+    *,
+    arkit_walking: bool = True,
+    arkit_panning: bool = True,
+) -> bool:
+    """Whether ``CausalRunner`` on these inputs takes its walking frame AND its tracking pan from the ARKit pose, i.e. whether the image
+    motion (``dx`` / ``dy`` / ``resid`` / ``foe``) is never read (v26.7.0, HKA26.4 26.4.10 / 26.4.11): only the motion times are.
+
+    Decides exactly as the runner does: ``ego.setup`` "causal" with a motion track, the first ready frame (``ready``), the ARKit pose
+    judged on the sensors cropped to that frame's cutoff (``arkit_pose_in_effect``), and the switches. ``cutoffs`` None = frame time
+    + ``ego.setupSensorLeadS``. The Lab's analysis stores times only for such a run; a re-run that needs the image motion computes it
+    on demand."""
+    ego = config.get("ego") or {}
+    mt_all = np.asarray(motion_t, dtype=float)
+    if sensors is None or setup_mode(config, {"t": mt_all}) != "causal":
+        return False
+    tms = np.asarray(frame_times, dtype=float)
+    lead_s = float(ego.get("setupSensorLeadS", 0.10))
+    cut = np.asarray(cutoffs, dtype=float) if cutoffs is not None else tms + lead_s
+    i0 = _first_ready(tms, cut, mt_all, sensors)
+    if i0 >= len(tms):  # never ready: the whole-run setup reads the image motion
+        return False
+    in_effect = arkit_pose_in_effect(
+        crop_sensors(sensors, -math.inf, float(cut[i0])), ego, str(ego.get("poseSource", "legacy"))
+    )
+    return _arkit_gate(ego, in_effect, arkit_walking, arkit_panning)[1]
+
+
+class CausalRunner:
+    """The frame pipeline with the series rebuilt from the samples so far (see the module docstring).
+
+    The keyword switches are the app's runner switches (v26.7.0): ``arkit_walking`` (``LiveRunner.arkitWalking``, 26.4.10: the ARKit
+    walking frame when the ARKit pose is in effect), ``arkit_panning`` (26.4.11: the tracking pan from the ARKit yaw),
+    ``plane_fit_with_lidar`` (26.4.14: False = no plane fit on a LiDAR run) and ``anchored`` (the run-anchored ego history; a plain flag,
+    read by ``_refresh``). ``RUNNER_KEYS`` has the defaults."""
+
+    ego_engine: AnchoredEgo | None = (
+        None  # v26.7.0 P1: the run-anchored series of the run in progress (None: the 30 s rebuild)
+    )
+
+    def __init__(
+        self,
+        stages: list[Stage] = STAGES,
+        arkit_walking: bool = True,
+        arkit_panning: bool = True,
+        plane_fit_with_lidar: bool = False,
+        anchored: bool = True,
+    ) -> None:
         self.stages = stages
+        self.arkit_walking = arkit_walking
+        self.arkit_panning = arkit_panning
+        self.plane_fit_with_lidar = plane_fit_with_lidar
+        self.anchored = anchored
         self.state: RunState | None = None
         self.first_frame = 0
         self.refresh_ms: list[float] = []
@@ -144,16 +234,7 @@ class CausalRunner:
             raise ValueError("sensor_cutoff_t must have one value per frame")
         mt_all = np.asarray(motion["t"], dtype=float)
         # the first frame whose samples so far allow the series
-        i0 = n
-        for i in range(n):
-            k = int(np.searchsorted(mt_all, tms[i], side="right"))
-            if k < 2:
-                continue
-            m_i = {"t": mt_all[:k]}
-            s_i = crop_sensors(sensors, -math.inf, float(cut[i])) if sensors is not None else None
-            if ready(m_i, s_i):
-                i0 = i
-                break
+        i0 = _first_ready(tms, cut, mt_all, sensors)
         if i0 >= n:  # never ready (a very short recording): the whole-run setup, so the output stays well-formed
             from engine.pipeline.pipeline import Pipeline
 
@@ -189,6 +270,17 @@ class CausalRunner:
             lidar,
         )
         self.state = s
+        # v26.7.0 (HKA26.4 26.4.10 / 26.4.11 / 26.4.14, Swift ``LiveRunner.step``): ARKit runs use the ARKit walking frame ("arkit": no
+        # FOE / GPS series) and take the tracking pan from the ARKit yaw; a run with LiDAR does no plane fit
+        force, s.arkit_pan = _arkit_gate(s.ego_cfg, s.pose_eff == "arkit", self.arkit_walking, self.arkit_panning)
+        if force:
+            s.ego_cfg = {**s.ego_cfg, "walkingFrame": "arkit"}  # a copy: the caller's config is never mutated
+            walking_frame(s)
+        s.plane_fit_off = s.lidar is not None and not self.plane_fit_with_lidar
+        # v26.7.0 P1: the run-anchored series (the app's ``EgoIncremental``); None = unsupported run (or ``anchored`` off): the 30 s rebuild
+        self.ego_engine = (
+            AnchoredEgo.create(s, motion, sensors, float(tms[i0]), float(cut[i0])) if self.anchored else None
+        )
         if s.ar_track is not None and sensors is not None:  # v26.6.7: the phone feeds each pose as its frame arrives
             s.ar_src = (sensors["arpose_t"], sensors["arpose"], sensors["arpose_tracking"])
         if (
@@ -208,7 +300,7 @@ class CausalRunner:
             f.t = float(tms[i])
             if s.progress is not None:
                 s.progress(i, n)
-            if i > i0:
+            if i > i0 or self.ego_engine is not None:
                 t0 = _time.perf_counter()
                 self._refresh(s, motion, sensors, f.t, float(cut[i]), win_s, margin_s)
                 self.refresh_ms.append((_time.perf_counter() - t0) * 1000.0)
@@ -256,8 +348,8 @@ class CausalRunner:
             ]
         return hazards, events
 
-    @staticmethod
     def _refresh(
+        self,
         s: RunState,
         motion: dict[str, Any],
         sensors: dict[str, Any] | None,
@@ -266,6 +358,11 @@ class CausalRunner:
         win_s: float,
         margin_s: float,
     ) -> None:
+        """The series for the frame at ``t``: the run-anchored engine's last ``win_s`` seconds, else the 30 s rebuild with the
+        headings stitched."""
+        if self.ego_engine is not None:
+            self.ego_engine.apply(s, t, cutoff, win_s)
+            return
         t_prev = s.prev_t
         old = s.mser
         old_flow = s.flow_hcum

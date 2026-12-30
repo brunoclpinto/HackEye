@@ -5,6 +5,8 @@ The two passes are read as attributes of `lab.stages.collision` at call time, so
 modules and `profiles` are imported lazily inside the job.
 """
 
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 import shutil
@@ -37,6 +39,51 @@ def _default_context(run_id: str) -> JobContext:
         return flag is not None and flag.is_set()
 
     return JobContext(run_id, is_cancelled=is_cancelled, finish=analysis._finish)
+
+
+def _arkit_live(
+    run_id: str,
+    doc: dict[str, Any],
+    reader: _FrameReader,
+    sens: dict[str, Any] | None,
+    ticks: list[float],
+    tick_cutoffs: list[float] | None,
+    req: dict[str, Any],
+) -> bool:
+    """v26.7.0: whether the run's own collision pass (default config, no overrides) is ARKit-live, from the container's frame times and
+    the telemetry before any frame is decoded (the analysed frames are predicted from the ticks as the loop takes them). A wrong
+    guess only costs time: a re-run whose config reads the image motion computes it on demand."""
+    if sens is None or "arpose" not in sens or not len(sens["arpose"]) or not ticks:
+        return False
+    cfg = stage_collision.default_config(doc)
+    if cfg is None:
+        return False
+    from engine.pipeline.live import arkit_live_plan
+
+    dedupe = reader.frame_t is not None or bool(req.get("frameTimes"))
+    times: list[float] = []
+    cuts: list[float] = []
+    for k, tick in enumerate(ticks):
+        i, f = reader._locate(tick)
+        if i >= len(reader.chapters):
+            break
+        t = reader._time(i, f)
+        if dedupe and times and t <= times[-1] + 1e-9:
+            if tick_cutoffs is not None:
+                cuts[-1] = max(cuts[-1], tick_cutoffs[k])
+            continue
+        times.append(t)
+        if tick_cutoffs is not None:
+            cuts.append(tick_cutoffs[k])
+    if not times:
+        return False
+    try:
+        return arkit_live_plan(
+            cfg, sens, times, cuts if tick_cutoffs is not None else None, reader.source_times(ticks[0])
+        )
+    except Exception as exc:  # a plan that cannot be made is a plan that needs the image motion
+        util._log(f"run {run_id}: ARKit-live plan failed ({exc!r}): image motion on")
+        return False
 
 
 def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> None:
@@ -155,7 +202,19 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
     # v26.5.1: a phone recording times every frame by the telemetry (``frame_t``: drops and a variable frame rate keep
     # their real times); no sensors / no per-frame times: index / fps
     sens = recordings.sensors_for(rec["id"]) if rec.get("telemetry") else None
+    # v26.7.0: an ARKit-live run (the walking frame and the pan from the ARKit pose, ``live.arkit_live_plan``) never reads the image
+    # motion: the motion track holds the source frame times only and the frames are not converted or correlated. A collision re-run
+    # whose config needs it computes it on demand (``collision.image_motion_pass``).
     reader = _FrameReader(rec, motion_end=end, frame_times=(sens or {}).get("frame_t"))
+    image_motion = not _arkit_live(run_id, doc, reader, sens, ticks, tick_cutoffs, req)
+    if not image_motion:
+        reader = _FrameReader(rec, motion_end=end, frame_times=(sens or {}).get("frame_t"), image_motion=False)
+        util._log(f"run {run_id}: ARKit-live run: the motion track holds the source frame times only")
+    sched = (
+        store_requests.read_timings_scheduler(rec, str(req["frameTimesFrom"])) if req.get("frameTimesFrom") else None
+    )
+    if sched is not None:
+        runs._update_run(run_id, timingsScheduler=sched)
     grids: list[NDArray[Any]] = []
     times: list[float] = []
     t_start = time.perf_counter()
@@ -268,7 +327,7 @@ def _run_job(run_id: str, cache: _ModelCache, ctx: JobContext | None = None) -> 
             depthMsPerFrame=round(depth_seconds * 1000 / len(depth_maps), 1),
         )
     motion = reader.motion_track()
-    motion_arrays: dict[str, Any] = dict(motion)
+    motion_arrays: dict[str, Any] = {**motion, "imageMotion": np.array(image_motion)}
     np.savez_compressed(out / "motion.npz", **motion_arrays)
     n_motion = len(motion["t"])
     util._log(

@@ -5,6 +5,8 @@ absent; their entry points are read as attributes at call time (tests patch them
 lazily (it imports `analysis`).
 """
 
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 import dataclasses
@@ -162,6 +164,58 @@ def lens_times_for(run_dir: Path) -> np.ndarray[Any, Any] | None:
     return None if lt is None or not len(lt) else np.asarray(lt, dtype=np.float64)
 
 
+def default_config(doc: dict[str, Any]) -> dict[str, Any] | None:
+    """v26.7.0: the collision config a run's own pass (no overrides) uses: the loaded config with the run's depth profile and the
+    keyframe override; None when src/collision.py is missing. What ``arkit_live_plan`` is asked about at inference time."""
+    try:
+        import collision
+    except ImportError:
+        return None
+    from lab import collisions
+
+    overrides: dict[str, Any] = {}
+    kf_every = int(doc["request"].get("keyframeEvery", 1))
+    if kf_every > 1:
+        overrides = {"collision": {"perception.keyframeEvery": kf_every}}
+    cfg, _ = collisions.apply_depth_profile(
+        collision.load_config(),
+        constants.canonical_depth(str(doc["request"].get("depth") or doc.get("depth") or "")),
+        overrides,
+    )
+    cfg = collisions.apply_overrides(cfg, overrides, "collision")
+    assert isinstance(cfg, dict)
+    return cfg
+
+
+def image_motion_pass(
+    run_id: str, doc: dict[str, Any], rec: dict[str, Any], times: np.ndarray[Any, Any], progress: Any = None
+) -> dict[str, Any]:
+    """v26.7.0: the image motion of a run whose ``motion.npz`` holds the source frame times only (``imageMotion`` False): the
+    motion-only pass over the recording (``_FrameReader`` with ``motion_end``, no models), from the run's first analysed frame to the
+    request's end, exactly as the inference pass builds it. Saves ``motion.npz`` with ``imageMotion`` True and returns the motion dict
+    (``t``, ``dx``, ``dy``, ``resid``, ``foe``). ``progress(frac)`` reports 0..1."""
+    from lab.stages.frames import _FrameReader
+
+    out = runs.run_dir(run_id)
+    sens = recordings.sensors_for(rec["id"]) if rec.get("telemetry") else None
+    end = float(doc["request"]["end"])
+    reader = _FrameReader(rec, motion_end=end, frame_times=(sens or {}).get("frame_t"))
+    total = max(1, len(reader.source_times(float(times[0]))))
+    reader.progress = (lambda n: progress(min(1.0, n / total))) if progress is not None else None
+    t0 = time.perf_counter()
+    try:
+        if reader.read(float(times[0])) is None:
+            raise RuntimeError("image motion: the recording has no frame at the run's first time")
+        reader.finish_motion()
+    finally:
+        reader.close()
+    motion = reader.motion_track()
+    arrays: dict[str, Any] = {**motion, "imageMotion": np.array(True)}
+    np.savez_compressed(out / "motion.npz", **arrays)
+    util._log(f"run {run_id}: image motion pass {len(motion['t'])} source frames in {time.perf_counter() - t0:.1f}s")
+    return motion
+
+
 def collision_pass(
     run_id: str, overrides: dict[str, Any] | None = None, label: str = "", job: Any = None
 ) -> dict[str, Any] | None:
@@ -224,9 +278,11 @@ def collision_pass(
     with np.load(out / "grids.npz") as z:
         grids, times = z["grids"], z["t"]
     motion = None  # v26.1.0 runs have no motion track
+    image_motion = True
     if (out / "motion.npz").exists():
         with np.load(out / "motion.npz") as z:
             motion = {"t": z["t"], "dx": z["dx"], "dy": z["dy"]}
+            image_motion = bool(z["imageMotion"]) if "imageMotion" in z.files else True  # v26.7.0: False = times only
             if "resid" in z.files:  # analysisVersion 3: residual flow, the stationary-user signal (v26.1.11)
                 motion["resid"] = z["resid"]
             if "foe" in z.files:  # v26.5.3: the focus of expansion per frame (fraction of width); older runs: none
@@ -236,6 +292,32 @@ def collision_pass(
     )  # v26.2.11: the recording's telemetry (None: no telemetry: the engine refuses the run, ``NoImuError``)
     sim_drop = simulate_drop_groups(config)
     sens = mask_sensors(sens, sim_drop)  # v26.5.15: a copy; the sensors_for cache is never touched
+    cutoff = sensor_cutoff_for(out, times)
+    motion_pass_ran = False
+    runner_sw = dict(
+        overrides.get("runner") or {}
+    )  # v26.7.0: Lab-only A/B switches of the CausalRunner (not in the device config)
+    if motion is not None and not image_motion:
+        # v26.7.0: the run stored the source frame times only (an ARKit-live run). This re-run reads the image motion unless it is
+        # ARKit-live too: compute it once (motion-only pass, cached in motion.npz), then go on.
+        from engine.pipeline.live import arkit_live_plan
+
+        rec0 = recordings.get_recording(doc["request"]["recording"]) or {}
+        plan = arkit_live_plan(
+            config,
+            sens,
+            times,
+            cutoff,
+            motion["t"],
+            arkit_walking=bool(runner_sw.get("arkit_walking", True)),
+            arkit_panning=bool(runner_sw.get("arkit_panning", True)),
+        )
+        if not plan:
+            util._log(f"run {run_id}: this config reads the image motion: motion-only pass")
+            motion_pass_ran = True
+            motion = image_motion_pass(
+                run_id, doc, rec0, times, (lambda p: job.report(0.1 * p)) if job is not None else None
+            )
     # v26.5.1: the recording's calibrated lens (telemetry K scaled to the run's grid); no K: the hfov-only lens
     rec = recordings.get_recording(doc["request"]["recording"]) or {}
     lens_t = lens_times_for(out)
@@ -294,12 +376,14 @@ def collision_pass(
             provider = lidar_provider(rec, depth["depth"].shape[-2:], int(lid_cfg.get("holdOut", 0)))
             if provider is not None:
                 extra["lidar"] = provider
-        cutoff = sensor_cutoff_for(out, times)
         if cutoff is not None and "sensor_cutoff_t" in inspect.signature(collision.run_collision).parameters:
             extra["sensor_cutoff_t"] = cutoff  # v26.6.0: the engine's optional per-frame sensor cutoff (W1's input)
         routes = ego_sources(sens)  # rule 1: the host IMU gives the body signals
+        if runner_sw:  # v26.7.0: only a run that sets a switch passes them
+            extra["runner"] = runner_sw
         if job is not None:  # only a job reports (a synchronous pass calls exactly as before)
-            extra["progress"] = lambda i, n: job.report(0.4 * i / max(n, 1))
+            base_p = 0.1 if motion_pass_ran else 0.0
+            extra["progress"] = lambda i, n: job.report(base_p + (0.4 - base_p) * i / max(n, 1))
         from lab import sounds as lab_sounds  # the Lab-wide sound profile (v26.1.16): the tone intervals
 
         hazards, events = collision.run_collision(

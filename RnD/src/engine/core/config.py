@@ -1,5 +1,7 @@
 """Config loading and the Lab's dotted-key config overrides (validate, apply, check)."""
 
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 import copy
@@ -13,6 +15,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "PENDING_KEYS",
+    "RUNNER_KEYS",
     "OverrideError",
     "apply_depth_profile",
     "apply_overrides",
@@ -23,6 +26,16 @@ __all__ = [
     "validate_overrides",
     "value_kind",
 ]
+
+
+# v26.7.0: the switches of ``engine.pipeline.live.CausalRunner`` (the app's ``LiveRunner`` has the same ones) and their defaults, which are the
+# phone's. A Lab-only A/B group of the collision re-run overrides (``{"runner": {...}}``), never a key of the device config.
+RUNNER_KEYS: dict[str, bool] = {
+    "arkit_walking": True,
+    "arkit_panning": True,
+    "plane_fit_with_lidar": False,
+    "anchored": True,
+}
 
 
 def mode_on(value: Any) -> bool:
@@ -60,18 +73,24 @@ def value_kind(v: Any) -> str:
 
 
 def validate_overrides(overrides: Any) -> dict[str, Any]:
-    """Shape check: {} or {"collision": {key: value}, "worldmap": {key: value}}; returns the normalised dict
-    (empty groups dropped)."""
+    """Shape check: {} or {"collision": {key: value}, "worldmap": {key: value}, "runner": {switch: bool}} (v26.7.0: ``runner`` keys are
+    ``RUNNER_KEYS``, bool values; not config keys); returns the normalised dict (empty groups dropped)."""
     if overrides is None:
         return {}
     if not isinstance(overrides, dict):
         raise OverrideError("overrides must be an object")
     out: dict[str, Any] = {}
     for group, items in overrides.items():
-        if group not in ("collision", "worldmap"):
-            raise OverrideError(f"overrides: unknown config {group!r} (expected collision or worldmap)")
+        if group not in ("collision", "worldmap", "runner"):
+            raise OverrideError(f"overrides: unknown config {group!r} (expected collision, worldmap or runner)")
         if not isinstance(items, dict):
             raise OverrideError(f"overrides.{group} must be an object of dotted keys")
+        if group == "runner":
+            for k, v in items.items():
+                if k not in RUNNER_KEYS:
+                    raise OverrideError(f"overrides.runner: unknown switch {k!r} (expected {', '.join(RUNNER_KEYS)})")
+                if not isinstance(v, bool):
+                    raise OverrideError(f"overrides.runner: {k!r} must be a bool")
         if items:
             out[group] = dict(items)
     return out

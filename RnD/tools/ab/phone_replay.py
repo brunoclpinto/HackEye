@@ -32,11 +32,11 @@ frames, in the json under ``dump``).
 
 Replay inputs the Lab only approximates (the phone's real values are not in any sidecar), with switches to test what they cost:
 ``--finish-lead S`` sets each frame's sensor cutoff to ``frame finish time - S`` (default: the Lab's ``requests.frame_cutoff``,
-finish minus the rule stages' time, the moment ``LiveRunner.step`` pulls the samples), ``--lens`` ``phone`` (default: the median K of
-the frames the phone's analysis was offered up to its first analysed frame, ``requests.lens_frame_times``) | ``median`` (the whole
-recording) | ``first`` (every telemetry frame up to the first cutoff), ``--cutoff-shift`` adds a constant to every cutoff. The LiDAR
-frame is ``collision.lidar_provider``'s estimate of the phone's own depth frame (``lidar.bin`` keeps every 2nd depth frame, never
-an analysed one). Image motion is the source-frame times with NaN values (the ARKit-live phone computes none)."""
+finish minus the rule stages' time, the moment ``LiveRunner.step`` pulls the samples), ``--lens`` ``phone`` (default: the median K
+of the frames the phone's analysis was offered up to its first analysed frame, ``requests.lens_frame_times``) | ``median`` (the
+whole recording) | ``first`` (every telemetry frame up to the first cutoff), ``--cutoff-shift`` adds a constant to every cutoff. The
+LiDAR frame is ``collision.lidar_provider``'s estimate of the phone's own depth frame (``lidar.bin`` keeps every 2nd depth frame,
+never an analysed one). Image motion: see the P4 note in ``build_inputs``."""
 
 from __future__ import annotations
 
