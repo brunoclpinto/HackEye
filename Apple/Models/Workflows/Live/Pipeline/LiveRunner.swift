@@ -101,6 +101,10 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
     public var egoActive: Bool { engine?.valid ?? false }
     /// The run state once the first frame ran.
     public private(set) var state: RunState?
+    /// HKA26.5 26.5.3: which ego series the last `step` used: "incremental" (the run-anchored series), "rebuild" (the
+    /// series built from the motion / sensors handed in: the first frame's setup without the incremental series, or the
+    /// 30 s rebuild) or "none" (no refresh ran: `refresh` off, or no samples handed in). Nil before the first step.
+    public private(set) var lastEgoMode: String?
     public private(set) var frames = 0
     private var spoken = 0
     /// The last tone time reported, per stream (collision, proximity, crosswalk: each stream's tones are in order).
@@ -208,7 +212,9 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
                 out.stageCpuMs.append(("preprocess", ProcessResources.threadCPUMs() - c0))
             }
             // the 30 s rebuild: the default, and the fallback when the incremental series could not follow a sample
+            lastEgoMode = followed ? "incremental" : "none"
             if refresh, !followed, motion != nil || sensors != nil {
+                lastEgoMode = "rebuild"
                 s.incr = nil
                 let t0 = clock.now, c0 = ProcessResources.threadCPUMs()
                 let lo = fr.t - Self.seriesWindowS
@@ -265,6 +271,7 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
             if !planeFitWithLidar, s.lidar != nil { s.planeFitOff = true }
             // v26.4.2: no cadence WindowCache in the live runner (it hit ~3 %, its key hashing cost more)
             state = s
+            lastEgoMode = "rebuild"
             if incremental, refresh, let src = source, let e = EgoIncremental(s) {
                 // v26.4.4: from here the ego series are the run-anchored incremental ones (the setup's batch series on
                 // the first frame's samples are the same values)
@@ -274,6 +281,7 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
                     if e.valid && e.updated {
                         e.apply(to: s, frameT: fr.t)
                         engine = e
+                        lastEgoMode = "incremental"
                     }
                 }
             }
@@ -335,6 +343,15 @@ public nonisolated final class LiveRunner: @unchecked Sendable {
         out.stageMs.append(("tones", ms(clock.now - tn0)))
         out.stageCpuMs.append(("tones", ProcessResources.threadCPUMs() - tnc0))
         return out
+    }
+
+    /// HKA26.5 26.5.3: the per-frame sensor bounds of the timings after a `step` (host seconds: video time + `t0`). `ar` /
+    /// `snap` are the caller's (video time): the newest ARKit pose the track held when the step began, the newest IMU sample of
+    /// the sensors snapshot handed in.
+    public func sensorCut(t0: Double, ar: Double?, snap: Double?) -> TimingsSensorCut {
+        let e = engine?.valid == true ? engine : nil
+        return TimingsSensorCut(imu: e?.lastIMUT.map { $0 + t0 }, gps: e?.lastGPST.map { $0 + t0 }, ar: ar.map { $0 + t0 },
+                                snap: snap.map { $0 + t0 }, egoMode: lastEgoMode)
     }
 
     /// The motion track from `t0` on.

@@ -18,6 +18,8 @@ public nonisolated protocol LiveRecordingSink: AnyObject, Sendable {
   func timings(frame: TimingsFrame)
   /// One source frame's motion step.
   func timings(motion: TimingsMotion)
+  /// HKA26.5 26.5.3: the `runner` line, once per runner.
+  func timings(runner: TimingsRunner)
   /// One speech / tone / beeps event.
   func live(event: LiveEvent)
   /// HKA26.3 A0.7: one resources sample (once a second while the session runs).
@@ -31,6 +33,7 @@ public nonisolated protocol LiveRecordingSink: AnyObject, Sendable {
 
 extension LiveRecordingSink {
   public func resources(sample: ResourcesSample) {}
+  public func timings(runner: TimingsRunner) {}
   public func stageCapture() -> StageFrameCapture? { nil }
   public func stages(frame: StageSnapshot) {}
 }

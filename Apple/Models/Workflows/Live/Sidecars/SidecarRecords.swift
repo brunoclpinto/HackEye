@@ -162,18 +162,22 @@ public nonisolated struct TimingsFrame: Codable, Sendable, Equatable {
   public var subCpuMs: [String: Double]?
   /// HKA26.4 26.4.8: the plane anchor was frozen when the detection stage began (then the plane fit does not run).
   public var anchorFrozen: Bool?
+  /// HKA26.5 26.5.3: which sensor samples the frame's step saw (device-parity.md section 4.5).
+  public var sensorCut: TimingsSensorCut?
 
   private enum CodingKeys: String, CodingKey {
     case type, t, frameT, i, src, droppedSince, queueMs, stages, totalMs, thermal, cpuMs, memFootprintMB
-    case subMs, subCpuMs, anchorFrozen
+    case subMs, subCpuMs, anchorFrozen, sensorCut
   }
 
   public init(
     t: Double, frameT: Double, i: Int, src: Int, droppedSince: Int, queueMs: Double,
     stages: [String: Double], totalMs: Double, thermal: String, usedARKitPose: Bool = false,
     cpuMs: [String: Double]? = nil, memFootprintMB: Double? = nil,
-    subMs: [String: Double]? = nil, subCpuMs: [String: Double]? = nil, anchorFrozen: Bool? = nil
+    subMs: [String: Double]? = nil, subCpuMs: [String: Double]? = nil, anchorFrozen: Bool? = nil,
+    sensorCut: TimingsSensorCut? = nil
   ) {
+    self.sensorCut = sensorCut
     self.subMs = subMs
     self.subCpuMs = subCpuMs
     self.anchorFrozen = anchorFrozen
@@ -189,6 +193,92 @@ public nonisolated struct TimingsFrame: Codable, Sendable, Equatable {
     self.stages = stages
     self.totalMs = totalMs
     self.thermal = thermal
+  }
+}
+
+/// HKA26.5 26.5.3: the sensor bounds of one analysed frame, host seconds (the telemetry's clock; the Lab converts with
+/// `firstFrameHostT`). A key is left out when it has no value.
+public nonisolated struct TimingsSensorCut: Codable, Sendable, Equatable {
+  /// The newest IMU / GPS sample the run-anchored series (`EgoIncremental.ingest`) had taken in after the step.
+  public var imu: Double?
+  public var gps: Double?
+  /// The newest ARKit pose the run's pose track held when the step began.
+  public var ar: Double?
+  /// The newest IMU sample of the sensors snapshot handed to the step (the first frame's setup, the 30 s rebuild).
+  public var snap: Double?
+  /// "incremental" | "rebuild" | "none": the ego series the step used (`LiveRunner.lastEgoMode`).
+  public var egoMode: String?
+
+  public init(imu: Double? = nil, gps: Double? = nil, ar: Double? = nil, snap: Double? = nil, egoMode: String? = nil) {
+    self.imu = imu; self.gps = gps; self.ar = ar; self.snap = snap; self.egoMode = egoMode
+  }
+}
+
+/// HKA26.5 26.5.3: the `runner` line, once per runner (the first frame of a run, after its step): the inputs the run was
+/// set up with. Times are host seconds. `lens`, `imuStartT` and `gpsStartT` are written as null when absent.
+public nonisolated struct TimingsRunner: Codable, Sendable, Equatable {
+  public struct LensK: Codable, Sendable, Equatable {
+    public var hfovDeg: Double
+    public var fx: Double, fy: Double, cx: Double, cy: Double, w: Double, h: Double
+    public init(hfovDeg: Double, fx: Double, fy: Double, cx: Double, cy: Double, w: Double, h: Double) {
+      self.hfovDeg = hfovDeg; self.fx = fx; self.fy = fy; self.cx = cx; self.cy = cy; self.w = w; self.h = h
+    }
+  }
+  public struct Switches: Codable, Sendable, Equatable {
+    public var arkitWalking: Bool
+    public var arkitPanning: Bool
+    public var planeFitWithLidar: Bool
+    public init(arkitWalking: Bool, arkitPanning: Bool, planeFitWithLidar: Bool) {
+      self.arkitWalking = arkitWalking; self.arkitPanning = arkitPanning; self.planeFitWithLidar = planeFitWithLidar
+    }
+  }
+  public var type = "runner"
+  /// When the line was made.
+  public var t: Double
+  /// The camera timestamp of the run's first analysed frame.
+  public var frameT: Double
+  /// Its source frame index (replaced by the part's telemetry index, as `TimingsFrame.src`).
+  public var src: Int
+  /// The run's generation (a new run at each orientation change).
+  public var gen: Int
+  /// The run's lens (`settings.lens`: the median per-frame K on the grid, with the run's hfov), or null.
+  public var lens: LensK?
+  /// The host times of the frames whose K entered that median.
+  public var lensFrames: [Double]
+  /// The host time of the oldest IMU / GPS sample the live sensors held when the run was set up, or null.
+  public var imuStartT: Double?
+  public var gpsStartT: Double?
+  /// The run-anchored incremental series run (`EgoIncremental` valid after setup).
+  public var incremental: Bool
+  public var switches: Switches
+  /// "arkit" | "legacy".
+  public var poseEffective: String
+
+  private enum CodingKeys: String, CodingKey {
+    case type, t, frameT, src, gen, lens, lensFrames, imuStartT, gpsStartT, incremental, switches, poseEffective
+  }
+
+  public init(t: Double, frameT: Double, src: Int, gen: Int, lens: LensK?, lensFrames: [Double], imuStartT: Double?,
+              gpsStartT: Double?, incremental: Bool, switches: Switches, poseEffective: String) {
+    self.t = t; self.frameT = frameT; self.src = src; self.gen = gen; self.lens = lens; self.lensFrames = lensFrames
+    self.imuStartT = imuStartT; self.gpsStartT = gpsStartT; self.incremental = incremental; self.switches = switches
+    self.poseEffective = poseEffective
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(type, forKey: .type)
+    try c.encode(t, forKey: .t)
+    try c.encode(frameT, forKey: .frameT)
+    try c.encode(src, forKey: .src)
+    try c.encode(gen, forKey: .gen)
+    try c.encode(lens, forKey: .lens)  // null when absent
+    try c.encode(lensFrames, forKey: .lensFrames)
+    try c.encode(imuStartT, forKey: .imuStartT)
+    try c.encode(gpsStartT, forKey: .gpsStartT)
+    try c.encode(incremental, forKey: .incremental)
+    try c.encode(switches, forKey: .switches)
+    try c.encode(poseEffective, forKey: .poseEffective)
   }
 }
 

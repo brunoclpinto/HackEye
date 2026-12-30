@@ -103,6 +103,10 @@ public nonisolated final class EgoIncremental: @unchecked Sendable {
     /// The cadence grid's step, fixed when the grid first has 8 points (`estimate_cadence` takes the median of the
     /// grid's diffs, which moves in the last bits as a run grows). Nil before.
     public private(set) var cadenceDt: Double?
+    /// HKA26.5 26.5.3: the time (video clock) of the newest IMU / GPS sample `ingest` took in so far (the timings'
+    /// `sensorCut`); nil before the first one.
+    public private(set) var lastIMUT: Double?
+    public private(set) var lastGPST: Double?
 
     // MARK: data
     private var imu = Rows(w: ImuC.w, reserve: 4600)
@@ -259,9 +263,11 @@ public nonisolated final class EgoIncremental: @unchecked Sendable {
         let i = src.drainIMU(lo: lo, hi: hi)
         if i.lost { valid = false; return }
         appendIMU(i)
+        if let x = i.t.last { lastIMUT = x }
         let g = src.drainGPS(lo: lo, hi: hi)
         if g.lost { valid = false; return }
         appendGPS(g)
+        if let x = g.t.last { lastGPST = x }
     }
 
     private func appendMotion(_ b: EgoMotionBlock) {

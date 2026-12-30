@@ -456,15 +456,35 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
         cpuMs.append(("depth", ProcessResources.threadCPUMs() - c0))
         let lidar = side.lidar
         // the stages
+        var newRunner = false
+        // HKA26.5 26.5.3: what a new runner is set up with (read before its first step: its source drains from there)
+        var setupInputs: (lensFrames: [Double], imu: Double?, gps: Double?)?
         if runner == nil {
             runner = makeRunner(m, sens: sens, hfov: hfov, grid: grid, lidar: frame.depth != nil)
             runner?.arPose = arPose
             if arPose != nil { print("[Live] pose: ARKit heading and speed") }
+            newRunner = true
+            let oldest = sensors.oldestHostTimes
+            setupInputs = (sensors.lensFrameTimes, oldest.imu, oldest.gps)
         }
         guard let runner else { return }
+        // HKA26.5 26.5.3: the newest ARKit pose the track holds as the step begins, the newest IMU sample of the snapshot
+        let arCut = arPose?.lastT
+        let snapCut = sens?.vector("accl_t").last
         let capture = sink?.stageCapture()
         let out = runner.step(LiveRunner.Frame(t: t, grid: grid, depth: depth, lidar: lidar), motion: mo, sensors: sens,
                               source: egoSource, afterStage: capture.map { c in { st, s, f in c.after(st, s, f) } })
+        if newRunner, let si = setupInputs {
+            let k = runner.base.settings.lens
+            sink?.timings(runner: TimingsRunner(
+                t: HostClock.now(), frameT: frame.hostTime, src: src, gen: gen,
+                lens: k.map { .init(hfovDeg: runner.base.settings.hfovDeg, fx: $0.fx, fy: $0.fy, cx: $0.cx, cy: $0.cy, w: $0.w, h: $0.h) },
+                lensFrames: si.lensFrames, imuStartT: si.imu, gpsStartT: si.gps, incremental: runner.egoActive,
+                switches: .init(arkitWalking: runner.arkitWalking, arkitPanning: runner.arkitPanning,
+                                planeFitWithLidar: runner.planeFitWithLidar),
+                poseEffective: runner.poseEffective))
+        }
+        let cut = runner.sensorCut(t0: t0, ar: arCut, snap: snapCut)
         if runner.arkitWalkActive { arkitWalkGeneration.withLock { $0 = gen } }
         if runner.arkitPanActive { arkitPanGeneration.withLock { $0 = gen } }
         for (name, v) in out.stageMs {
@@ -516,7 +536,7 @@ public nonisolated final class LiveWorkflow: FeedWorkflow, @unchecked Sendable {
             queueMs: max(0, (begin - queuedAt) * 1000), stages: dict, totalMs: (end - begin) * 1000,
             thermal: Self.thermal(), usedARKitPose: frame.arkit != nil && runner.poseEffective == "arkit",
             cpuMs: cpuDict, memFootprintMB: ProcessResources.footprintMB(),
-            subMs: subMs, subCpuMs: subCpu, anchorFrozen: out.anchorFrozen))
+            subMs: subMs, subCpuMs: subCpu, anchorFrozen: out.anchorFrozen, sensorCut: cut))
         if let capture {
             sink?.stages(frame: StageSnapshot(
                 i: analysed, src: src, frameT: frame.hostTime, t: end, videoT: t, values: capture.values, seg: grid, depth: depth,

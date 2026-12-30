@@ -109,6 +109,26 @@ public nonisolated final class LiveSensors: @unchecked Sendable {
         }
     }
 
+    /// HKA26.5 26.5.3: the host times of the oldest device-motion IMU and GPS samples held now (the runner line's
+    /// `imuStartT` / `gpsStartT`: an ego source's cursor starts there at its first drain), nil when there is none.
+    public var oldestHostTimes: (imu: Double?, gps: Double?) {
+        lock.withLock { st in
+            (st.imu.isEmpty ? nil : st.imu[st.imu.base, I.t], st.gps.isEmpty ? nil : st.gps[st.gps.base, P.t])
+        }
+    }
+
+    /// HKA26.5 26.5.3: the host times of the frames whose K enters `lens(frames:)` in `sensors(...)` now (the rows with a
+    /// finite K, as `lens(frames:)` keeps them).
+    public var lensFrameTimes: [Double] {
+        lock.withLock { st in
+            let f = st.frames
+            guard !f.isEmpty else { return [] }
+            return (f.base..<f.end).compactMap { r in
+                f[r, F.hasK] != 0 && (0..<4).allSatisfy({ f[r, F.k + $0].isFinite }) ? f[r, F.t] : nil
+            }
+        }
+    }
+
     /// The IMU sample count (readiness).
     public var imuCount: Int { lock.withLock { $0.imu.count + min($0.accl.count, $0.gyro.count) } }
 

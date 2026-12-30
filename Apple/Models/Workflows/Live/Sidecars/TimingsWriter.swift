@@ -47,6 +47,13 @@ public nonisolated final class TimingsWriter: @unchecked Sendable {
     file.write(motion)
   }
 
+  /// HKA26.5 26.5.3: the `runner` line (not part of the summary).
+  public func append(_ runner: TimingsRunner) {
+    let open = lock.withLock { !finished }
+    guard open else { return }
+    file.write(runner)
+  }
+
   /// Writes the end line and closes the file. `sourceFrames` is the part's source frame count.
   public func finish(t: Double, sourceFrames: Int) {
     let summary: TimingsEnd? = lock.withLock {

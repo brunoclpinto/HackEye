@@ -317,3 +317,138 @@ struct SidecarTests {
     #expect(end["beeps"] as? Int == 1)
   }
 }
+
+// MARK: - HKA26.5 26.5.3: the runner line and the per-frame sensor bounds
+
+/// A replay source that reports its IMU rows lost from the `loseAt`-th IMU drain on (the incremental series then stop).
+private final class LosingEgoSource: EgoSource {
+  let inner: ReplayEgoSource
+  var loseAt = Int.max
+  private var drains = 0
+  init(_ inner: ReplayEgoSource) { self.inner = inner }
+  func drainMotion() -> EgoMotionBlock { inner.drainMotion() }
+  func drainIMU(lo: Double, hi: Double) -> EgoIMUBlock {
+    drains += 1
+    var b = inner.drainIMU(lo: lo, hi: hi)
+    if drains >= loseAt { b.lost = true }
+    return b
+  }
+  func drainGPS(lo: Double, hi: Double) -> EgoGPSBlock { inner.drainGPS(lo: lo, hi: hi) }
+}
+
+@Suite("Timings parity fields (HKA26.5)")
+struct TimingsParityFieldsTests {
+
+  private func object<T: Encodable>(_ record: T) throws -> [String: Any] {
+    let data = try JSONLineFile.encodeLine(record)
+    return try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+  }
+
+  @Test func sensorCutRoundTripsAndLeavesOutNil() throws {
+    let cut = TimingsSensorCut(imu: 101.25, gps: 99.5, ar: 101.3, snap: nil, egoMode: "incremental")
+    var frame = TimingsFrame(t: 2, frameT: 1.9, i: 0, src: 0, droppedSince: 0, queueMs: 0, stages: [:], totalMs: 1,
+                             thermal: "nominal", sensorCut: cut)
+    let line = try object(frame)
+    let c = try #require(line["sensorCut"] as? [String: Any])
+    #expect(Set(c.keys) == ["imu", "gps", "ar", "egoMode"])
+    #expect(c["imu"] as? Double == 101.25 && c["egoMode"] as? String == "incremental")
+    let back = try JSONDecoder().decode(TimingsFrame.self, from: try JSONLineFile.encodeLine(frame))
+    #expect(back.sensorCut == cut)
+    frame.sensorCut = nil
+    #expect(try object(frame)["sensorCut"] == nil)
+    #expect(try object(TimingsSensorCut()).isEmpty)
+  }
+
+  @Test func runnerLineKeysAndNulls() throws {
+    let sw = TimingsRunner.Switches(arkitWalking: true, arkitPanning: true, planeFitWithLidar: false)
+    var r = TimingsRunner(t: 10, frameT: 9.9, src: 3, gen: 1,
+                          lens: .init(hfovDeg: 51.1, fx: 176.9, fy: 176.9, cx: 120, cy: 160, w: 240, h: 320),
+                          lensFrames: [9.5, 9.7, 9.9], imuStartT: 1.25, gpsStartT: nil, incremental: true, switches: sw,
+                          poseEffective: "arkit")
+    let line = try object(r)
+    #expect(Set(line.keys) == ["type", "t", "frameT", "src", "gen", "lens", "lensFrames", "imuStartT", "gpsStartT",
+                               "incremental", "switches", "poseEffective"])
+    #expect(line["type"] as? String == "runner")
+    #expect(line["gpsStartT"] is NSNull)
+    let lens = try #require(line["lens"] as? [String: Any])
+    #expect(Set(lens.keys) == ["hfovDeg", "fx", "fy", "cx", "cy", "w", "h"])
+    let s = try #require(line["switches"] as? [String: Any])
+    #expect(Set(s.keys) == ["arkitWalking", "arkitPanning", "planeFitWithLidar"])
+    #expect(try JSONDecoder().decode(TimingsRunner.self, from: try JSONLineFile.encodeLine(r)) == r)
+    r.lens = nil
+    r.imuStartT = nil
+    let l2 = try object(r)
+    #expect(l2["lens"] is NSNull && l2["imuStartT"] is NSNull)
+  }
+
+  @Test func timingsWriterWritesTheRunnerLine() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("runner-\(UUID().uuidString).jsonl")
+    let w = try TimingsWriter(url: url)
+    let sw = TimingsRunner.Switches(arkitWalking: true, arkitPanning: false, planeFitWithLidar: false)
+    w.append(TimingsRunner(t: 1, frameT: 1, src: 0, gen: 1, lens: nil, lensFrames: [], imuStartT: nil, gpsStartT: nil,
+                           incremental: false, switches: sw, poseEffective: "legacy"))
+    w.finish(t: 2, sourceFrames: 0)
+    let text = try String(contentsOf: url, encoding: .utf8)
+    #expect(text.contains("\"type\":\"runner\""))
+    #expect(text.split(separator: "\n").count == 2)  // the runner line and the end line
+  }
+
+  @Test("sensorCut.imu is the newest IMU sample up to the limit; egoMode follows the path the step took")
+  func liveRunnerSensorCut() throws {
+    let g = try GoldenCase("t0003-0015__nolidar")
+    let inp = g.inputs
+    let m = try #require(inp.motion), sens = try #require(inp.sensors)
+    let lookup = Stages.all.first { $0.name == "egosignals_lookup" }!
+    let accT = sens.vector("accl_t"), gpsT = sens.vector("gps_t")
+    let src = LosingEgoSource(ReplayEgoSource(motion: m, sensors: sens))
+    let r = LiveRunner(base: LiveRunnerTests.base(g), stages: [lookup], incremental: true, lidarProvider: inp.lidar)
+    var ran = 0, rebuilt = 0
+    for i in 0..<inp.times.count {
+      let t = inp.times[i]
+      let mi = LiveRunnerTests.motion(m, upTo: t), si = LiveRunnerTests.sensors(sens, upTo: t)
+      if r.state == nil, !LiveRunner.ready(motion: mi, sensors: si) { continue }
+      src.inner.limit = t
+      if ran == 30 { src.loseAt = 0 }  // from here every IMU drain is lost: the series stop, the 30 s rebuild runs
+      r.step(LiveRunner.Frame(t: t, grid: inp.grids[i], depth: inp.depth.map { $0.maps[i] }), motion: mi, sensors: si,
+             source: src)
+      let cut = r.sensorCut(t0: 100, ar: nil, snap: si.vector("accl_t").last)
+      #expect(cut.snap == si.vector("accl_t").last.map { $0 + 100 })
+      if ran < 30 {
+        #expect(r.lastEgoMode == "incremental", "frame \(i)")
+        let newest = try #require(accT.last { $0 <= t })
+        #expect(cut.imu == newest + 100, "frame \(i): \(String(describing: cut.imu)) vs \(newest + 100)")
+        if let gNewest = gpsT.last(where: { $0 <= t }), let gc = cut.gps { #expect(gc <= gNewest + 100) }
+      } else {
+        #expect(r.lastEgoMode == "rebuild", "frame \(i)")
+        #expect(cut.imu == nil && cut.gps == nil)
+        rebuilt += 1
+      }
+      ran += 1
+    }
+    #expect(ran > 40 && rebuilt > 10)
+    // the batch feed (refresh off): no series refresh after the first frame
+    let b = LiveRunner(base: LiveRunnerTests.base(g), stages: [lookup], refresh: false)
+    b.step(LiveRunner.Frame(t: inp.times[0], grid: inp.grids[0], depth: nil), motion: m, sensors: sens)
+    #expect(b.lastEgoMode == "rebuild")
+    b.step(LiveRunner.Frame(t: inp.times[1], grid: inp.grids[1], depth: nil), motion: m, sensors: sens)
+    #expect(b.lastEgoMode == "none")
+  }
+
+  @Test func poseTrackLastT() {
+    let tr = ARPoseTrack()
+    #expect(tr.lastT == nil)
+    let T: [Float] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    tr.add(t: 1.0, T: T, normal: true)
+    tr.add(t: 1.5, T: T, normal: false)
+    #expect(tr.lastT == 1.5)
+  }
+
+  @Test func liveSensorsSetupInputs() {
+    let s = LiveSensors()
+    #expect(s.oldestHostTimes.imu == nil && s.oldestHostTimes.gps == nil && s.lensFrameTimes.isEmpty)
+    s.add(frameT: 10, k: [500, 500, 320, 240], exposureS: nil, iso: nil)
+    s.add(frameT: 10.2, k: nil, exposureS: nil, iso: nil)
+    s.add(frameT: 10.4, k: [501, 501, 320, 240], exposureS: nil, iso: nil)
+    #expect(s.lensFrameTimes == [10, 10.4])
+  }
+}

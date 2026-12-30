@@ -544,6 +544,15 @@ public nonisolated final class CaptureFeedWorkflow: FeedWorkflow, LiveRecordingS
     }
   }
 
+  public func timings(runner: TimingsRunner) {
+    queue.async {
+      guard let part = self.part, let writer = part.timings else { return }
+      var line = runner
+      if let index = part.index(forFrameT: runner.frameT) { line.src = index }
+      writer.append(line)
+    }
+  }
+
   public func resources(sample: ResourcesSample) {
     queue.async {
       self.part?.resources?.append(sample)

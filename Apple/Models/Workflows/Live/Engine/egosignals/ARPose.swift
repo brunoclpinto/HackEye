@@ -33,6 +33,8 @@ public nonisolated final class ARPoseTrack: @unchecked Sendable {
         var lastYaw: Double?
         /// Poses added, and how many had normal tracking (the `ego.poseSource` "auto" guard, `PoseSourceRule`).
         var added = 0
+        /// HKA26.5: the time of the newest pose added (any tracking state).
+        var lastT: Double?
         var normalAdded = 0
         /// The first normal pose: the start frame of the position (y = its forward, x = its right).
         var origin: (yaw: Double, x: Double, z: Double, seg: Int)?
@@ -43,6 +45,9 @@ public nonisolated final class ARPoseTrack: @unchecked Sendable {
 
     /// The poses added so far and how many of them had normal tracking.
     public var poseCounts: (poses: Int, normal: Int) { lock.withLock { ($0.added, $0.normalAdded) } }
+
+    /// HKA26.5 26.5.3: the time (video clock) of the newest pose added so far, nil before the first.
+    public var lastT: Double? { lock.withLock { $0.lastT } }
 
     /// The yaw (deg, + = right) of a camera-to-world transform (16 floats, column-major).
     static func yawDeg(_ T: [Float]) -> Double {
@@ -55,6 +60,7 @@ public nonisolated final class ARPoseTrack: @unchecked Sendable {
         guard T.count == 16 else { return }
         lock.withLock { st in
             st.added += 1
+            st.lastT = max(st.lastT ?? -.infinity, t)
             if normal { st.normalAdded += 1 }
             guard normal else { st.broken = true; return }
             if st.broken { st.seg += 1; st.broken = false }
