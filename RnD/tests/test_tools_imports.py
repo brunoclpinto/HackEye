@@ -241,7 +241,9 @@ FACADE_READS.update(
         },
         "parity_golden.py": {
             "collision": ("resolve_settings",),
+            "engine.core.config": ("RUNNER_KEYS",),
             "engine.core.paths": ("find_common_dir",),
+            "engine.egosignals": ("iphone",),
             "engine.infer.depth": ("hkm",),
             "engine.pipeline.pipeline": ("Pipeline",),
             "engine.pipeline.stages": ("STAGES",),
@@ -250,7 +252,7 @@ FACADE_READS.update(
             "export_device_config": ("build", "out_path", "write"),
             "lab.collisions": ("apply_overrides", "source_lens"),
             "lab.recordings": ("get_recording", "get_settings", "sensors_for"),
-            "lab.stages": ("lidar",),
+            "lab.stages": ("collision", "lidar"),
             "lab.stages.depthcond": ("HkmCamera",),
             "lab.stages.frames": ("_FrameReader",),
             "lab.stages.models": ("_ModelCache",),

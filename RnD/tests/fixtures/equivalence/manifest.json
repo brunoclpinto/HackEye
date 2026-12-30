@@ -1,49 +1,49 @@
 {
  "cases": {
   "iphone0014_movers/w0/default": {
-   "bytes": 729548,
+   "bytes": 731353,
    "kind": "pipeline",
    "nFrames": 270,
-   "seconds": 49.2
+   "seconds": 32.1
   },
   "iphone0024_movers/w0/default": {
-   "bytes": 443983,
+   "bytes": 445307,
    "kind": "pipeline",
    "nFrames": 180,
-   "seconds": 40.8
+   "seconds": 21.5
   },
   "iphone0024_walls/w0/default": {
-   "bytes": 350947,
+   "bytes": 347132,
    "kind": "pipeline",
    "nFrames": 191,
-   "seconds": 36.4
+   "seconds": 19.6
   },
   "iphone0024_walls/w0/ground+depth": {
-   "bytes": 81704,
+   "bytes": 81399,
    "kind": "pipeline",
    "nFrames": 191,
-   "seconds": 37.4
+   "seconds": 18.9
   },
   "iphone0024_walls/w0/image": {
-   "bytes": 82289,
+   "bytes": 80617,
    "kind": "pipeline",
    "nFrames": 191,
-   "seconds": 36.0
+   "seconds": 18.9
   },
   "iphone0026_crosswalk/w0/default": {
-   "bytes": 662509,
+   "bytes": 654523,
    "kind": "pipeline",
    "nFrames": 289,
-   "seconds": 49.7
+   "seconds": 33.7
   },
   "iphone0026_movers/w0/default": {
-   "bytes": 298673,
+   "bytes": 298159,
    "kind": "pipeline",
    "nFrames": 135,
-   "seconds": 33.8
+   "seconds": 15.9
   },
   "labapi-iphone": {
-   "bytes": 29724,
+   "bytes": 29444,
    "fixture": "iphone0024_walls",
    "kind": "api",
    "window": "w0"
@@ -62,7 +62,7 @@
  "numpy": "2.2.5",
  "python": "3.11.12",
  "skipped": [],
- "totalBytes": 2679377,
+ "totalBytes": 2667934,
  "volatile": [
   "analysisVersion",
   "baseUpdatedAt",

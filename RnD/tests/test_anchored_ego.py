@@ -30,7 +30,8 @@ import parity_golden as pg  # noqa: E402
 
 CORPUS = RND.parent / "common" / "fixtures" / "parity"
 DEVICE = RND.parent / "common" / "config" / "device" / "hkm-v26.6.11.json"
-CASES = sorted(p.name for p in CORPUS.glob("*__lidar"))
+# the 0014 cases first (the tests that take CASES[0..2] need a no-ARKit, GPS-free clip), then the v26.7.0 ARKit / portrait cases
+CASES = sorted(p.name for p in CORPUS.glob("t*__lidar")) + sorted(p.name for p in CORPUS.glob("i*__lidar"))
 WIN = 30.0
 FIELDS = ("mt", "cad", "hcum", "stat", "flow", "psi", "valid", "pitch", "roll")
 

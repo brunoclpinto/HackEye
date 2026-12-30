@@ -31,9 +31,9 @@ def test_the_window_is_the_stored_snapshot(name):
         ("iphone0024_walls", [(10.07, "wall blocking at 1 in 1 step, continues 11:15"), (21.0, "sidewalk blocked at 12 in 4")]),
         (
             "iphone0026_crosswalk",
-            [(4.3, "wall blocking at 11:45 in 1 step, continues 1"), (28.87, "sidewalk blocked at 11:15 in 1 step, continues 12:30")],
+            [(4.3, "wall blocking at 11:45 in 1 step, continues 1:30"), (22.3, "wall blocking at 11:15 in 1 step, continues 12:30")],
         ),
-        ("iphone0024_movers", [(72.7, "wall blocking at 12 in 6")]),
+        ("iphone0024_movers", [(72.7, "sidewalk blocked at 12 in 6")]),
     ],
 )
 def test_the_blocked_phrases_of_the_window(name, rows):

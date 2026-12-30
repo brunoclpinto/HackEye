@@ -22,12 +22,14 @@ REVIEWS = tuple(f"iphone0014_review{i}" for i in range(1, 6))
 # per review: (correct verdicts in the windows, still produced today, remove verdicts in the windows, still produced today)
 # v26.6.11: review1 3 -> 2, review3 10 -> 6 (and its one removed event is gone), review5 11 -> 8 kept: these windows were analysed at ~6 fps, and the exact
 # text / step number of a phrase matches within 1 s only when the same frame is the first to confirm (confirmS, the dt-scaled contact smoothing)
+# v26.7.0: the run-anchored ego series (heading / cadence over the whole run so far, as the phone) re-captured: review2 9 -> 10, review3 6 -> 7 (and two
+# removed events are produced again), review4 5 -> 7, review5 8 -> 12 kept; review1 is unchanged
 KEPT = {
     "iphone0014_review1": (8, 2, 0, 0),
-    "iphone0014_review2": (23, 9, 4, 0),
-    "iphone0014_review3": (22, 6, 8, 0),
-    "iphone0014_review4": (17, 5, 6, 0),
-    "iphone0014_review5": (30, 8, 1, 0),
+    "iphone0014_review2": (23, 10, 4, 0),
+    "iphone0014_review3": (22, 7, 8, 2),
+    "iphone0014_review4": (17, 7, 6, 0),
+    "iphone0014_review5": (30, 12, 1, 0),
 }
 
 

@@ -197,18 +197,31 @@ def _short_case() -> Path | None:
     return min(cases, key=lambda p: sum(f.stat().st_size for f in p.rglob("*") if f.is_file()))
 
 
-_XF = (
-    "v26.6.11: the parity corpus (common/fixtures/parity, shared with the Xcode tests) is from v26.6.0; "
-    "re-capture with tools/parity_golden.py capture with the HKA26.3 port (Opus approval)"
-)
-
-
-@pytest.mark.xfail(reason=_XF, strict=False)
 def test_a_stored_case_replays_bit_exactly_in_a_fresh_worker() -> None:
     case = _short_case()
     if case is None:
         pytest.skip("no parity corpus (tools/parity_golden.py capture)")
     man = json.loads((case / "manifest.json").read_text())
     path = edc.out_path(man["labVersion"])
+    if man.get("deviceConfigFile"):
+        path = path.parent / man["deviceConfigFile"]
     assert path.exists(), f"the frozen config {path.name} of the corpus is missing"
     assert pg.verify_case(case, path) == []
+
+
+def test_every_stored_case_names_its_frozen_config_and_the_phone_runner_switches() -> None:
+    """v26.7.0: each manifest's ``deviceConfigSha256`` is the sha of the config file it was run with, and the pass used
+    the phone's runner switches."""
+    from engine.core.config import RUNNER_KEYS
+
+    root = pg.fixtures_dir()
+    cases = sorted(p for p in root.iterdir() if (p / "manifest.json").exists()) if root.exists() else []
+    if not cases:
+        pytest.skip("no parity corpus (tools/parity_golden.py capture)")
+    for case in cases:
+        man = json.loads((case / "manifest.json").read_text())
+        path = edc.out_path(man["labVersion"]).parent / man.get("deviceConfigFile", f"hkm-{man['labVersion']}.json")
+        assert path.exists(), f"{case.name}: {path.name} is missing"
+        assert pg.load_device_config(path)["sha256"] == man["deviceConfigSha256"], case.name
+        if man["labVersion"] >= "v26.7.0":
+            assert man["runner"] == RUNNER_KEYS, case.name

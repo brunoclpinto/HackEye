@@ -78,7 +78,7 @@ def test_the_landmark_phrase_is_a_feature_with_a_clock_and_steps(name):
 def test_the_crosswalk_is_announced_before_it_is_entered():
     _, _, ev = run("iphone0026_crosswalk")
     said = [round(e["t"], 2) for e in phrases(ev, "crosswalk at")]
-    assert said == [30.1, 44.3]
+    assert said == [29.07, 44.3]  # v26.7.0: 30.1 -> 29.07 (the run-anchored heading); v26.6.11: 30.1
     assert said[0] < beeps(ev, "crosswalk-in")[0]["t"]
 
 
