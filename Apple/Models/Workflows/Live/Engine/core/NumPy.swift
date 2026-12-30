@@ -236,6 +236,16 @@ public nonisolated func pyRound(_ x: Double, _ nd: Int) -> Double {
     return pyRoundSlow(x, nd)
 }
 
+/// Python's `round(x, nd)` on a numpy float64 (`np.float64.__round__` = `np.around`): `rint(x * 10^nd) / 10^nd`, half to
+/// even on the scaled product, not the correctly rounded decimal of `pyRound`. They differ at a decimal tie the product
+/// lands on (HKA26.5: `round(298 / 320, 4)` is 0.9312 on a numpy value, 0.9313 on a Python float).
+// py: numpy/_core/src/multiarray/calculation.c:PyArray_Round
+public nonisolated func npRound(_ x: Double, _ nd: Int) -> Double {
+    guard x.isFinite, nd >= 0, nd <= 22 else { return pyRound(x, nd) }
+    let f = pyRoundPow10[nd]
+    return (x * f).rounded(.toNearestOrEven) / f
+}
+
 /// The reference `pyRound` (v26.4.3 keeps it as the fallback and the test oracle).
 public nonisolated func pyRoundSlow(_ x: Double, _ nd: Int) -> Double {
     guard x.isFinite else { return x }

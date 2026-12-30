@@ -38,12 +38,14 @@ struct S3ObjectsTests {
     @Test("Object + depth stages match the golden dumps", arguments: S2SceneTests.cases)
     func objectStages(_ name: String) throws {
         let golden = try GoldenCase(name)
-        let report = try GoldenReplay(golden: golden).run(stages: Self.stages)
+        // `detection.j` is the index into the depth series: the live runner holds the frame's map only, so it is 0 there (the
+        // Lab's CausalRunner keeps the whole series: i)
+        let live = LiveReplay.applies(golden)
+        let report = try GoldenReplay(golden: golden).run(stages: Self.stages, exclude: live ? ["detection.j"] : [])
         let real = report.mismatches
-        #expect(report.checked >= 18 * 40, "\(name): \(report.summary)")
+        let stride = golden.manifest["stageStride"].int ?? 4
+        #expect(report.checked >= (golden.inputs.times.count + stride - 1) / stride * 40, "\(name): \(report.summary)")
         let detail = real.prefix(25).joined(separator: "\n")
-        GoldenCorpus.known(golden) {
-            #expect(real.isEmpty, "\(name): \(real.count) mismatches:\n\(detail)")
-        }
+        #expect(real.isEmpty, "\(name): \(real.count) mismatches:\n\(detail)")
     }
 }

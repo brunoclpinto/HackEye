@@ -86,16 +86,13 @@ struct S1FrontEndTests {
     @Test func configDecodesAndHashMatches() throws {
         let c = try config()
         #expect(c.sha256 == c.computedSHA256)
-        // the bundled config (HKA26.3 A1.1; provisional until the Lab re-export L1.1 reproduces this sha)
-        #expect(DeviceConfig.bundledName == "hkm-v26.6.11")
-        #expect(c.labVersion == "v26.6.11")
-        #expect(c.sha256 == "eaed4ca267d65e251deaaa5125effad3c37ae786fc8d7331964d3546f48fcc89")
+        // the bundled config (HKA26.5 26.5.1: Lab v26.7.0, the one the golden corpus was captured with)
+        #expect(DeviceConfig.bundledName == "hkm-v26.7.0")
+        #expect(c.labVersion == "v26.7.0")
+        #expect(c.sha256 == "66a5599b5cf1d2885b319b9a04347d370085a232cfe23935e3044f033a3fb485")
         let manifest = try JSONValue.parse(Data(contentsOf: caseURL().appendingPathComponent("manifest.json")))
-        if (manifest["labVersion"].string ?? "") != c.labVersion {
-            withKnownIssue(GoldenCorpus.staleReason) { #expect(manifest["deviceConfigSha256"].string == c.sha256) }
-        } else {
-            #expect(manifest["deviceConfigSha256"].string == c.sha256)
-        }
+        #expect(manifest["labVersion"].string == c.labVersion)
+        #expect(manifest["deviceConfigSha256"].string == c.sha256)
         #expect(c.inference.seg.classes.count == 48)
         #expect(c.inference.seg.classID("nature sky") == 30)
         #expect(c.inference.seg.grid.w == 240 && c.inference.seg.grid.h == 135)

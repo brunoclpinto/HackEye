@@ -4,7 +4,9 @@
 //
 //  HKA26.2 X8: the live runner and the full replay.
 //  * Fed the whole run's series, the runner (setup on the first frame, one frame at a time, the latest grid / depth
-//    only) must be the batch pipeline: `events.json` and `hazards.json` exactly as the Lab's, on every case.
+//    only) must be the Swift batch pipeline: the same `events.json` and `hazards.json`, on every case. (HKA26.5: the
+//    golden corpus is a `CausalRunner` capture since Lab v26.7.0, so the comparison with the Lab's documents is the
+//    live replay's, `S6EventsTests`.)
 //  * Causal (the series rebuilt from the samples up to each frame, as live): it runs, and the report says how far its
 //    events move from the Lab's whole-run ones and what the refresh costs.
 //  * Full replay (`HACKEYE_PARITY_FULL`, outside git): 0-450 s, both modes, through the batch pipeline: `events.json`
@@ -51,8 +53,17 @@ struct LiveRunnerTests {
         let g = try GoldenCase(name)
         let inp = g.inputs
         let r = LiveRunner(base: Self.base(g), stages: Stages.all, refresh: false, lidarProvider: inp.lidar)
+        // the batch's behaviour: the config's walking frame, the image pan, the plane fit with LiDAR; the ARKit poses up to
+        // the frame time + ego.setupSensorLeadS (`Pipeline.run`)
+        r.arkitWalking = false
+        r.arkitPanning = false
+        r.planeFitWithLidar = true
+        let lead = inp.config.section("ego")["setupSensorLeadS"].double ?? 0.10
+        let track: ARPoseTrack? = (inp.sensors?.count("arpose_t") ?? 0) > 0 ? ARPoseTrack() : nil
+        r.arPose = track
         var speech = 0, tones = 0
         for i in 0..<inp.times.count {
+            if let track, let sens = inp.sensors { track.feed(sens, upto: inp.times[i] + lead) }
             let o = r.step(Self.frame(inp, i), motion: inp.motion, sensors: inp.sensors)
             speech += o.speech.count
             tones += o.tones.count
@@ -64,22 +75,7 @@ struct LiveRunnerTests {
         #expect(s.hazardsDoc == batch.hazardsDoc, "\(name): hazards differ from the batch pipeline")
         let batchSpeech = (batch.eventsDoc["events"].array ?? []).filter { $0["type"].string == "speech" }.count
         #expect(speech == batchSpeech, "\(name): \(speech) speech events streamed, \(batchSpeech) in the batch events")
-        var out: [String] = []
-        var sha = 0
-        let gEvents = try JSONValue.parse(Data(contentsOf: g.dir.appendingPathComponent("events.json")))
-        Compare.values(gEvents, Canon.json(s.eventsDoc), "events", &out, &sha)
-        var gHaz = try JSONValue.parse(Data(contentsOf: g.dir.appendingPathComponent("hazards.json")))
-        gHaz["settings"]["walkingFrame"] = S6EventsTests.strip(gHaz["settings"]["walkingFrame"])
-        Compare.values(gHaz, Canon.json(s.hazardsDoc), "hazards", &out, &sha)
-        // what the live audio would have been handed while running
-        let ev = gEvents["events"].array ?? []
-        let gSpeech = ev.filter { $0["type"].string == "speech" }.count
-        let gTones = ev.filter { $0["type"].string == "tone" }.count
-        GoldenCorpus.known(g) {
-            #expect(out.isEmpty, "\(name): \(out.count) mismatches:\n\(out.prefix(25).joined(separator: "\n"))")
-            #expect(speech == gSpeech, "\(name): \(speech) speech events streamed, \(gSpeech) in events.json")
-        }
-        print("LIVE|\(name)|streamed speech \(speech)/\(gSpeech) tones \(tones)/\(gTones)")
+        print("LIVE|\(name)|streamed speech \(speech)/\(batchSpeech) tones \(tones)")
     }
 
     @Test("Causal: the series rebuilt from the samples so far", arguments: S2SceneTests.cases)

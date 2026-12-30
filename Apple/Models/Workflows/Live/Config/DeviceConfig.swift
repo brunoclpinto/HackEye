@@ -2,7 +2,7 @@
 //  DeviceConfig.swift
 //  HackEye
 //
-//  The device config (common/docs/device-parity.md section 1): `hkm-v26.6.11.json` (frozen at v26.5.22 in HKA26.2), bundled from
+//  The device config (common/docs/device-parity.md section 1): `hkm-v26.7.0.json` (HKA26.5; v26.5.22 in HKA26.2), bundled from
 //  Models/Workflows/Live/Resources. The app reads every constant of the Lab default from here and never hardcodes
 //  one that is in it. `collision`, `worldmap` and `sounds` are kept as JSON trees (the Python reads them as dicts);
 //  `inference` is typed.
@@ -11,8 +11,8 @@
 import Foundation
 
 public nonisolated struct DeviceConfig: Sendable {
-    /// The bundled device config (HKA26.3 A1.1: Lab v26.6.11, provisional until the Lab re-export L1.1 reproduces its sha).
-    public static let bundledName = "hkm-v26.6.11"
+    /// The bundled device config (HKA26.5 26.5.1: Lab v26.7.0; differs from v26.6.11 only in labVersion and sha256).
+    public static let bundledName = "hkm-v26.7.0"
 
     public let spec: String
     public let labVersion: String

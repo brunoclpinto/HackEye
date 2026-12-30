@@ -26,19 +26,18 @@ struct S6EventsTests {
     @Test("events.json and hazards.json match the Lab", arguments: S2SceneTests.cases)
     func documents(_ name: String) throws {
         let golden = try GoldenCase(name)
-        let s = Pipeline().run(golden.inputs)
+        // HKA26.5 26.5.1: the same path as the stage replay (the live runner for a CausalRunner capture)
+        let (events, hazards) = try GoldenReplay(golden: golden).documents()
         let gEvents = try JSONValue.parse(Data(contentsOf: golden.dir.appendingPathComponent("events.json")))
         var out: [String] = []
         var sha = 0
-        let gev = gEvents["events"].array ?? [], sev = s.eventsDoc["events"].array ?? []
-        Compare.values(gEvents, Canon.json(s.eventsDoc), "events", &out, &sha)
+        let gev = gEvents["events"].array ?? [], sev = events["events"].array ?? []
+        Compare.values(gEvents, Canon.json(events), "events", &out, &sha)
         var gHaz = try JSONValue.parse(Data(contentsOf: golden.dir.appendingPathComponent("hazards.json")))
         gHaz["settings"]["walkingFrame"] = Self.strip(gHaz["settings"]["walkingFrame"])
-        Compare.values(gHaz, Canon.json(s.hazardsDoc), "hazards", &out, &sha)
+        Compare.values(gHaz, Canon.json(hazards), "hazards", &out, &sha)
         let detail = out.prefix(25).joined(separator: "\n")
-        GoldenCorpus.known(golden) {
-            #expect(gev.count == sev.count, "\(name): \(gev.count) golden events, \(sev.count) Swift")
-            #expect(out.isEmpty, "\(name): \(out.count) mismatches:\n\(detail)")
-        }
+        #expect(gev.count == sev.count, "\(name): \(gev.count) golden events, \(sev.count) Swift")
+        #expect(out.isEmpty, "\(name): \(out.count) mismatches:\n\(detail)")
     }
 }

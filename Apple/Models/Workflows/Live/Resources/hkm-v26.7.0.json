@@ -1,6 +1,6 @@
 {
   "spec": "hackeye-device-config/1",
-  "labVersion": "v26.6.11",
+  "labVersion": "v26.7.0",
   "depthProfile": "hkm",
   "collision": {
     "version": "v26.6.11",
@@ -1918,5 +1918,5 @@
       "times": "video time (s) of each source frame"
     }
   },
-  "sha256": "eaed4ca267d65e251deaaa5125effad3c37ae786fc8d7331964d3546f48fcc89"
+  "sha256": "66a5599b5cf1d2885b319b9a04347d370085a232cfe23935e3044f033a3fb485"
 }

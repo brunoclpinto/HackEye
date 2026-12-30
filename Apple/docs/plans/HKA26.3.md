@@ -227,6 +227,7 @@ Point the parity build phase at the re-captured corpus (L1.3). Green, on simulat
 - the A1.3 unit tests and the A1.1 key test.
 Commit "HKA26.3: parity v26.6.11 green".
 ```
+**HKA26.5 26.5.1 (2026-12-30):** A1.5 is carried out by HKA26.5 26.5.1 on the v26.7.0 corpus (live-path harness, no known issues). The 0024 walk-golden item is retired: `walks/iphone0024-0-180.events.json` holds events only, no inputs (the 0024 grids are Lab-made and 0024 predates the stage record); the cold / warm stage-record walks of HKA26.5 26.5.5 replace it.
 
 ## Phase A2: per-frame stage record (`hackeye-stages/1`)
 Why: the app and the Lab agree on only 42-59 % of speech (R7). Without the phone's grids the Lab can't tell whether a difference comes from the model stage (Core ML int8 + hardware front end vs PyTorch) or from the rules. The user's approach (2026-12-27) is to record everything first, accept the fps cost, and trim later based on E5.

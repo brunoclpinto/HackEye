@@ -8,34 +8,15 @@
 //  references, NaN / infinities as strings). Tolerances: section 3 (numbers within max(1e-6, 1e-6 |v|); integers,
 //  labels, ids exact; the sha256 of a digest is required for bool / integer arrays, informational for floats).
 //
+//  HKA26.5 26.5.1: a case whose manifest has `runner` (the whole v26.7.0 corpus) was captured through the Lab's
+//  `CausalRunner` with those switches, so it is replayed through the app's live path (`LiveReplay`: `LiveRunner`,
+//  one frame at a time, the samples so far). The batch `Pipeline` is kept for a manifest without `runner`.
+//
 
 import CryptoKit
 import Foundation
 import Testing
 @testable import HackEye
-
-// MARK: - Golden corpus version
-
-/// The corpus is captured by the Lab at one version; the bundled device config is another until the Lab re-captures
-/// (L1.3). A rule-stage comparison that differs only for that reason is a known issue keyed on the two versions, so it
-/// turns strict by itself once the corpus is re-captured. Model-stage checks (config independent) stay strict.
-enum GoldenCorpus {
-    static let staleReason: Comment = "golden corpus is Lab v26.5.22; re-capture at v26.6.11 owed (L1.3)"
-
-    /// The corpus' Lab version differs from the bundled config's.
-    static func isStale(_ g: GoldenCase) -> Bool {
-        (g.manifest["labVersion"].string ?? "") != g.deviceConfig.labVersion
-    }
-
-    /// Runs `body`; while the corpus is stale its failures are the known issue.
-    static func known(_ g: GoldenCase, sourceLocation: SourceLocation = #_sourceLocation, _ body: () throws -> Void) rethrows {
-        if isStale(g) {
-            withKnownIssue(staleReason, sourceLocation: sourceLocation) { try body() }
-        } else {
-            try body()
-        }
-    }
-}
 
 // MARK: - Golden case
 
@@ -177,9 +158,9 @@ struct GoldenReplay {
         var report = ReplayReport()
         var seen: [String: JSONValue] = [:]  // "<stage>.<attr>" -> golden value dumped earlier this frame
         var frame = -1
-        Pipeline().run(golden.inputs) { st, s, f in
-            guard let byFrame = lines[st.name], let line = byFrame[f.i] else { return }
-            if f.i != frame { frame = f.i; seen = [:] }
+        let observe: (Stage, RunState, FrameState, Int) -> Void = { st, s, f, i in
+            guard let byFrame = lines[st.name], let line = byFrame[i] else { return }
+            if i != frame { frame = i; seen = [:] }
             let writes = line["writes"]
             for (attr, g) in writes.items ?? [] {
                 let key = "\(st.name).\(attr)"
@@ -191,13 +172,119 @@ struct GoldenReplay {
                     continue
                 }
                 var out: [String] = []
-                Compare.values(gv, v, "\(key)[i=\(f.i)]", &out, &report.floatShaDiffs)
+                Compare.values(gv, v, "\(key)[i=\(i)]", &out, &report.floatShaDiffs)
                 report.checked += 1
                 report.perStage[st.name, default: 0] += 1
                 report.mismatches += out
             }
         }
+        if LiveReplay.applies(golden) {
+            let res = try LiveReplay(golden: golden).run(afterStage: observe)
+            if res.warmup > 0 { report.mismatches.append("warm-up: \(res.warmup) frames skipped (the corpus has \(LiveReplay.corpusWarmup(golden)))") }
+        } else {
+            Pipeline().run(golden.inputs) { st, s, f in observe(st, s, f, f.i) }
+        }
         return report
+    }
+
+    /// The case's `events.json` / `hazards.json` as the app produces them (the same path as `run`).
+    func documents() throws -> (events: JSONValue, hazards: JSONValue) {
+        if LiveReplay.applies(golden) {
+            let res = try LiveReplay(golden: golden).run()
+            return (res.events, res.hazards)
+        }
+        let s = Pipeline().run(golden.inputs)
+        return (s.eventsDoc, s.hazardsDoc)
+    }
+}
+
+// MARK: - Live replay
+
+/// A golden case through the app's live path, the way the Lab's `CausalRunner` captured it (RnD
+/// engine/pipeline/live.py, `tools/parity_golden.py:run_case` with `pipeline_args`, which passes no sensor cutoffs):
+/// * `LiveRunner(incremental:)` with the manifest's `runner` switches (`anchored` = the incremental ego series);
+/// * frames before `LiveRunner.ready` are skipped (the Lab's warm-up; every case of the corpus has none);
+/// * frame `t` sees the motion samples up to `t` and the IMU / GPS / ARKit samples up to `t + ego.setupSensorLeadS`
+///   (`ReplayEgoSource`, the ARKit pose track fed like the phone's);
+/// * the tones are the ones streamed frame by frame, the beeps episodes and speech those of `finish` (the Lab's
+///   `pre + streamed + episodes`), and the hazards carry `settings.egoSetup` {mode "causal", warmupFrames}.
+struct LiveReplay {
+    let golden: GoldenCase
+    /// The stages run per frame: all of them, `output_frame` included (the Lab's hazards.json needs it).
+    var stages: [Stage] = Stages.all
+
+    struct Result {
+        var runner: LiveRunner
+        var state: RunState
+        /// Frames skipped before the first ready one.
+        var warmup: Int
+        var events: JSONValue
+        var hazards: JSONValue
+    }
+
+    /// Whether the case was captured through `CausalRunner` (its manifest has the runner switches).
+    static func applies(_ g: GoldenCase) -> Bool { !g.manifest["runner"].isNull }
+
+    static func corpusWarmup(_ g: GoldenCase) -> Int {
+        let url = g.dir.appendingPathComponent("hazards.json")
+        return (try? JSONValue.parse(Data(contentsOf: url)))?["settings"]["egoSetup"]["warmupFrames"].int ?? 0
+    }
+
+    /// The runner of the case (the manifest's switches).
+    static func runner(_ g: GoldenCase, stages: [Stage]) -> LiveRunner {
+        let sw = g.manifest["runner"]
+        let r = LiveRunner(base: LiveRunnerTests.base(g), stages: stages, refresh: true,
+                           incremental: sw["anchored"].bool ?? true, lidarProvider: g.inputs.lidar)
+        r.arkitWalking = sw["arkit_walking"].bool ?? true
+        r.arkitPanning = sw["arkit_panning"].bool ?? true
+        r.planeFitWithLidar = sw["plane_fit_with_lidar"].bool ?? false
+        return r
+    }
+
+    /// Runs the case; `afterStage` gets the stage, the run and frame state, and the frame's index in the case.
+    func run(afterStage: ((Stage, RunState, FrameState, Int) -> Void)? = nil,
+             perFrame: ((Int, LiveRunner, LiveRunner.Output) -> Void)? = nil) throws -> Result {
+        let inp = golden.inputs
+        let m = try #require(inp.motion, "\(golden.name): no motion track")
+        let sens = try #require(inp.sensors, "\(golden.name): no sensors")
+        let lead = inp.config.section("ego")["setupSensorLeadS"].double ?? 0.10
+        let r = Self.runner(golden, stages: stages)
+        let src = ReplayEgoSource(motion: m, sensors: sens)
+        // the phone adds each ARKit pose as its frame arrives; the Lab reads them up to the frame's sensor cutoff
+        let track: ARPoseTrack? = sens.count("arpose_t") > 0 ? ARPoseTrack() : nil
+        r.arPose = track
+        var warmup = 0
+        var streamed: [SpeechEvent] = []
+        for i in 0..<inp.times.count {
+            let t = inp.times[i]
+            let cut = t + lead
+            let mi = LiveRunnerTests.motion(m, upTo: t)
+            let si = LiveRunnerTests.sensors(sens, upTo: cut)
+            if r.state == nil, !LiveRunner.ready(motion: mi, sensors: si) { warmup += 1; continue }
+            if let track { track.feed(sens, upto: cut) }
+            src.limit = t
+            src.sensorLimit = cut
+            let o = r.step(LiveRunnerTests.frame(inp, i), motion: mi, sensors: si, source: src,
+                           afterStage: afterStage.map { cb in { st, s, f in cb(st, s, f, i) } })
+            streamed += o.tones
+            perFrame?(i, r, o)
+        }
+        let s = try #require(r.finish(), "\(golden.name): no frame ran")
+        // the Lab's causal events: the speech so far, the tones streamed per frame, the beeps episodes of `finish`
+        let kept = s.events.filter { $0["type"]?.string != "tone" }
+        let ordered = (kept.filter { $0["type"]?.string != "beeps" } + streamed + kept.filter { $0["type"]?.string == "beeps" })
+            .stableSorted { a, b in
+                func key(_ e: SpeechEvent) -> (Double, Int, Int) {
+                    let ty = e["type"]?.string ?? ""
+                    return (e["t"]?.double ?? 0, ty != "speech" ? 1 : 0, ty != "beeps" ? 1 : 0)
+                }
+                return key(a) < key(b)
+            }
+        var events = s.eventsDoc
+        events["events"] = .array(ordered.map(\.json))
+        var hazards = s.hazardsDoc
+        hazards["settings"]["egoSetup"] = jobj([("mode", .string("causal")), ("warmupFrames", jint(warmup))])
+        return Result(runner: r, state: s, warmup: warmup, events: events, hazards: hazards)
     }
 }
 

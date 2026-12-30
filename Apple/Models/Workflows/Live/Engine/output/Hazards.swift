@@ -183,12 +183,14 @@ public nonisolated enum Hazards {
     }
 
     // py: engine/output/hazards.py:hazard_dict
+    /// `bbox` holds numpy float64s in the Lab (`cc.min() / gw`, engine/detection/items.py), so it rounds as numpy
+    /// (`npRound`; HKA26.5, seen on the 240x320 portrait grid, where k / 320 lands on a 4-decimal tie).
     public static func hazardDict(_ it: Item) -> JSONValue {
         var d: [(String, JSONValue)] = [
             ("trackId", jint(it.trackId)), ("className", .string(it.className)), ("group", .string(it.group)),
             ("label", .string(it.label)), ("role", .string(it.role)),
             ("moving", it.group == "moving" ? (it.moving.map { JSONValue.bool($0) } ?? .null) : .bool(false)),
-            ("bbox", .array(it.bbox.map { jnum(pyRound($0, 4)) })), ("contactY", jnum(pyRound(it.contactY, 4))),
+            ("bbox", .array(it.bbox.map { jnum(npRound($0, 4)) })), ("contactY", jnum(pyRound(it.contactY, 4))),
             ("bearingDeg", jnum(pyRound(it.bearing, 2))), ("clock", jint(it.clock)), ("clockText", .string(it.clockText)),
             ("pan", jnum(pyRound(it.pan, 4))), ("distanceM", jnum(pyRound(it.distanceM, 2))),
             ("lateralM", jnum(pyRound(it.lateralM, 2))), ("stepsTo", jnum(pyRound(it.steps, 1))),

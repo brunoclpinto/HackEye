@@ -19,12 +19,15 @@ import Testing
 
 // MARK: - Replay source
 
-/// The causal feed of a recorded run: the samples up to `limit` (the frame time), each handed over once.
+/// The causal feed of a recorded run: the samples up to `limit` (the frame time), each handed over once. HKA26.5: the
+/// IMU / GPS samples up to `sensorLimit` when set (the Lab's sensor cutoff, frame time + `ego.setupSensorLeadS`).
 final class ReplayEgoSource: EgoSource {
     let motion: MotionInput
     let t: [Double], accl: NDArray, gyro: NDArray, grav: NDArray
     let gt: [Double], gfix: [Double], gdop: [Double], gps: NDArray?
     var limit = -Double.infinity
+    var sensorLimit: Double?
+    private var sensorCut: Double { sensorLimit ?? limit }
     private var m = 0, i = 0, g = 0
 
     init(motion: MotionInput, sensors s: Sensors) {
@@ -46,7 +49,7 @@ final class ReplayEgoSource: EgoSource {
         var b = EgoIMUBlock()
         while i < t.count {
             let ti = t[i]
-            if ti > min(hi, limit) { break }
+            if ti > min(hi, sensorCut) { break }
             let r = i
             i += 1
             if ti < lo { continue }
@@ -60,7 +63,7 @@ final class ReplayEgoSource: EgoSource {
         var b = EgoGPSBlock()
         while g < gt.count {
             let ti = gt[g]
-            if ti > min(hi, limit) { break }
+            if ti > min(hi, sensorCut) { break }
             let r = g
             g += 1
             if ti < lo { continue }

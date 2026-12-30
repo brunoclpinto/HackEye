@@ -54,12 +54,13 @@ struct StageRecordTests {
         let inp = g.inputs
         let mem = MemorySink()
         let writer = StagesWriter(capacity: 1_000, sink: mem.sink)
-        let r = LiveRunner(base: LiveRunnerTests.base(g), stages: LiveRunner.liveStages, refresh: false, lidarProvider: inp.lidar)
         var out = Run()
-        for i in 0..<inp.times.count {
-            let cap = StageFrameCapture()
+        // HKA26.5 26.5.1: the live path the corpus was captured with (`LiveReplay`), the live stage list
+        var cap = StageFrameCapture()
+        var replay = LiveReplay(golden: g)
+        replay.stages = LiveRunner.liveStages
+        _ = try replay.run(afterStage: { st, s, f, _ in cap.after(st, s, f) }, perFrame: { i, _, o in
             let fr = LiveRunnerTests.frame(inp, i)
-            let o = r.step(fr, motion: inp.motion, sensors: inp.sensors, afterStage: { cap.after($0, $1, $2) })
             out.captureMs.append(o.stageMs.first { $0.0 == "record" }?.1 ?? -1)
             out.totalMs.append(o.stageMs.reduce(0) { $0 + $1.1 })
             out.unmapped += cap.unmapped
@@ -68,7 +69,8 @@ struct StageRecordTests {
             writer.append(StageSnapshot(i: i, src: i, frameT: fr.t, t: fr.t, videoT: fr.t, stages: cap.stages, seg: fr.grid,
                                         depth: fr.depth, segRaw: nil))
             if i % 6 == 5 { writer.drain() }  // keep the queued canonical values small
-        }
+            cap = StageFrameCapture()
+        })
         let t0 = Date()
         writer.finish(t: 0)
         mem.closed.wait()
@@ -129,8 +131,7 @@ struct StageRecordTests {
                 for (a, v) in line["writes"].items ?? [] where !skipped.contains("\(st.name).\(a)") { gold.append((st.name, a, v)) }
             }
             let m = Self.resolve(mine), c = Self.resolve(gold)
-            // a different set of written attributes is a difference too (the v26.6.11 registry added `a_b`, `max_step`,
-            // `beep_t0`: a known issue against the v26.5.22 corpus), and the attributes both have are still compared
+            // a different set of written attributes is a difference too, and the attributes both have are still compared
             let keyDiff = Set(m.keys).symmetricDifference(Set(c.keys))
             if !keyDiff.isEmpty { bad.append("i=\(i): keys differ \(keyDiff.sorted())") }
             for (k, gv) in c {
@@ -141,9 +142,7 @@ struct StageRecordTests {
             }
         }
         #expect(attrs > 0)
-        GoldenCorpus.known(g) {
-            #expect(bad.isEmpty, "\(name): \(bad.count) differ: \(bad.prefix(15))")
-        }
+        #expect(bad.isEmpty, "\(name): \(bad.count) differ: \(bad.prefix(15))")
         func p50(_ a: [Double]) -> Double { a.isEmpty ? 0 : a.sorted()[a.count / 2] }
         print("STAGES|\(name)|\(attrs) attrs compared, \(exact) identical as text, rest within 1e-6; capture p50 "
               + "\(String(format: "%.2f", p50(run.captureMs))) ms of \(String(format: "%.1f", p50(run.totalMs))) ms per frame; "
