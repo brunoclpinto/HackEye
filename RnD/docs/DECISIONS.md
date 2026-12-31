@@ -2975,3 +2975,7 @@ The v26.6.0 app-parity gate (speech >= 90 %, tones +-10 %) fails on every walk. 
 - **Decision (Opus to confirm):** `phone_replay` and the phone-grids run use the record's LiDAR grid by default although it is float16 (the phone's is float32): it is the phone's own frame, and the precision loss is the app's to fix (float32 in the record). `--lidar bin` gives the old estimate.
 - **Known / possible issues:** the float16 LiDAR makes `lid_scale` differ by ~1e-4 on every frame, so a replay stays beyond tolerance from `detection` on (0067); `ego_sens.gps` differs from frame 34 on 0067 (GPS staleness on a lagging indoor fix); the phone-grids run keeps the stand-in grid of the nearest earlier frame for frames the writer dropped; the corpus `labVersion` is v26.7.1 while `VERSION` is v26.7.0 until the bump.
 
+
+## 2026-12-31: walks 0068-0071 replayed (results in [`plans/v26.7.1.md`](plans/v26.7.1.md) "Results")
+- **Finding:** on four real walks the Lab's ego chain equals the phone's to the last float bits; the exact replay is still blocked only by the float16 LiDAR grid in the stage record (app 26.5.5 has no float32 change yet) plus the phone's GPS staleness rule. No Lab code change; the float32 record stays owed by the app.
+- **Known / possible issues:** Lab `egostate_pathchange` declaration lacks `dscale` / `gait_check` (phone declares them); 0069 portrait throttles x1.58 from 360 s (detection about 2x landscape).
